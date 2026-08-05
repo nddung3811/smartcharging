@@ -1,0 +1,144 @@
+import uuid
+from decimal import Decimal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.models.charging_request import ChargingRequestStatus
+from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
+from src.models.schemas.charging_schedule import ChargingScheduleCreate
+from src.repositories.charger import ChargerRepository
+from src.repositories.charging_request import ChargingRequestRepository
+from src.repositories.charging_schedule import ChargingScheduleRepository
+from src.repositories.grid import GridConfigRepository
+from src.repositories.schedule_slot import ScheduleSlotRepository
+from src.repositories.vehicle import VehicleRepository
+from src.services.base import (
+    BusinessRuleError,
+    ConflictError,
+    InvalidStateError,
+    ResourceNotFoundError,
+    transaction,
+)
+
+SCHEDULE_TRANSITIONS = {
+    ChargingScheduleStatus.PROPOSED: {
+        ChargingScheduleStatus.CONFIRMED,
+        ChargingScheduleStatus.SUPERSEDED,
+        ChargingScheduleStatus.CANCELLED,
+    },
+    ChargingScheduleStatus.CONFIRMED: {
+        ChargingScheduleStatus.ACTIVE,
+        ChargingScheduleStatus.SUPERSEDED,
+        ChargingScheduleStatus.CANCELLED,
+    },
+    ChargingScheduleStatus.ACTIVE: {
+        ChargingScheduleStatus.COMPLETED,
+        ChargingScheduleStatus.CANCELLED,
+    },
+}
+
+
+class ChargingScheduleService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.schedules = ChargingScheduleRepository(session)
+        self.slots = ScheduleSlotRepository(session)
+        self.requests = ChargingRequestRepository(session)
+        self.chargers = ChargerRepository(session)
+        self.vehicles = VehicleRepository(session)
+        self.grid_configs = GridConfigRepository(session)
+
+    async def create(self, payload: ChargingScheduleCreate) -> ChargingSchedule:
+        async with transaction(self.session):
+            request = await self.requests.get_with_vehicle(payload.request_id)
+            if request is None:
+                raise ResourceNotFoundError("Charging request not found")
+            if request.status in {
+                ChargingRequestStatus.COMPLETED,
+                ChargingRequestStatus.CANCELLED,
+                ChargingRequestStatus.CHARGING,
+            }:
+                raise InvalidStateError("Charging request cannot be scheduled")
+
+            charger = await self.chargers.get_by_id(payload.charger_id)
+            if charger is None or not charger.is_enabled:
+                raise ResourceNotFoundError("Enabled charger not found")
+            if payload.planned_start_time < request.earliest_start_time:
+                raise BusinessRuleError("Schedule starts before the requested window")
+            if payload.planned_end_time > request.departure_time:
+                raise BusinessRuleError("Schedule ends after departure time")
+            if payload.expected_final_soc > request.target_soc:
+                raise BusinessRuleError("Expected SOC exceeds requested target")
+
+            latest = await self.schedules.get_latest_for_request(payload.request_id)
+            overlaps = await self.schedules.list_overlapping_for_charger(
+                payload.charger_id,
+                payload.planned_start_time,
+                payload.planned_end_time,
+                exclude_schedule_id=latest.id if latest else None,
+            )
+            if overlaps:
+                raise ConflictError("Charger already has an overlapping schedule")
+
+            vehicle = request.vehicle
+            grid_config = await self.grid_configs.get_active()
+            available_grid_power: Decimal | None = None
+            if grid_config:
+                available_grid_power = (
+                    grid_config.site_power_limit_kw - grid_config.reserved_power_kw
+                )
+            for slot in payload.slots:
+                if slot.planned_power_kw > charger.max_power_kw:
+                    raise BusinessRuleError("Slot power exceeds charger limit")
+                if slot.planned_power_kw > vehicle.max_charging_power_kw:
+                    raise BusinessRuleError("Slot power exceeds vehicle limit")
+                if (
+                    available_grid_power is not None
+                    and slot.planned_power_kw > available_grid_power
+                ):
+                    raise BusinessRuleError("Slot power exceeds available grid power")
+
+            version = await self.schedules.get_next_version(payload.request_id)
+            values = payload.model_dump(exclude={"slots", "version"})
+            values["version"] = version
+            schedule = await self.schedules.create(values)
+            for slot in payload.slots:
+                await self.slots.create(
+                    {"schedule_id": schedule.id, **slot.model_dump()}
+                )
+            if latest and latest.status in {
+                ChargingScheduleStatus.PROPOSED,
+                ChargingScheduleStatus.CONFIRMED,
+            }:
+                await self.schedules.update_status(
+                    latest, ChargingScheduleStatus.SUPERSEDED
+                )
+            if request.status != ChargingRequestStatus.SCHEDULED:
+                await self.requests.update_status(
+                    request, ChargingRequestStatus.SCHEDULED
+                )
+            loaded = await self.schedules.get_with_slots(schedule.id)
+            if loaded is None:
+                raise ResourceNotFoundError("Created schedule not found")
+            return loaded
+
+    async def get(self, schedule_id: uuid.UUID) -> ChargingSchedule:
+        schedule = await self.schedules.get_with_slots(schedule_id)
+        if schedule is None:
+            raise ResourceNotFoundError("Charging schedule not found")
+        return schedule
+
+    async def transition(
+        self,
+        schedule_id: uuid.UUID,
+        target: ChargingScheduleStatus,
+    ) -> ChargingSchedule:
+        async with transaction(self.session):
+            schedule = await self.schedules.get_by_id(schedule_id)
+            if schedule is None:
+                raise ResourceNotFoundError("Charging schedule not found")
+            if target not in SCHEDULE_TRANSITIONS.get(schedule.status, set()):
+                raise InvalidStateError(
+                    f"Cannot transition schedule from {schedule.status.value} to {target.value}"
+                )
+            return await self.schedules.update_status(schedule, target)
