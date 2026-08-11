@@ -275,7 +275,9 @@ def _expand_tariffs(
     if timezone is None:
         raise InvalidOptimizationInputError("Charging window must be timezone-aware")
     windows: list[TariffWindow] = []
-    current_date = start.date()
+    # Include the previous date because an overnight tariff beginning there
+    # may still cover the first part of the requested window.
+    current_date = start.date() - timedelta(days=1)
     while current_date <= end.date():
         for tariff in tariffs:
             if tariff.day_of_week != current_date.weekday():
@@ -286,6 +288,10 @@ def _expand_tariffs(
             nominal_end = datetime.combine(
                 current_date, tariff.end_time, tzinfo=timezone
             )
+            # Equal start/end represents a full 24-hour tariff. An earlier
+            # end time represents a tariff that crosses midnight.
+            if tariff.end_time <= tariff.start_time:
+                nominal_end += timedelta(days=1)
             clipped_start = max(start, nominal_start, tariff.effective_from)
             clipped_end = min(
                 value

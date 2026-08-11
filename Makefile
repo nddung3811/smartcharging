@@ -21,3 +21,11 @@ clean:
 	find . -type d -name __pycache__ -exec rm -rf {} +
 	find . -type d -name .pytest_cache -exec rm -rf {} +
 	find . -type d -name .ruff_cache -exec rm -rf {} +
+
+.PHONY: dev
+
+dev:
+	uvicorn src.api.main:app \
+		--host 0.0.0.0 \
+		--port 8000 \
+		--reload

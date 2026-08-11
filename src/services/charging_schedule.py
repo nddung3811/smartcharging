@@ -141,4 +141,8 @@ class ChargingScheduleService:
                 raise InvalidStateError(
                     f"Cannot transition schedule from {schedule.status.value} to {target.value}"
                 )
-            return await self.schedules.update_status(schedule, target)
+            await self.schedules.update_status(schedule, target)
+            loaded = await self.schedules.get_with_slots(schedule_id)
+            if loaded is None:
+                raise ResourceNotFoundError("Charging schedule not found")
+            return loaded
