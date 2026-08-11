@@ -1,0 +1,45 @@
+/* Layout fixes and workflow-specific components kept separate from legacy bundle. */
+.chat-layout {
+  height: calc(100dvh - 128px);
+  min-height: 420px;
+}
+.chat-panel {
+  min-height: 0;
+  grid-template-rows: 66px minmax(0, 1fr) auto;
+}
+.message-list {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.status-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.status-guide-grid > div {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1310;
+}
+.status-guide-grid p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.session-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+@media (max-width: 900px) {
+  .status-guide-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .chat-layout { height: calc(100dvh - 110px); min-height: 360px; }
+  .status-guide-grid { grid-template-columns: 1fr; }
+  .session-controls { justify-content: flex-start; }
+}

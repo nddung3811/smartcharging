@@ -271,6 +271,7 @@ async def resolve_vehicle_node(
             return {
                 "vehicle_id": vehicle_id,
                 "extracted_data": extracted,
+                "missing_fields": [],
                 "next_action": "validate_required_data",
             }
 
@@ -281,12 +282,46 @@ async def resolve_vehicle_node(
         if error:
             return error
         vehicles = result.get("data", [])
+        selection = _latest_user_content(state).casefold().strip()
+        compact_selection = "".join(character for character in selection if character.isalnum())
+        matches = []
+        if selection:
+            if selection.isdigit() and 1 <= int(selection) <= len(vehicles):
+                matches = [vehicles[int(selection) - 1]]
+            for vehicle in vehicles:
+                name = str(vehicle.get("name") or "").casefold()
+                plate = str(vehicle.get("license_plate") or "").casefold()
+                name_tokens = [
+                    token
+                    for token in name.replace("-", " ").split()
+                    if len(token) >= 3 and token not in {"xe", "car"}
+                ]
+                compact_plate = "".join(
+                    character for character in plate if character.isalnum()
+                )
+                if not matches and (
+                    selection == name
+                    or selection in name
+                    or any(token in selection for token in name_tokens)
+                    or (compact_plate and compact_plate in compact_selection)
+                ):
+                    matches.append(vehicle)
+        if len(matches) == 1:
+            vehicle_id = uuid.UUID(str(matches[0]["id"]))
+            extracted["vehicle_id"] = vehicle_id
+            return {
+                "vehicle_id": vehicle_id,
+                "extracted_data": extracted,
+                "missing_fields": [],
+                "next_action": "validate_required_data",
+            }
         if len(vehicles) == 1:
             vehicle_id = uuid.UUID(str(vehicles[0]["id"]))
             extracted["vehicle_id"] = vehicle_id
             return {
                 "vehicle_id": vehicle_id,
                 "extracted_data": extracted,
+                "missing_fields": [],
                 "next_action": "validate_required_data",
             }
         if not vehicles:
@@ -364,6 +399,23 @@ async def ask_missing_information_node(
     try:
         missing = state.get("missing_fields", [])
         vehicle_options = (state.get("tool_result") or {}).get("data", [])
+        if "vehicle_id" in missing and vehicle_options:
+            choices = []
+            for index, vehicle in enumerate(vehicle_options, start=1):
+                name = vehicle.get("name") or "Xe chưa đặt tên"
+                plate = vehicle.get("license_plate") or "chưa có biển số"
+                choices.append(f"{index}. {name} – {plate}")
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "Bạn muốn sạc xe nào?\n" + "\n".join(choices)
+                            + "\nBạn có thể trả lời bằng tên xe, số thứ tự hoặc biển số."
+                        )
+                    )
+                ],
+                "next_action": "wait_for_user",
+            }
         context = HumanMessage(
             content=json.dumps(
                 {"missing_fields": missing, "vehicle_options": vehicle_options},
@@ -831,6 +883,9 @@ async def explain_schedule_node(
         explanation_input = {
             "user_request": user_request,
             "backend_result": localized_result,
+            "requested_target_soc": state.get("extracted_data", {}).get(
+                "target_soc"
+            ),
         }
         response = await _llm(config).ainvoke(
             [
@@ -846,6 +901,9 @@ async def explain_schedule_node(
                         "Nếu backend_result.data.active_session tồn tại thì phiên đang "
                         "thực sự hoạt động: dùng status và current_power_kw của session, "
                         "không suy trạng thái thực tế từ giờ kế hoạch. "
+                        "So sánh expected_final_soc với requested_target_soc. Nếu bằng "
+                        "hoặc cao hơn mục tiêu thì phải nói mục tiêu được đáp ứng; không "
+                        "được tuyên bố chỉ sạc một phần. "
                         "Không tự tính hoặc suy diễn "
                         "thời lượng, số slot hay dữ liệu tổng hợp nếu backend không cung cấp."
                     )

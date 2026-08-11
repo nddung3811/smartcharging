@@ -33,6 +33,10 @@ class ChargerRepository(BaseRepository[Charger]):
         result = await self.session.scalars(statement)
         return list(result.all())
 
+    async def list_all(self) -> list[Charger]:
+        result = await self.session.scalars(select(Charger).order_by(Charger.code))
+        return list(result.all())
+
     async def update_operational_status(
         self,
         charger: Charger,

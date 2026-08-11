@@ -71,6 +71,7 @@ def build_graph() -> StateGraph:
         route_after_intent,
         {
             "extract_charging_request": "extract_charging_request",
+            "resolve_vehicle": "resolve_vehicle",
             "optimize_charging_request": "optimize_charging_request",
             "get_charging_schedule": "get_charging_schedule",
             "list_user_vehicles": "list_user_vehicles",

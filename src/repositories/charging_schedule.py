@@ -105,6 +105,19 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
         result = await self.session.scalars(statement)
         return list(result.unique().all())
 
+    async def list_by_statuses(
+        self, statuses: list[ChargingScheduleStatus], *, limit: int = 100
+    ) -> list[ChargingSchedule]:
+        statement = (
+            select(ChargingSchedule)
+            .where(ChargingSchedule.status.in_(statuses))
+            .options(selectinload(ChargingSchedule.slots))
+            .order_by(ChargingSchedule.created_at.desc())
+            .limit(limit)
+        )
+        result = await self.session.scalars(statement)
+        return list(result.unique().all())
+
     async def get_next_version(self, request_id: uuid.UUID) -> int:
         statement = select(func.max(ChargingSchedule.version)).where(
             ChargingSchedule.request_id == request_id

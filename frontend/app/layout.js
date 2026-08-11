@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./fixes.css";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 
 export const metadata = {

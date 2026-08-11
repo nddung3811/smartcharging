@@ -34,6 +34,9 @@ class UserService:
             raise ResourceNotFoundError("User not found")
         return user
 
+    async def list_all(self) -> list[User]:
+        return await self.users.list_all()
+
     async def update_profile(self, user_id: uuid.UUID, payload: UserUpdate) -> User:
         async with transaction(self.session):
             user = await self.users.get_by_id(user_id)

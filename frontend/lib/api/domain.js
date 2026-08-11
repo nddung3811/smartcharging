@@ -1,10 +1,14 @@
 import { apiRequest } from "./client";
 
 export const api = {
+  register: (body) => apiRequest("/auth/register", { method: "POST", body, token: null }),
   me: () => apiRequest("/auth/me"),
+  updateMe: (body) => apiRequest("/users/me", { method: "PATCH", body }),
   vehicles: () => apiRequest("/vehicles"),
   createVehicle: (body) => apiRequest("/vehicles", { method: "POST", body }),
+  updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
   requests: () => apiRequest("/charging-requests"),
+  request: (id) => apiRequest(`/charging-requests/${id}`),
   createRequest: (body) =>
     apiRequest("/charging-requests", { method: "POST", body }),
   optimizeRequest: (id, idempotencyKey) =>
@@ -17,14 +21,37 @@ export const api = {
   conversations: () => apiRequest("/conversations"),
   conversation: (id) => apiRequest(`/conversations/${id}`),
   pendingApprovals: () => apiRequest("/approvals/pending"),
+  allPendingApprovals: () => apiRequest("/approvals/pending/all"),
   decideApproval: (id, status, responseNote = null) =>
     apiRequest(`/approvals/${id}/decision`, {
       method: "POST",
       body: { status, response_note: responseNote },
     }),
   notifications: () => apiRequest("/notifications"),
+  unreadNotificationCount: () => apiRequest("/notifications/unread-count"),
+  markNotificationRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "POST" }),
+  markAllNotificationsRead: () => apiRequest("/notifications/read-all", { method: "POST" }),
   availableChargers: () => apiRequest("/chargers"),
+  allChargers: () => apiRequest("/chargers/all"),
+  createCharger: (body) => apiRequest("/chargers", { method: "POST", body }),
+  updateCharger: (id, body) => apiRequest(`/chargers/${id}`, { method: "PATCH", body }),
+  updateChargerStatus: (id, body) => apiRequest(`/chargers/${id}/status`, { method: "PATCH", body }),
+  schedules: () => apiRequest("/charging-schedules"),
+  updateScheduleStatus: (id, status) => apiRequest(`/charging-schedules/${id}/status`, { method: "PATCH", body: { status } }),
+  startScheduleSession: (id) => apiRequest(`/charging-schedules/${id}/start-session`, { method: "POST" }),
   activeSessions: () => apiRequest("/charging-sessions/active"),
+  createSession: (body) => apiRequest("/charging-sessions", { method: "POST", body }),
+  updateSession: (id, body) => apiRequest(`/charging-sessions/${id}`, { method: "PATCH", body }),
   gridConfig: () => apiRequest("/grid-configs/active"),
+  updateGridConfig: (id, body) => apiRequest(`/grid-configs/${id}`, { method: "PATCH", body }),
   gridTelemetry: () => apiRequest("/telemetry/grid/latest"),
+  gridTelemetryHistory: (start, end) => apiRequest(`/telemetry/grid/history?start_time=${encodeURIComponent(start)}&end_time=${encodeURIComponent(end)}`),
+  chargerTelemetryHistory: (id, start, end) => apiRequest(`/telemetry/chargers/${id}/history?start_time=${encodeURIComponent(start)}&end_time=${encodeURIComponent(end)}`),
+  tariffs: (moment = new Date().toISOString()) => apiRequest(`/tariffs/effective?moment=${encodeURIComponent(moment)}`),
+  createTariff: (body) => apiRequest("/tariffs", { method: "POST", body }),
+  updateTariff: (id, body) => apiRequest(`/tariffs/${id}`, { method: "PATCH", body }),
+  users: () => apiRequest("/users"),
+  createUser: (body) => apiRequest("/users", { method: "POST", body }),
+  updateUser: (id, body) => apiRequest(`/users/${id}`, { method: "PATCH", body }),
+  auditLogs: (query = "") => apiRequest(`/audit-logs${query ? `?${query}` : ""}`),
 };

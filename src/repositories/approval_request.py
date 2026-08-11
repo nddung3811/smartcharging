@@ -39,6 +39,14 @@ class ApprovalRequestRepository(BaseRepository[ApprovalRequest]):
         result = await self.session.scalars(statement)
         return list(result.all())
 
+    async def list_all_pending(self) -> list[ApprovalRequest]:
+        result = await self.session.scalars(
+            select(ApprovalRequest)
+            .where(ApprovalRequest.status == ApprovalStatus.PENDING)
+            .order_by(ApprovalRequest.created_at)
+        )
+        return list(result.all())
+
     async def expire_pending(self, now: datetime) -> int:
         statement = select(ApprovalRequest).where(
             ApprovalRequest.status == ApprovalStatus.PENDING,

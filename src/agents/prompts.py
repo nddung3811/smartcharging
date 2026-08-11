@@ -99,6 +99,9 @@ Quy tắc:
    - "chiều mai"
    hãy sử dụng ngày hiện tại, múi giờ và ngữ cảnh được cung cấp để
    chuyển thành thời gian cụ thể.
+   Các cụm "trong vòng", "nhiều nhất N tiếng nữa", "chậm nhất N tiếng nữa"
+   đều có nghĩa departure_time là thời điểm hiện tại cộng N giờ. Cụm "ít nhất
+   N tiếng nữa" nghĩa là xe không cần sẵn sàng trước thời điểm hiện tại cộng N giờ.
 6. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
    nếu không có ngữ cảnh backend đáng tin cậy ánh xạ thông tin đó
    sang vehicle_id.

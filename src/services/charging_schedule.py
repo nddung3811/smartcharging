@@ -128,6 +128,15 @@ class ChargingScheduleService:
             raise ResourceNotFoundError("Charging schedule not found")
         return schedule
 
+    async def list_queue(self) -> list[ChargingSchedule]:
+        return await self.schedules.list_by_statuses(
+            [
+                ChargingScheduleStatus.PROPOSED,
+                ChargingScheduleStatus.CONFIRMED,
+                ChargingScheduleStatus.ACTIVE,
+            ]
+        )
+
     async def transition(
         self,
         schedule_id: uuid.UUID,

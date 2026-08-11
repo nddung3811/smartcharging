@@ -26,3 +26,9 @@ class UserRepository(BaseRepository[User]):
     async def get_active_by_id(self, user_id: uuid.UUID) -> User | None:
         statement = select(User).where(User.id == user_id, User.is_active.is_(True))
         return await self.session.scalar(statement)
+
+    async def list_all(self, *, limit: int = 200) -> list[User]:
+        result = await self.session.scalars(
+            select(User).order_by(User.created_at.desc()).limit(limit)
+        )
+        return list(result.all())

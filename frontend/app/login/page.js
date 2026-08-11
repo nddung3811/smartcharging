@@ -40,6 +40,7 @@ export default function LoginPage() {
           <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="resident@example.com" required /></label>
           <label>Mật khẩu<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required /></label>
           <button className="button button-primary button-full" disabled={submitting}>{submitting ? "Đang kết nối…" : "Đăng nhập"}<span>→</span></button>
+          <p className="form-note">Chưa có tài khoản? <Link href="/register" className="text-link">Đăng ký cư dân</Link></p>
           <p className="form-note">Token được lưu trong phiên trình duyệt và xóa khi bạn đăng xuất.</p>
         </form>
       </section>
