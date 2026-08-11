@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
@@ -13,6 +14,7 @@ from src.optimization.exceptions import (
 from src.services.base import ServiceError
 
 ResultT = TypeVar("ResultT")
+logger = logging.getLogger(__name__)
 
 
 def success(data: BaseModel | list[BaseModel] | dict[str, Any]) -> dict[str, Any]:
@@ -76,4 +78,5 @@ async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> ResultT | dic
     try:
         return await operation()
     except Exception as exc:  # Tool boundary: errors must be observations for the agent.
+        logger.exception("Agent tool operation failed")
         return failure(exc)

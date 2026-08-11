@@ -36,6 +36,7 @@ from src.agents.tools import (
 from src.agents.tools import (
     create_approval_request as create_approval_request_tool,
 )
+from src.services.base import utc_now
 
 REQUIRED_CHARGING_FIELDS = (
     "vehicle_id",
@@ -185,10 +186,17 @@ async def extract_charging_request_node(
     """Extract only explicitly supplied charging-request fields from conversation."""
 
     try:
+        current_time = utc_now()
+        extraction_prompt = (
+            f"{CHARGING_REQUEST_EXTRACTION_SYSTEM_PROMPT}\n\n"
+            f"Thời điểm hiện tại của hệ thống là {current_time.isoformat()} (UTC). "
+            "Hãy dùng chính mốc này để diễn giải hôm nay, tối nay, ngày mai và "
+            "mọi thời gian tương đối. departure_time phải kèm múi giờ UTC."
+        )
         extraction = await _structured(
             state,
             config,
-            CHARGING_REQUEST_EXTRACTION_SYSTEM_PROMPT,
+            extraction_prompt,
             ChargingRequestExtraction,
         )
         extracted = dict(state.get("extracted_data", {}))
