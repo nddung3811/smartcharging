@@ -78,3 +78,14 @@ async def latest_grid_telemetry(
 ) -> GridTelemetryResponse | None:
     telemetry = await TelemetryService(db).latest_grid()
     return GridTelemetryResponse.model_validate(telemetry) if telemetry else None
+
+
+@router.get("/grid/history", response_model=list[GridTelemetryResponse])
+async def grid_telemetry_history(
+    db: DatabaseSession,
+    operator: OperatorUser,
+    start_time: datetime = Query(),
+    end_time: datetime = Query(),
+) -> list[GridTelemetryResponse]:
+    records = await TelemetryService(db).grid_history(start_time, end_time)
+    return [GridTelemetryResponse.model_validate(item) for item in records]

@@ -94,6 +94,9 @@ class ApprovalRequestService:
     ) -> list[ApprovalRequest]:
         return await self.approvals.list_pending_for_user(user_id)
 
+    async def list_all_pending(self) -> list[ApprovalRequest]:
+        return await self.approvals.list_all_pending()
+
     async def decide(
         self,
         approval_id: uuid.UUID,

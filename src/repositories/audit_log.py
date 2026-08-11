@@ -13,6 +13,17 @@ class AuditLogRepository(BaseRepository[AuditLog]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(AuditLog, session)
 
+    async def list_recent(
+        self, *, offset: int = 0, limit: int = 100
+    ) -> list[AuditLog]:
+        result = await self.session.scalars(
+            select(AuditLog)
+            .order_by(AuditLog.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(result.all())
+
     async def list_by_entity(
         self,
         entity_type: str,

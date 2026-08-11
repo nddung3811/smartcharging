@@ -1,5 +1,5 @@
 import { AppShell } from "@/components/AppShell";
 
 export default function ApprovalLayout({ children }) {
-  return <AppShell>{children}</AppShell>;
+  return <AppShell operator="auto">{children}</AppShell>;
 }

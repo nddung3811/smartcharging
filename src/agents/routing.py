@@ -20,6 +20,8 @@ def route_after_intent(state: AgentState) -> str:
 
     if _has_error(state):
         return HANDLE_ERROR
+    if "vehicle_id" in state.get("missing_fields", []):
+        return "resolve_vehicle"
 
     routes = {
         "create_charging_request": "extract_charging_request",

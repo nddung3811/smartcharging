@@ -10,43 +10,52 @@ const residentNav = [
   ["/dashboard/vehicles", "Xe của tôi", "◇"],
   ["/dashboard/charging", "Yêu cầu & lịch", "↯"],
   ["/chat", "AI Assistant", "✦"],
+  ["/notifications", "Thông báo", "●"],
+  ["/profile", "Hồ sơ", "○"],
   ["/approvals", "Phê duyệt", "✓"],
 ];
 
 const operatorNav = [
   ["/operator", "Điều hành", "⌂"],
+  ["/operator/schedules", "Hàng đợi lịch", "◫"],
   ["/operator/chargers", "Bộ sạc", "↯"],
   ["/operator/sessions", "Phiên sạc", "◉"],
+  ["/operator/energy", "Biểu giá & lưới", "≋"],
+  ["/operator/telemetry", "Telemetry", "⌁"],
   ["/approvals", "Phê duyệt", "✓"],
 ];
+const adminNav = [["/admin/users","Người dùng","♙"],["/admin/audit-logs","Audit logs","≡"]];
 
-export function AppShell({ children, operator = false }) {
+export function AppShell({ children, operator = false, admin = false }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const operatorView = operator === true || (operator === "auto" && ["operator", "admin"].includes(user?.role));
 
   useEffect(() => {
     if (loading) return;
     if (!user) router.replace("/login");
-    else if (operator && !["operator", "admin"].includes(user.role)) {
+    else if (admin && user.role !== "admin") {
+      router.replace(["operator"].includes(user.role) ? "/operator" : "/dashboard");
+    } else if (operator === true && !["operator", "admin"].includes(user.role)) {
       router.replace("/dashboard");
     }
-  }, [loading, operator, router, user]);
+  }, [admin, loading, operator, router, user]);
 
   if (loading || !user) {
     return <div className="page-loader"><span className="spinner" />Đang tải không gian làm việc…</div>;
   }
 
-  const nav = operator ? operatorNav : residentNav;
+  const nav = operatorView ? [...operatorNav, ...(user.role === "admin" ? adminNav : [])] : residentNav;
   return (
     <div className="app-shell">
       <aside className={`sidebar ${open ? "is-open" : ""}`}>
-        <Link href={operator ? "/operator" : "/dashboard"} className="brand brand-sidebar">
+        <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
           <span className="brand-mark">V</span>
           <span>VOLT<span>FLOW</span></span>
         </Link>
-        <div className="side-label">{operator ? "TRUNG TÂM ĐIỀU HÀNH" : "KHÔNG GIAN CỦA BẠN"}</div>
+        <div className="side-label">{operatorView ? "TRUNG TÂM ĐIỀU HÀNH" : "KHÔNG GIAN CỦA BẠN"}</div>
         <nav aria-label="Điều hướng chính">
           {nav.map(([href, label, icon]) => {
             const active = href === pathname || (href !== "/dashboard" && href !== "/operator" && pathname.startsWith(href));
@@ -58,8 +67,8 @@ export function AppShell({ children, operator = false }) {
           })}
         </nav>
         <div className="sidebar-bottom">
-          {operator && <Link className="switch-space" href="/dashboard">Chuyển sang Resident view →</Link>}
-          {!operator && ["operator", "admin"].includes(user.role) && <Link className="switch-space" href="/operator">Mở Operator view →</Link>}
+          {operatorView && <Link className="switch-space" href="/dashboard">Chuyển sang Resident view →</Link>}
+          {!operatorView && ["operator", "admin"].includes(user.role) && <Link className="switch-space" href="/operator">Mở Operator view →</Link>}
           <div className="user-card">
             <span className="avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
             <span><strong>{user.full_name || "EV User"}</strong><small>{user.role}</small></span>

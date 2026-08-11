@@ -81,3 +81,8 @@ class TelemetryService:
 
     async def latest_grid(self) -> GridTelemetry | None:
         return await self.grid_telemetry.get_latest()
+
+    async def grid_history(
+        self, start_time: datetime, end_time: datetime
+    ) -> list[GridTelemetry]:
+        return await self.grid_telemetry.list_in_range(start_time, end_time)

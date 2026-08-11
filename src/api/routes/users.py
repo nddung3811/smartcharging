@@ -15,6 +15,15 @@ from src.services.user import UserService
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
+@router.get("", response_model=list[UserResponse])
+async def list_users(
+    db: DatabaseSession,
+    admin: AdminUser,
+) -> list[UserResponse]:
+    users = await UserService(db, hash_password).list_all()
+    return [UserResponse.model_validate(user) for user in users]
+
+
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
     payload: UserUpdate,
