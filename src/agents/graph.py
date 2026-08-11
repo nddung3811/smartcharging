@@ -14,6 +14,7 @@ from src.agents.nodes import (
     general_response_node,
     get_charging_schedule_node,
     handle_error_node,
+    list_user_vehicles_node,
     optimize_charging_request_node,
     reject_action_node,
     request_approval_node,
@@ -50,6 +51,7 @@ def build_graph() -> StateGraph:
     graph.add_node("create_charging_request", create_charging_request_node)
     graph.add_node("optimize_charging_request", optimize_charging_request_node)
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
+    graph.add_node("list_user_vehicles", list_user_vehicles_node)
     graph.add_node("explain_schedule", explain_schedule_node)
     graph.add_node("cancel_charging_request", cancel_charging_request_node)
     graph.add_node("approve_action", approve_action_node)
@@ -71,6 +73,7 @@ def build_graph() -> StateGraph:
             "extract_charging_request": "extract_charging_request",
             "optimize_charging_request": "optimize_charging_request",
             "get_charging_schedule": "get_charging_schedule",
+            "list_user_vehicles": "list_user_vehicles",
             "cancel_charging_request": "cancel_charging_request",
             "approve_action": "approve_action",
             "reject_action": "reject_action",
@@ -133,6 +136,7 @@ def build_graph() -> StateGraph:
 
     action_routes = {
         "action_response": "action_response",
+        "create_approval_request": "create_approval_request",
         "handle_error": "handle_error",
     }
     graph.add_conditional_edges(
@@ -173,6 +177,7 @@ def build_graph() -> StateGraph:
     )
     graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
     graph.add_conditional_edges("general_response", route_after_response, response_routes)
+    graph.add_conditional_edges("list_user_vehicles", route_after_response, response_routes)
     graph.add_edge("unknown_response", END)
     graph.add_edge("action_response", END)
     graph.add_edge("handle_error", END)

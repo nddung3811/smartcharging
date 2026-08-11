@@ -42,6 +42,15 @@ class ChargingSessionRepository(BaseRepository[ChargingSession]):
         )
         return await self.session.scalar(statement)
 
+    async def get_active_by_schedule(
+        self, schedule_id: uuid.UUID
+    ) -> ChargingSession | None:
+        statement = select(ChargingSession).where(
+            ChargingSession.schedule_id == schedule_id,
+            ChargingSession.status.in_(ACTIVE_SESSION_STATUSES),
+        )
+        return await self.session.scalar(statement)
+
     async def list_active(self) -> list[ChargingSession]:
         statement = (
             select(ChargingSession)

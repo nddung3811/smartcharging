@@ -1,14 +1,17 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from src.core.timezone import ensure_app_timezone
+
 AgentIntent = Literal[
     "create_charging_request",
     "optimize_charging_request",
     "view_charging_schedule",
+    "list_user_vehicles",
     "cancel_charging_request",
     "approve_action",
     "reject_action",
@@ -49,11 +52,9 @@ class ChargingRequestExtraction(BaseModel):
     @field_validator("departure_time")
     @classmethod
     def normalize_departure_timezone(cls, value: datetime | None) -> datetime | None:
-        """Interpret a provider's timezone-less value in the documented UTC context."""
+        """Interpret user-facing times in the application's GMT+7 timezone."""
 
-        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
-            return value.replace(tzinfo=UTC)
-        return value
+        return ensure_app_timezone(value) if value is not None else None
 
 class ScheduleQueryExtraction(BaseModel):
     """
@@ -61,8 +62,9 @@ class ScheduleQueryExtraction(BaseModel):
     """
 
     charging_request_id: UUID | None = None
-    charging_schedule: UUID | None = None
+    charging_schedule_id: UUID | None = None
     vehicle_id: UUID | None = None
+    scope: Literal["current", "history"] = "current"
 
 class CancelChargingRequestExtraction(BaseModel):
     """

@@ -25,6 +25,7 @@ def route_after_intent(state: AgentState) -> str:
         "create_charging_request": "extract_charging_request",
         "optimize_charging_request": "optimize_charging_request",
         "view_charging_schedule": "get_charging_schedule",
+        "list_user_vehicles": "list_user_vehicles",
         "cancel_charging_request": "cancel_charging_request",
         "approve_action": "approve_action",
         "reject_action": "reject_action",
@@ -94,6 +95,8 @@ def route_after_action(state: AgentState) -> str:
 
     if _has_error(state):
         return HANDLE_ERROR
+    if state.get("next_action") == "create_approval_request":
+        return "create_approval_request"
     result = state.get("tool_result")
     if not isinstance(result, dict) or result.get("ok") is not True:
         return HANDLE_ERROR
@@ -133,6 +136,7 @@ def route_from_next_action(state: AgentState) -> str:
         "create_charging_request",
         "optimize_charging_request",
         "get_charging_schedule",
+        "list_user_vehicles",
         "explain_schedule",
         "cancel_charging_request",
         "approve_action",

@@ -6,6 +6,9 @@ và phân loại thành đúng một trong các intent được hỗ trợ.
 
 Các intent được hỗ trợ:
 
+- list_user_vehicles:
+  Người dùng muốn xem hoặc lấy danh sách các xe thuộc tài khoản của mình.
+
 - create_charging_request:
   Người dùng muốn tạo một yêu cầu sạc xe điện mới.
 
@@ -13,7 +16,8 @@ Các intent được hỗ trợ:
   Người dùng muốn tối ưu hoặc tối ưu lại một yêu cầu sạc đã tồn tại.
 
 - view_charging_schedule:
-  Người dùng muốn xem, kiểm tra hoặc hỏi về lịch sạc.
+  Người dùng muốn xem, kiểm tra hoặc hỏi về lịch sạc, lịch sử lịch sạc,
+  hoặc hỏi lịch/phiên hiện tại đã thực sự chạy hay đang sạc chưa.
 
 - cancel_charging_request:
   Người dùng muốn hủy một yêu cầu sạc đã tồn tại.
@@ -59,6 +63,8 @@ có thể được suy ra một cách chắc chắn từ ngữ cảnh hội tho�
 Các trường có thể trích xuất:
 
 - vehicle_id
+- scope: "current" nếu hỏi lịch hiện tại/mới nhất/cụ thể; "history" nếu
+  người dùng hỏi tất cả, nhiều lịch hoặc lịch sử.
 - current_soc
 - target_soc
 - departure_time
