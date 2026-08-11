@@ -1,33 +1,44 @@
 #!/usr/bin/env bash
 # Cross-platform Python launcher for AI log hooks.
-# Tries python3 → python → py -3 on PATH; on Windows, falls back to common
-# Python install locations because Git Bash launched by some hooks gets a
-# stripped PATH that omits the Windows Python directory.
-# Designed to be sourced or called as: bash scripts/_pyrun.sh <script> [args...]
+# Designed to be called as: bash scripts/_pyrun.sh <script> [args...]
 #
-# Exits 0 silently if no Python is found — hooks must never block the AI tool.
+# Exits 0 silently if no usable Python is found. Hooks must never block git
+# operations or AI tools.
 set -u
 
-if command -v python3 >/dev/null 2>&1; then
-  PY=python3
-elif command -v python >/dev/null 2>&1; then
-  PY=python
-elif command -v py >/dev/null 2>&1; then
-  PY="py -3"
-else
-  # PATH lookup failed — probe standard Windows install locations.
-  PY=""
+PY=()
+
+try_python() {
+  command -v "$1" >/dev/null 2>&1 || return 1
+  "$@" -c "import sys" >/dev/null 2>&1 || return 1
+  PY=("$@")
+  return 0
+}
+
+try_python_path() {
+  [ -x "$1" ] || return 1
+  "$1" -c "import sys" >/dev/null 2>&1 || return 1
+  PY=("$1")
+  return 0
+}
+
+# Validate every candidate. On Windows, python/python3 can be Microsoft Store
+# aliases that exist on PATH but only print "Python was not found".
+if ! try_python python3 &&
+   ! try_python python &&
+   ! try_python py -3; then
   shopt -s nullglob 2>/dev/null || true
   for cand in \
     /c/Users/*/AppData/Local/Programs/Python/Python*/python.exe \
     "/c/Program Files/Python"*/python.exe \
     "/c/Program Files (x86)/Python"*/python.exe \
     /c/Python*/python.exe; do
-    if [ -x "$cand" ]; then PY="$cand"; break; fi
+    if try_python_path "$cand"; then
+      break
+    fi
   done
   shopt -u nullglob 2>/dev/null || true
-  [ -n "$PY" ] || exit 0
 fi
 
-# shellcheck disable=SC2086
-exec $PY "$@"
+[ "${#PY[@]}" -gt 0 ] || exit 0
+exec "${PY[@]}" "$@"
