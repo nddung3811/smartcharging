@@ -33,10 +33,6 @@ class ElectricityTariff(Base):
             "day_of_week >= 0 AND day_of_week <= 6",
             name="day_of_week_range",
         ),
-        CheckConstraint(
-            "end_time > start_time",
-            name="valid_tariff_window",
-        ),
         UniqueConstraint(
             "name",
             "day_of_week",

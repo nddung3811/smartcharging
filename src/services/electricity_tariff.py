@@ -36,12 +36,8 @@ class ElectricityTariffService:
             if tariff is None:
                 raise ResourceNotFoundError("Electricity tariff not found")
             values = payload.model_dump(exclude_unset=True)
-            start_time = values.get("start_time", tariff.start_time)
-            end_time = values.get("end_time", tariff.end_time)
             effective_from = values.get("effective_from", tariff.effective_from)
             effective_to = values.get("effective_to", tariff.effective_to)
-            if end_time <= start_time:
-                raise BusinessRuleError("Invalid tariff time window")
             if effective_to and effective_to <= effective_from:
                 raise BusinessRuleError("Invalid tariff effective window")
             return await self.tariffs.update(tariff, values)

@@ -1,19 +1,63 @@
-version: "3.8"
-
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ev_charging_postgres
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
   backend:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
+    container_name: ev_charging_backend
+
     env_file:
       - .env
+
+    environment:
+      # Containers communicate through the Compose network, so PostgreSQL is
+      # available by its service name and internal port instead of localhost.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && uvicorn src.api.main:app --host 0.0.0.0 --port 8000",
+      ]
+
+    ports:
+      - "${APP_PORT:-8000}:8000"
+
     volumes:
       - ./data:/app/data
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+
+volumes:
+  postgres_data:

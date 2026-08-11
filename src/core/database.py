@@ -31,6 +31,11 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         try:
             yield session
+            # Authentication and other read dependencies may autobegin a
+            # transaction before the service layer runs. Commit the request's
+            # unit of work so writes performed inside that transaction are not
+            # rolled back when the session closes.
+            await session.commit()
         except Exception:
             await session.rollback()
             raise
