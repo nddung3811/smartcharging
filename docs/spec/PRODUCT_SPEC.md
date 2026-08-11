@@ -1,0 +1,110 @@
+# Product Spec — P-036 Multi-Station Operator Coordination
+
+Trạng thái: `APPROVED`
+
+Ngày xác nhận: 2026-08-11
+
+Nguồn xác nhận: chỉ dẫn của product owner trong task hiện tại.
+
+Tài liệu này là source of truth được Git track cho phạm vi sản phẩm đã chốt. Nó thay thế các proposal/draft khi có mâu thuẫn. `.codex-local/SPEC.md` là bản ghi local hỗ trợ, không thay thế tài liệu này cho team.
+
+## 1. Bài toán
+
+Operator quản lý một mạng gồm nhiều trạm sạc EV có cấu hình và trạng thái khác nhau. Khi nhu cầu phân bố không đều hoặc charger gặp sự cố, một trạm có thể quá tải trong khi trạm khác còn tài nguyên. Hệ thống phải hỗ trợ operator tạo station recommendation có kiểm tra ràng buộc để giảm thời gian chờ và số yêu cầu không được phục vụ.
+
+Hệ thống recommendation cho người lái, không force-route và không điều khiển phần cứng thật.
+
+## 2. Người dùng và actor
+
+- **Người dùng chính:** operator, theo dõi network state, recommendation, cảnh báo, KPI và kết quả xử lý sự cố.
+- **Actor phụ:** người lái EV gửi charging request, nhận Top-K station recommendation và phản hồi accept/reject được mô phỏng.
+
+MVP không bao gồm driver application hoàn chỉnh.
+
+## 3. Phạm vi M1 đã duyệt
+
+M1 xây dựng một vertical slice chạy trên dữ liệu mô phỏng:
+
+```text
+EV request
+-> configurable stations
+-> tính wait/capacity đơn giản
+-> Top-K recommendation
+-> simulated driver accept
+-> deterministic validator
+-> KPI
+```
+
+### In scope
+
+- Mạng có số trạm configurable; demo dùng ít nhất hai trạm.
+- Station, charger và EV request được biểu diễn bằng typed model trong memory.
+- Workload mô phỏng có random seed và dữ liệu travel time/capacity đơn giản.
+- Ba baseline:
+  - `Nearest Station`;
+  - `Least Loaded`;
+  - `Earliest Estimated Completion`.
+- Top-K recommendation với reason code và estimation cần thiết.
+- Simulated accept tạo commitment/plan in-memory cho recommendation được chọn.
+- Deterministic validator kiểm tra connector compatibility, charger availability và site power cap trước khi plan được áp dụng.
+- Ba scenario đánh giá: `normal demand`, `uneven demand`, `charger failure`.
+- KPI: average waiting time, unserved/rejected request rate và hard constraint violations.
+- Test đơn vị và integration/scenario test tương ứng.
+
+### Out of scope
+
+- PostgreSQL, Alembic, migration, auth, user management và persistence production.
+- Tariff, electricity-cost/profit optimization và dynamic pricing.
+- Forecasting, LP/MILP, rolling horizon và optimizer nâng cao.
+- LLM Agent, LangGraph workflow, dashboard hoặc driver application.
+- Hardware/OCPP, telemetry thật, routing/map platform, V2G và grid power-flow.
+
+## 4. Contract M1
+
+### Input tối thiểu
+
+- `Station`: identifier, vị trí/travel-time mô phỏng, site power cap và danh sách charger.
+- `Charger`: identifier, connector type, max power, availability và trạng thái faulted/available.
+- `EVRequest`: identifier, vị trí mô phỏng, connector cần dùng, năng lượng cần nạp hoặc SOC/battery/target SOC, max charge power, deadline và max wait.
+- `NetworkState`: stations, active/queued requests, committed plans và thời gian mô phỏng.
+- `ScenarioConfig`: workload, seed và charger failure event nếu có.
+
+### Output tối thiểu
+
+- Top-K `StationRecommendation`: station id, rank, estimated travel/wait/charge/finish, feasibility, reason codes.
+- `AcceptedPlan`: recommendation được accept, charger/slot/power đơn giản nếu khả thi, hoặc lý do không khả thi.
+- `ValidationResult`: pass/fail và từng constraint bị vi phạm.
+- `ScenarioResult`: KPI theo policy và seed.
+
+### Quy tắc tính đơn giản cho M1
+
+- `Nearest Station` xếp hạng theo travel time mô phỏng.
+- `Least Loaded` xếp hạng theo queue/load hiện tại.
+- `Earliest Estimated Completion` xếp hạng theo travel time + estimated wait + estimated charging time.
+- Chỉ recommendation/plan qua feasibility filter và validator mới được trả về là khả thi.
+- Charger failure khiến charger không khả dụng; request/plan bị ảnh hưởng phải được re-evaluate bằng các station còn lại.
+
+## 5. Acceptance criteria M1
+
+1. Cùng config, workload và seed cho kết quả tái lập.
+2. Có ít nhất hai cấu hình network khác nhau mà code không hard-code số trạm.
+3. Cả ba baseline tạo Top-K recommendation trên cùng một network state.
+4. Validator phát hiện connector mismatch, charger unavailable và site power cap violation.
+5. Simulated accept chỉ tạo plan khi validator pass.
+6. Ba scenario `normal demand`, `uneven demand`, `charger failure` đều chạy và xuất KPI.
+7. `hard constraint violations = 0` cho mọi plan được áp dụng.
+8. Test bao phủ domain, baseline, validator và scenario integration; Ruff, mypy và pytest đạt.
+
+## 6. Quyết định còn mở sau M1
+
+- Cấu trúc module và API contract cụ thể.
+- Độ dài time slot, cách phân phối workload và network demo chuẩn.
+- Policy/optimizer vượt quá ba baseline.
+- Persistence, UI, Agent, forecasting và các integration thật.
+- Ngưỡng định lượng để kết luận policy cải thiện KPI.
+
+## 7. Tài liệu liên quan
+
+- [Kế hoạch M1](../plans/M1.md)
+- [Quy ước làm việc](../../CONTRIBUTING.md)
+- [Proposal nguồn](../product-discovery/ev-charging-network/README.md)
