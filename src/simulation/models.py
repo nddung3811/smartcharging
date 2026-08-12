@@ -17,6 +17,7 @@ class TransitionFailureCode(StrEnum):
     CANDIDATE_IN_PAST = "CANDIDATE_IN_PAST"
     CANDIDATE_BEFORE_ARRIVAL = "CANDIDATE_BEFORE_ARRIVAL"
     VALIDATION_FAILED = "VALIDATION_FAILED"
+    RECOVERY_LIFECYCLE_INVALID = "RECOVERY_LIFECYCLE_INVALID"
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,3 +70,17 @@ class CommitCandidateResult:
             raise ValueError("lifecycle failures must not contain a validation result")
         if self.accepted_plan is not None:
             raise ValueError("lifecycle failures must not contain an accepted plan")
+
+
+@dataclass(frozen=True, slots=True)
+class ReplanPreparationResult:
+    """Outcome of atomically moving an affected request back to the queue."""
+
+    transition_result: TransitionResult
+    superseded_plan: AcceptedPlan | None
+
+    def __post_init__(self) -> None:
+        if self.transition_result.is_success and self.superseded_plan is None:
+            raise ValueError("successful replan preparation requires a superseded plan")
+        if not self.transition_result.is_success and self.superseded_plan is not None:
+            raise ValueError("failed replan preparation must not contain a superseded plan")

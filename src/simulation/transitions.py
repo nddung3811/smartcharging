@@ -1,7 +1,12 @@
 """Atomic in-memory M1.2 state transitions."""
 
 from src.domain import AcceptedPlan, ChargerFailureEvent, ChargerStatus, EVRequest, NetworkState
-from src.simulation.models import CommitCandidateResult, TransitionFailureCode, TransitionResult
+from src.simulation.models import (
+    CommitCandidateResult,
+    ReplanPreparationResult,
+    TransitionFailureCode,
+    TransitionResult,
+)
 from src.validation import CandidatePlan, validate_candidate_plan
 
 
@@ -107,6 +112,41 @@ def commit_candidate(state: NetworkState, candidate: CandidatePlan) -> CommitCan
         validation_result=validation_result,
         accepted_plan=accepted_plan,
     )
+
+
+def prepare_replan(state: NetworkState, recovery_request: EVRequest) -> ReplanPreparationResult:
+    """Atomically supersede one active plan and queue its recovery request."""
+    active_requests = tuple(request for request in state.active_requests if request.id == recovery_request.id)
+    if not active_requests:
+        return ReplanPreparationResult(TransitionResult.failure(TransitionFailureCode.REQUEST_NOT_FOUND), None)
+
+    committed_plans = tuple(plan for plan in state.committed_plans if plan.request_id == recovery_request.id)
+    queued_requests = tuple(request for request in state.queued_requests if request.id == recovery_request.id)
+    if len(active_requests) != 1 or len(committed_plans) != 1 or queued_requests:
+        return ReplanPreparationResult(
+            TransitionResult.failure(TransitionFailureCode.RECOVERY_LIFECYCLE_INVALID),
+            None,
+        )
+
+    superseded_plan = committed_plans[0]
+    replacement_plans = [plan for plan in state.committed_plans if plan is not superseded_plan]
+    replacement_active = [request for request in state.active_requests if request.id != recovery_request.id]
+    replacement_queue = [*state.queued_requests, recovery_request]
+
+    state.committed_plans = replacement_plans
+    state.active_requests = replacement_active
+    state.queued_requests = replacement_queue
+    return ReplanPreparationResult(TransitionResult.success(), superseded_plan)
+
+
+def finalize_queued_request(state: NetworkState, request_id: str) -> TransitionResult:
+    """Remove one queued request after a final rejected or unserved outcome."""
+    if not any(request.id == request_id for request in state.queued_requests):
+        return TransitionResult.failure(TransitionFailureCode.REQUEST_NOT_QUEUED)
+
+    replacement_queue = [request for request in state.queued_requests if request.id != request_id]
+    state.queued_requests = replacement_queue
+    return TransitionResult.success()
 
 
 def _request_id_exists(state: NetworkState, request_id: str) -> bool:

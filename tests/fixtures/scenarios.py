@@ -246,4 +246,28 @@ def make_charger_failure_bundle(*, seed: int = DEFAULT_SEED) -> FixtureBundle:
     bundle = make_fixture_bundle(seed=seed)
     station = bundle.stations[0]
     event = make_charger_failure_event(station.id, station.chargers[0].id)
-    return make_fixture_bundle(seed=seed, kind=ScenarioKind.CHARGER_FAILURE, charger_failure_events=(event,))
+    route_minutes = {
+        origin_id: dict(minutes)
+        for origin_id, minutes in bundle.scenario_config.travel_time_matrix.minutes_by_origin.items()
+    }
+    for origin_station in bundle.stations:
+        route_minutes[origin_station.id] = {
+            destination_station.id: 0 if destination_station.id == origin_station.id else 10
+            for destination_station in bundle.stations
+        }
+    travel_times = TravelTimeMatrix(route_minutes)
+    config = make_scenario_config(
+        kind=ScenarioKind.CHARGER_FAILURE,
+        seed=seed,
+        stations=bundle.stations,
+        travel_time_matrix=travel_times,
+        workload=bundle.workload,
+        charger_failure_events=(event,),
+    )
+    return FixtureBundle(
+        seed=seed,
+        stations=bundle.stations,
+        workload=bundle.workload,
+        initial_state=bundle.initial_state,
+        scenario_config=config,
+    )
