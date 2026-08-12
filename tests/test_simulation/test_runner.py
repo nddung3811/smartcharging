@@ -280,6 +280,11 @@ def test_all_scenario_fixtures_run_all_policies_deterministically(bundle_factory
     first = run_all_baselines(bundle.scenario_config, 2, 1.0)
     repeated = run_all_baselines(bundle.scenario_config, 2, 1.0)
 
+    assert bundle.seed == 42
+    assert bundle.scenario_config.workload
     assert first == repeated
     assert len(first) == 3
-    assert all(result.metrics.hard_constraint_violations == 0 for result in first)
+    for result in first:
+        assert any(outcome.final_status == "SERVED" for outcome in result.outcomes)
+        assert any(outcome.plan_history for outcome in result.outcomes)
+        assert result.metrics.hard_constraint_violations == 0

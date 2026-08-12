@@ -56,6 +56,28 @@ def test_nearest_station_ranks_by_travel_then_station_id_and_sets_reason() -> No
     assert all(option.recommendation.reason_codes == ("TRAVEL_TIME",) for option in options)
 
 
+def test_all_baselines_evaluate_the_exact_same_network_state_read_only() -> None:
+    station_a = _station("station-a")
+    station_b = _station("station-b")
+    state = _state([station_b, station_a])
+    request = _request()
+    travel_times = TravelTimeMatrix({"origin-001": {"station-a": 5, "station-b": 10}})
+    before = deepcopy(state)
+
+    results = tuple(
+        recommend_top_k(state, request, travel_times, policy, 2)
+        for policy in (
+            BaselinePolicy.NEAREST_STATION,
+            BaselinePolicy.LEAST_LOADED,
+            BaselinePolicy.EARLIEST_COMPLETION,
+        )
+    )
+
+    assert all(options for options in results)
+    assert all(option.recommendation.is_feasible for options in results for option in options)
+    assert state == before
+
+
 def test_least_loaded_counts_only_unexpired_committed_station_plans() -> None:
     station_a = _station("station-a")
     station_b = _station("station-b")
