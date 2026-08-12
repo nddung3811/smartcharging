@@ -44,7 +44,7 @@ EV request
   - `Nearest Station`;
   - `Least Loaded`;
   - `Earliest Estimated Completion`.
-- Top-K recommendation với reason code và estimation cần thiết.
+- Top-K recommendation với reason code và estimation cần thiết. Contract chi tiết baseline/scheduling M1.3 nằm tại [M1.3 contract](../plans/M1.3.md).
 - Simulated accept tạo commitment/plan in-memory cho recommendation được chọn; hành vi driver accept/reject thuộc M1.4, không được coi là đã hoàn thành bởi cơ chế `commit_candidate` của M1.2.
 - Deterministic validator kiểm tra connector compatibility, charger availability, charger/request power limit và site power cap trước khi plan được áp dụng. Contract chi tiết M1.2 được ghi tại [M1.2 contract](../plans/M1.2.md).
 - Ba scenario đánh giá: `normal demand`, `uneven demand`, `charger failure`.
@@ -72,14 +72,14 @@ EV request
 ### Output tối thiểu
 
 - Top-K `StationRecommendation`: station id, rank, estimated travel/wait/charge/finish, feasibility, reason codes.
-- `AcceptedPlan`: recommendation được accept, charger/slot/power đơn giản nếu khả thi, hoặc lý do không khả thi.
+- `AcceptedPlan`: allocation đã được M1.4 accept và M1.2 validation pass, gồm charger/slot/power đơn giản. Candidate infeasible không tạo `AcceptedPlan`; lý do feasibility/validation nằm trong output tương ứng.
 - `ValidationResult`: pass/fail và từng constraint bị vi phạm.
 - `ScenarioResult`: KPI theo policy và seed.
 
 ### Quy tắc tính đơn giản cho M1
 
 - `Nearest Station` xếp hạng theo travel time mô phỏng.
-- `Least Loaded` xếp hạng theo queue/load hiện tại.
+- `Least Loaded` xếp hạng theo số committed plans tại station có `end_minute > current_minute`; queued requests không được tính vì chưa có station assignment.
 - `Earliest Estimated Completion` xếp hạng theo travel time + estimated wait + estimated charging time.
 - Chỉ recommendation/plan qua feasibility filter và validator mới được trả về là khả thi. Trong M1.2, `AcceptedPlan` chỉ bảo đảm allocation đã qua hard physical constraints; max wait, deadline và đủ năng lượng yêu cầu thuộc candidate generation/scheduling của M1.3.
 - Charger failure khiến charger không khả dụng; request/plan bị ảnh hưởng phải được re-evaluate bằng các station còn lại trong M1.4. M1.2 chỉ đánh dấu charger faulted, trả affected request IDs và giữ nguyên committed plans/active requests.
