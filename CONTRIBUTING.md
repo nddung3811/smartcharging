@@ -35,7 +35,7 @@ P-036 dùng starter template AI20K cho một AI Agent:
 
 Trạng thái sản phẩm:
 
-- Product scope dùng chung đã được xác nhận trong `docs/spec/PRODUCT_SPEC.md`; M1 đang ở trạng thái `READY`.
+- Product scope dùng chung đã được xác nhận trong `docs/spec/PRODUCT_SPEC.md`; M1 đang ở trạng thái `IN_PROGRESS`.
 - `.codex-local/` là bộ nhớ cá nhân, bị Git exclude và không thay thế tài liệu chia sẻ của team.
 - `docs/product-discovery/` chứa proposal và nghiên cứu, không phải implementation spec.
 - `docs/PROJECT_PLAN_DRAFT.md` là draft, chỉ quyết định `APPROVED` mới có hiệu lực.
