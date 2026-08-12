@@ -28,6 +28,12 @@ Domain không phụ thuộc API, database, Agent, simulator loop, baseline hay v
 - `AcceptedPlan` chỉ đại diện plan đã được accept và validation pass. Các field `request_id`, `station_id`, `charger_id`, `start_minute`, `end_minute` và `allocated_power_kw` đều required; type này không có `is_feasible`.
 - Failure/infeasibility được biểu diễn bằng `ValidationResult`, không tạo `AcceptedPlan` không hợp lệ.
 
+## Ranh giới M1.2
+
+Contract M1.2 mở rộng hard-constraint validation với `POWER_LIMIT_EXCEEDED` trong `src/domain/recommendation.py` và quy định bốn violation theo thứ tự: `CONNECTOR_MISMATCH`, `CHARGER_UNAVAILABLE`, `POWER_LIMIT_EXCEEDED`, `SITE_POWER_CAP_EXCEEDED`. Đây là thay đổi duy nhất được cấp phép trong M1.1 domain code. Chi tiết state transition, `CandidatePlan`, atomicity và lifecycle nằm trong [M1.2 contract](../plans/M1.2.md); tài liệu này không thay đổi semantics domain M1.1.
+
+`AcceptedPlan` trong M1.2 là allocation đã commit sau khi vượt qua hard physical constraints. Nó không tự bảo đảm `max_wait_minutes`, `deadline_minute` hoặc cung cấp đủ `required_energy_kwh`; các điều kiện scheduling này thuộc M1.3.
+
 ## Fixture test
 
 Fixture thuộc `tests/fixtures/`, không phải public domain contract. Factory nhận seed và scale parameters; mặc định `seed=42`, 3 station, 2 charger mỗi station và 6 EV request. Các số này chỉ là test defaults, không hard-code topology, workload hoặc seed vào domain.

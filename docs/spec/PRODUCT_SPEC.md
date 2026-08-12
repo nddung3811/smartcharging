@@ -45,8 +45,8 @@ EV request
   - `Least Loaded`;
   - `Earliest Estimated Completion`.
 - Top-K recommendation với reason code và estimation cần thiết.
-- Simulated accept tạo commitment/plan in-memory cho recommendation được chọn.
-- Deterministic validator kiểm tra connector compatibility, charger availability và site power cap trước khi plan được áp dụng.
+- Simulated accept tạo commitment/plan in-memory cho recommendation được chọn; hành vi driver accept/reject thuộc M1.4, không được coi là đã hoàn thành bởi cơ chế `commit_candidate` của M1.2.
+- Deterministic validator kiểm tra connector compatibility, charger availability, charger/request power limit và site power cap trước khi plan được áp dụng. Contract chi tiết M1.2 được ghi tại [M1.2 contract](../plans/M1.2.md).
 - Ba scenario đánh giá: `normal demand`, `uneven demand`, `charger failure`.
 - KPI: average waiting time, unserved/rejected request rate và hard constraint violations.
 - Test đơn vị và integration/scenario test tương ứng.
@@ -81,15 +81,15 @@ EV request
 - `Nearest Station` xếp hạng theo travel time mô phỏng.
 - `Least Loaded` xếp hạng theo queue/load hiện tại.
 - `Earliest Estimated Completion` xếp hạng theo travel time + estimated wait + estimated charging time.
-- Chỉ recommendation/plan qua feasibility filter và validator mới được trả về là khả thi.
-- Charger failure khiến charger không khả dụng; request/plan bị ảnh hưởng phải được re-evaluate bằng các station còn lại.
+- Chỉ recommendation/plan qua feasibility filter và validator mới được trả về là khả thi. Trong M1.2, `AcceptedPlan` chỉ bảo đảm allocation đã qua hard physical constraints; max wait, deadline và đủ năng lượng yêu cầu thuộc candidate generation/scheduling của M1.3.
+- Charger failure khiến charger không khả dụng; request/plan bị ảnh hưởng phải được re-evaluate bằng các station còn lại trong M1.4. M1.2 chỉ đánh dấu charger faulted, trả affected request IDs và giữ nguyên committed plans/active requests.
 
 ## 5. Acceptance criteria M1
 
 1. Cùng config, workload và seed cho kết quả tái lập.
 2. Có ít nhất hai cấu hình network khác nhau mà code không hard-code số trạm.
 3. Cả ba baseline tạo Top-K recommendation trên cùng một network state.
-4. Validator phát hiện connector mismatch, charger unavailable và site power cap violation.
+4. Validator phát hiện connector mismatch, charger unavailable, power limit exceeded và site power cap violation.
 5. Simulated accept chỉ tạo plan khi validator pass.
 6. Ba scenario `normal demand`, `uneven demand`, `charger failure` đều chạy và xuất KPI.
 7. `hard constraint violations = 0` cho mọi plan được áp dụng.
