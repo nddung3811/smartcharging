@@ -6,7 +6,7 @@ Ngày phê duyệt: 2026-08-13
 
 Approver: Product Owner / user
 
-M2 implementation status: `NOT STARTED`.
+M2 implementation status: `IN_PROGRESS`. M2.1 contract đã `APPROVED`, independent review an toàn và ở trạng thái `READY`; implementation M2.1 vẫn `NOT STARTED`.
 
 ## Mục đích và dependency direction
 
@@ -223,11 +223,9 @@ Không Agent/LLM/LangGraph product flow/chat, UI, database/persistence/migration
 
 ## OPEN/TODO — implementation details not decided by D01–D18
 
-- Exact Pydantic class/module names và application service function names.
-- Exact JSON envelope/key names ngoài semantic fields đã nêu.
-- Stable public error-code vocabulary và exact error-envelope field names.
-- Chọn `422` response envelope giữa FastAPI validation detail và application-normalized cross-field error DTO, miễn giữ HTTP mapping D11 và không leak details.
-- Exact health response schema.
-- Cách tổ chức/retire starter router module khi unmount template endpoints.
+- M2.1 đã resolve foundation module layout, application error categories, foundation error envelope/codes, normalized `422`, health response và starter-router retirement tại [M2.1 contract](../plans/M2.1.md).
+- Exact Pydantic class names ngoài semantic types đã duyệt và application service function names cho M2.2/M2.3.
+- Exact recommendation/scenario JSON envelope/key names ngoài các normative item đã nêu.
+- Exact generic public message cho `INTERNAL_INVARIANT_ERROR` và `INTERNAL_ERROR`, miễn không leak internal detail.
 
-Các mục này không phải approved product decision; implementation phải resolve qua task contract hoặc approval phù hợp trước khi tạo public behavior.
+Các mục còn lại không phải approved product decision; implementation phải resolve qua task contract hoặc approval phù hợp trước khi tạo public behavior.
