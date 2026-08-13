@@ -6,7 +6,7 @@ Ngày phê duyệt: 2026-08-13
 
 Approver: Product Owner / user
 
-M2 implementation status: `IN_PROGRESS`. M2.1 đã `COMPLETED` sau implementation và independent review với verdict `SAFE TO COMMIT M2.1`; M2.2 Scenario API là `IN_PROGRESS`; M2.3–M2.4 vẫn `NOT STARTED`.
+M2 implementation status: `IN_PROGRESS`. M2.1 và M2.2 Scenario API đã `COMPLETED` sau implementation và independent review với verdict `SAFE TO COMMIT M2.1` và `SAFE TO COMMIT M2.2`; M2.3–M2.4 vẫn `NOT STARTED`.
 
 ## Mục đích và dependency direction
 
@@ -160,7 +160,7 @@ M2 chỉ `COMPLETED` khi evidence chứng minh: 3 scenario × 3 policy qua API; 
 
 Mọi public request DTO reject unknown fields. Public JSON dùng scalar, object, array và nested mapping; HTTP không nhận/lộ Python dataclass, enum object, tuple-key mapping hoặc mutable collection.
 
-Ngoại trừ API paths, `/api/v1`, nested TravelTimeMatrix key `travel_times` và empty recommendation key `options=[]` đã được phê duyệt, mọi label code trong các danh sách semantic bên dưới — ví dụ `network_snapshot`, `request`, `scenario`, `policy` và `k` — là **NON-NORMATIVE semantic component labels**, không phải frozen public JSON key. Implementer không được coi chúng là key contract cho đến khi OPEN/TODO về exact JSON envelope/key names được phê duyệt.
+Ngoại trừ API paths, `/api/v1`, nested TravelTimeMatrix key `travel_times` và empty recommendation key `options=[]` đã được phê duyệt, mọi label code trong các danh sách semantic bên dưới — ví dụ `network_snapshot`, `request`, `scenario`, `policy` và `k` — là **NON-NORMATIVE semantic component labels**, không phải frozen public JSON key. Riêng M2.2-D01/D02 đã chốt exact public scenario JSON envelopes và key names cho `/api/v1/scenarios/run` và `/api/v1/scenarios/compare`; các key đó là normative. Các label chưa được chốt vẫn không được coi là key contract cho đến khi OPEN/TODO tương ứng được phê duyệt.
 
 ### Shared field/enum/unit semantics
 
@@ -224,8 +224,8 @@ Không Agent/LLM/LangGraph product flow/chat, UI, database/persistence/migration
 ## OPEN/TODO — implementation details not decided by D01–D18
 
 - M2.1 đã resolve foundation module layout, application error categories, foundation error envelope/codes, normalized `422`, health response và starter-router retirement tại [M2.1 contract](../plans/M2.1.md).
-- Exact Pydantic class names ngoài semantic types đã duyệt và application service function names cho M2.2/M2.3.
-- Exact recommendation/scenario JSON envelope/key names ngoài các normative item đã nêu.
+- M2.2-D01/D02 đã resolve exact public scenario JSON envelopes và key names; các concrete Pydantic class names và OpenAPI component names vẫn là implementation details, không phải frozen public contract.
+- Exact recommendation JSON envelope/key names cho M2.3 và application service function names ngoài phần đã được phê duyệt vẫn `OPEN/TODO`.
 - Exact generic public message cho `INTERNAL_INVARIANT_ERROR` và `INTERNAL_ERROR`, miễn không leak internal detail.
 
 Các mục còn lại không phải approved product decision; implementation phải resolve qua task contract hoặc approval phù hợp trước khi tạo public behavior.

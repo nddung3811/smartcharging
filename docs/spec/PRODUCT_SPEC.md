@@ -98,7 +98,7 @@ EV request
 
 ## 6. Quyết định còn mở sau M1
 
-Ranh giới M2 API/application được điều chỉnh bởi [M2 API Contract](M2_API_CONTRACT.md). M2 D01–D18, M2.1 D01–D12 và M2.2 D01–D14 đã `APPROVED`; M2 là `IN_PROGRESS`, M2.1 là `COMPLETED`, M2.2 là `IN_PROGRESS`, còn M2.3–M2.4 là `NOT STARTED`. Chỉ các mục `OPEN/TODO` còn lại trong contract đó chưa chốt về M2 API/application.
+Ranh giới M2 API/application được điều chỉnh bởi [M2 API Contract](M2_API_CONTRACT.md). M2 D01–D18, M2.1 D01–D12 và M2.2 D01–D14 đã `APPROVED`; M2 là `IN_PROGRESS`, M2.1 và M2.2 là `COMPLETED`, còn M2.3–M2.4 là `NOT STARTED`. Chỉ các mục `OPEN/TODO` còn lại trong contract đó chưa chốt về M2 API/application.
 
 - Độ dài time slot, cách phân phối workload và network demo chuẩn.
 - Policy/optimizer vượt quá ba baseline.
