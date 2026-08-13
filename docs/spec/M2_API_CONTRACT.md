@@ -6,7 +6,7 @@ Ngày phê duyệt: 2026-08-13
 
 Approver: Product Owner / user
 
-M2 implementation status: `IN_PROGRESS`. M2.1 contract đã `APPROVED`, independent review an toàn và ở trạng thái `READY`; implementation M2.1 vẫn `NOT STARTED`.
+M2 implementation status: `IN_PROGRESS`. M2.1 đã `COMPLETED` sau implementation và independent review với verdict `SAFE TO COMMIT M2.1`; M2.2–M2.4 vẫn `NOT STARTED`.
 
 ## Mục đích và dependency direction
 
@@ -126,7 +126,7 @@ Public request DTO dùng `extra = "forbid"`; unknown field là invalid input.
 | Internal invariant/orchestration failure | safe `500` |
 | Unexpected internal failure | safe `500` |
 
-Public `500` không được expose `str(exception)`, traceback, implementation path hoặc internal object detail. Response dùng stable error code và generic public message. Application layer **phải** normalize invalid application/product input và internal invariant/orchestration failure thành stable application-level error categories trước khi HTTP adapter map chúng sang HTTP response. Tên concrete exception class, public error-code vocabulary, exact error envelope và normalized `422` detail shape vẫn `OPEN/TODO`. Application/M1 không dùng `HTTPException`.
+Public `500` không được expose `str(exception)`, traceback, implementation path hoặc internal object detail. Response dùng stable error code và generic public message. Application layer **phải** normalize invalid application/product input và internal invariant/orchestration failure thành stable application-level error categories trước khi HTTP adapter map chúng sang HTTP response. M2.1-D03/D04 đã resolve foundation error envelope, approved error codes và normalized `422` mapping. Exact generic public message strings cho `INTERNAL_INVARIANT_ERROR` và `INTERNAL_ERROR` vẫn `OPEN/TODO`. Application/M1 không dùng `HTTPException`.
 
 ### M2-D12 — Execution model (`APPROVED`)
 
@@ -203,7 +203,7 @@ Input giống scenario run nhưng không nhận policy. Response là ordered res
 
 ### `GET /health`
 
-Liveness/status đơn giản; exact public response field names là implementation detail `OPEN/TODO`, miễn không expose internal configuration/detail.
+Liveness/status đơn giản; M2.1-D05 đã resolve foundation health response là explicit `HealthResponse` với JSON `{"status":"ok"}`. Các health fields bổ sung ngoài foundation này vẫn là implementation detail OPEN nếu API về sau cần chúng.
 
 ## Response DTO and non-leak policy
 
