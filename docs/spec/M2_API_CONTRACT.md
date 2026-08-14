@@ -6,7 +6,7 @@ Ngày phê duyệt: 2026-08-13
 
 Approver: Product Owner / user
 
-M2 implementation status: `IN_PROGRESS`. M2.1, M2.2 Scenario API và M2.3 Recommendation API đã `COMPLETED` sau implementation và independent review; M2.3 D01–D10 vẫn `APPROVED`; M2.4 vẫn `NOT STARTED`.
+M2 implementation status: `COMPLETED`. M2.1 API foundation, M2.2 Scenario API, M2.3 Recommendation API và M2.4 hardening/closeout đều đã `COMPLETED`; M2.3 D01–D10 vẫn `APPROVED`.
 
 ## Mục đích và dependency direction
 

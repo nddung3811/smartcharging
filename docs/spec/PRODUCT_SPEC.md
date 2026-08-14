@@ -98,15 +98,34 @@ EV request
 
 ## 6. Quyết định còn mở sau M1
 
-Ranh giới M2 API/application được điều chỉnh bởi [M2 API Contract](M2_API_CONTRACT.md). M2 D01–D18, M2.1 D01–D12, M2.2 D01–D14 và M2.3 D01–D10 đã `APPROVED`; M2 là `IN_PROGRESS`, M2.1, M2.2 và M2.3 là `COMPLETED`, còn M2.4 là `NOT STARTED`. Chỉ các mục `OPEN/TODO` còn lại trong contract đó chưa chốt về M2 API/application.
+Ranh giới M2 API/application được điều chỉnh bởi [M2 API Contract](M2_API_CONTRACT.md). M2 D01–D18, M2.1 D01–D12, M2.2 D01–D14 và M2.3 D01–D10 đã `APPROVED`; M2 và M2.1–M2.4 đều `COMPLETED`. Chỉ các mục `OPEN/TODO` còn lại trong contract đó chưa chốt về M2 API/application.
 
 - Độ dài time slot, cách phân phối workload và network demo chuẩn.
 - Policy/optimizer vượt quá ba baseline.
 - Persistence, UI, Agent, forecasting và các integration thật.
 - Ngưỡng định lượng để kết luận policy cải thiện KPI.
 
-## 7. Tài liệu liên quan
+## 7. Roadmap sau M2 — không thuộc implementation M1/M2
+
+Status: `APPROVED` roadmap / future milestone direction
+Approver: Product Owner
+Approval date: 2026-08-14
+
+Approval này chỉ áp dụng cho future roadmap direction; không thay đổi bất kỳ M1/M2 contract hoặc semantics nào.
+
+Năng lực bắt buộc ở milestone sau là joint charging optimization cấp station; multi-station coordination đơn thuần là chưa đủ. Đây là roadmap kiến trúc, không thay đổi API/semantics M1/M2 đã chốt:
+
+- Khi kết nối bình thường, EV giữ charger assignment đã lock; chỉ future charging power được re-optimize. Charger reassignment chỉ qua recovery/failure workflow explicit.
+- Charging completion không đồng nghĩa charger release: electrical power có thể về zero nhưng charger/parking bay vẫn `OCCUPIED`; chỉ vehicle/session release hoặc event kiểu `VEHICLE_DEPARTED` mới làm charger available.
+- Past execution là immutable; accepted session hiện có là protected obligation. `M2.3 committed_plans` vẫn là current `NetworkState` allocations, không phải history/session model.
+- Optimizer tương lai cần internal session/optimization state riêng, gồm remaining energy, deadline/departure, max power, connector và execution/occupancy status.
+- Solver sở hữu numerical optimization; deterministic validator sở hữu physical feasibility; Agent chỉ bounded orchestration/communication, không đưa numerical charging decision.
+- Tariff/idle-fee là deterministic subsystem. Agent sau này có thể gửi predicted-completion, grace-period hoặc idle-fee alert nhưng không tự đặt/invent fee.
+- Hard constraint của driver, như `allowed_station_ids`, không được Agent tương lai silently override.
+
+## 8. Tài liệu liên quan
 
 - [Kế hoạch M1](../plans/M1.md)
+- [Kế hoạch M2](../plans/M2.md)
 - [Quy ước làm việc](../../CONTRIBUTING.md)
 - [Proposal nguồn](../product-discovery/ev-charging-network/README.md)
