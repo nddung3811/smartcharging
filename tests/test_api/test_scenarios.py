@@ -1,10 +1,10 @@
 import json
+from copy import deepcopy
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.api.errors import INTERNAL_ERROR_MESSAGE, INTERNAL_INVARIANT_MESSAGE, INVALID_INPUT_MESSAGE
-from src.api.schemas.scenarios import ScenarioResultResponse
 from src.domain import (
     Charger,
     ConnectorType,
@@ -15,7 +15,7 @@ from src.domain import (
     TravelTimeMatrix,
 )
 from src.recommendation import BaselinePolicy
-from src.simulation import run_scenario
+from src.simulation import run_all_baselines, run_scenario
 
 pytestmark = pytest.mark.asyncio
 
@@ -104,6 +104,44 @@ def _direct_config() -> ScenarioConfig:
     )
 
 
+def _scenario_result_json(result: object) -> dict[str, object]:
+    """Build the public JSON expectation directly from immutable M1 result attributes."""
+
+    # M1 result attributes are intentionally read directly; this helper must not use API DTO mappers.
+    return {
+        "scenario_kind": result.scenario_kind.value,  # type: ignore[attr-defined]
+        "policy": result.policy.value,  # type: ignore[attr-defined]
+        "seed": result.seed,  # type: ignore[attr-defined]
+        "k": result.k,  # type: ignore[attr-defined]
+        "acceptance_probability": result.acceptance_probability,  # type: ignore[attr-defined]
+        "outcomes": [
+            {
+                "request_id": outcome.request_id,
+                "final_status": outcome.final_status.value,
+                "total_wait_minutes": outcome.total_wait_minutes,
+                "replan_count": outcome.replan_count,
+                "plan_history": [
+                    {
+                        "request_id": plan.request_id,
+                        "station_id": plan.station_id,
+                        "charger_id": plan.charger_id,
+                        "start_minute": plan.start_minute,
+                        "end_minute": plan.end_minute,
+                        "allocated_power_kw": plan.allocated_power_kw,
+                    }
+                    for plan in outcome.plan_history
+                ],
+            }
+            for outcome in result.outcomes  # type: ignore[attr-defined]
+        ],
+        "metrics": {
+            "average_wait_minutes": result.metrics.average_wait_minutes,  # type: ignore[attr-defined]
+            "unserved_rejected_rate": result.metrics.unserved_rejected_rate,  # type: ignore[attr-defined]
+            "hard_constraint_violations": result.metrics.hard_constraint_violations,  # type: ignore[attr-defined]
+        },
+    }
+
+
 @pytest.mark.parametrize("kind", ["NORMAL_DEMAND", "UNEVEN_DEMAND", "CHARGER_FAILURE"])
 @pytest.mark.parametrize("policy", ["NEAREST_STATION", "LEAST_LOADED", "EARLIEST_COMPLETION"])
 async def test_run_executes_all_scenario_and_policy_combinations(client, kind: str, policy: str) -> None:
@@ -140,11 +178,23 @@ async def test_run_response_matches_direct_m1_runner_field_by_field(client) -> N
     response = await client.post("/api/v1/scenarios/run", json=_payload())
 
     assert response.status_code == 200
-    assert response.json() == ScenarioResultResponse.from_result(direct_result).model_dump(mode="json")
+    assert response.json() == _scenario_result_json(direct_result)
+
+
+async def test_compare_response_matches_direct_m1_results_field_by_field(client) -> None:
+    direct_results = run_all_baselines(_direct_config(), 1, 1.0)
+    request = _payload()
+    request.pop("policy")
+
+    response = await client.post("/api/v1/scenarios/compare", json=request)
+
+    assert response.status_code == 200
+    assert response.json() == {"results": [_scenario_result_json(result) for result in direct_results]}
 
 
 async def test_repeated_requests_are_deterministic_and_isolated(client) -> None:
     failure_payload = _payload(kind="CHARGER_FAILURE", failures=[_failure_event()])
+    before = deepcopy(failure_payload)
 
     first = await client.post("/api/v1/scenarios/run", json=failure_payload)
     second = await client.post("/api/v1/scenarios/run", json=failure_payload)
@@ -153,6 +203,7 @@ async def test_repeated_requests_are_deterministic_and_isolated(client) -> None:
     assert first.status_code == second.status_code == normal.status_code == 200
     assert first.json() == second.json()
     assert normal.json()["outcomes"][0]["plan_history"][0]["station_id"] == "station-a"
+    assert failure_payload == before
 
 
 async def test_empty_workload_is_a_valid_empty_result(client) -> None:
@@ -229,6 +280,8 @@ async def test_rejected_outcome_has_empty_plan_history(client) -> None:
         (lambda payload: payload["scenario"]["workload"][0].__setitem__("arrival_minute", "0"), "numeric string"),
         (lambda payload: payload["scenario"]["workload"][0].__setitem__("arrival_minute", 0.0), "integer float"),
         (lambda payload: payload["scenario"]["workload"][0].__setitem__("arrival_minute", True), "integer bool"),
+        (lambda payload: payload["scenario"]["stations"][0].__setitem__("site_power_cap_kw", "50.0"), "float string"),
+        (lambda payload: payload["scenario"]["stations"][0].__setitem__("site_power_cap_kw", True), "float bool"),
         (lambda payload: payload.__setitem__("k", 0), "k"),
         (lambda payload: payload.__setitem__("acceptance_probability", 1.1), "probability"),
     ],
@@ -265,6 +318,7 @@ async def test_non_finite_float_is_rejected(client, non_finite: float) -> None:
         lambda payload: payload["scenario"].__setitem__("stations", payload["scenario"]["stations"] * 2),
         lambda payload: payload["scenario"].__setitem__("workload", payload["scenario"]["workload"] * 2),
         lambda payload: payload["scenario"]["workload"][0].__setitem__("origin_id", "missing-origin"),
+        lambda payload: payload["scenario"]["workload"][0].update({"arrival_minute": 10, "deadline_minute": 0}),
         lambda payload: payload["scenario"]["travel_times"].__setitem__("unused", {"station-a": 0}),
         lambda payload: payload["scenario"].__setitem__("kind", "CHARGER_FAILURE"),
         lambda payload: payload["scenario"].__setitem__("charger_failure_events", [_failure_event()]),
@@ -350,6 +404,9 @@ async def test_openapi_documents_strict_scenario_contract_and_no_retired_routes(
     assert schema["components"]["schemas"]["ScenarioRunRequest"]["additionalProperties"] is False
     assert schema["components"]["schemas"]["ScenarioRequest"]["additionalProperties"] is False
     assert schema["components"]["schemas"]["ChargerRequest"]["additionalProperties"] is False
+    assert schema["components"]["schemas"]["StationRequest"]["additionalProperties"] is False
+    assert schema["components"]["schemas"]["EVRequestRequest"]["additionalProperties"] is False
+    assert schema["components"]["schemas"]["ChargerFailureEventRequest"]["additionalProperties"] is False
     assert schema["components"]["schemas"]["ScenarioKindValue"]["enum"] == [
         "NORMAL_DEMAND",
         "UNEVEN_DEMAND",
@@ -357,4 +414,11 @@ async def test_openapi_documents_strict_scenario_contract_and_no_retired_routes(
     ]
     assert "plan_history" in schema["components"]["schemas"]["RequestOutcomeResponse"]["properties"]
     assert "metrics" in schema["components"]["schemas"]["ScenarioResultResponse"]["properties"]
+    assert schema["components"]["schemas"]["BaselinePolicyValue"]["enum"] == [
+        "NEAREST_STATION",
+        "LEAST_LOADED",
+        "EARLIEST_COMPLETION",
+    ]
+    travel_schema = schema["components"]["schemas"]["ScenarioRequest"]["properties"]["travel_times"]
+    assert travel_schema["additionalProperties"]["additionalProperties"]["type"] == "integer"
     assert "AcceptedPlan" not in schema["components"]["schemas"]

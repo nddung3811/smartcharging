@@ -116,6 +116,7 @@ async def test_response_matches_direct_m1_field_by_field_without_reranking(clien
 
 async def test_top_k_fewer_than_k_and_repeated_requests_are_deterministic(client) -> None:
     request = _payload(k=1)
+    before = deepcopy(request)
     first = await client.post("/api/v1/recommendations", json=request)
     second = await client.post("/api/v1/recommendations", json=request)
     all_options = await client.post("/api/v1/recommendations", json=_payload(k=5))
@@ -123,6 +124,7 @@ async def test_top_k_fewer_than_k_and_repeated_requests_are_deterministic(client
     assert len(first.json()["options"]) == 1
     assert first.json() == second.json()
     assert len(all_options.json()["options"]) == 2
+    assert request == before
 
 
 async def test_response_contains_exact_nested_allocation_without_history_fields(client) -> None:
@@ -364,6 +366,9 @@ async def test_snapshot_integrity_errors_are_normalized_422(client, mutate) -> N
     [
         lambda request: request.__setitem__("extra", True),
         lambda request: request["network_snapshot"].__setitem__("extra", True),
+        lambda request: request["network_snapshot"]["stations"][0].__setitem__("extra", True),
+        lambda request: request["network_snapshot"]["stations"][0]["chargers"][0].__setitem__("extra", True),
+        lambda request: request["request"].__setitem__("extra", True),
         lambda request: request.__setitem__("policy", "UNKNOWN"),
         lambda request: request.__setitem__("k", "1"),
         lambda request: request.__setitem__("k", 1.0),
@@ -372,6 +377,32 @@ async def test_snapshot_integrity_errors_are_normalized_422(client, mutate) -> N
         lambda request: request["network_snapshot"].__setitem__("current_minute", -1),
         lambda request: request["request"].__setitem__("required_energy_kwh", "10.0"),
         lambda request: request["request"].__setitem__("required_energy_kwh", True),
+        lambda request: request["network_snapshot"].__setitem__(
+            "committed_plans",
+            [
+                {
+                    "request_id": "other",
+                    "station_id": "station-a",
+                    "charger_id": "charger-a",
+                    "start_minute": 10,
+                    "end_minute": 10,
+                    "allocated_power_kw": 20.0,
+                }
+            ],
+        ),
+        lambda request: request["network_snapshot"].__setitem__(
+            "committed_plans",
+            [
+                {
+                    "request_id": "other",
+                    "station_id": "station-a",
+                    "charger_id": "charger-a",
+                    "start_minute": 0,
+                    "end_minute": 10,
+                    "allocated_power_kw": True,
+                }
+            ],
+        ),
         lambda request: request["request"].__setitem__("required_energy_kwh", float("nan")),
         lambda request: request["request"].__setitem__("required_energy_kwh", float("inf")),
         lambda request: request["request"].__setitem__("required_energy_kwh", float("-inf")),
@@ -455,5 +486,20 @@ async def test_openapi_has_closed_dtos_and_dynamic_travel_mappings(client) -> No
     travel_schema = schema["components"]["schemas"]["RecommendationRequest"]["properties"]["travel_times"]
     assert travel_schema["additionalProperties"]["additionalProperties"]["type"] == "integer"
     assert "CandidateAllocationResponse" in schema["components"]["schemas"]
+    assert set(schema["components"]["schemas"]["RecommendationsResponse"]["properties"]) == {"options"}
+    assert set(schema["components"]["schemas"]["RecommendationOptionResponse"]["properties"]) == {
+        "recommendation",
+        "candidate_allocation",
+    }
+    assert schema["components"]["schemas"]["RecommendationBaselinePolicyValue"]["enum"] == [
+        "NEAREST_STATION",
+        "LEAST_LOADED",
+        "EARLIEST_COMPLETION",
+    ]
+    assert schema["components"]["schemas"]["RecommendationReasonCodeValue"]["enum"] == [
+        "TRAVEL_TIME",
+        "CURRENT_LOAD",
+        "ESTIMATED_COMPLETION",
+    ]
     assert "/api/v1/chat" not in schema["paths"]
     assert "/api/v1/status" not in schema["paths"]

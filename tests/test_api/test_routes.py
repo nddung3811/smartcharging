@@ -84,6 +84,17 @@ async def test_production_openapi_has_only_explicit_health_response_schema(clien
     }
 
 
+async def test_openapi_has_exact_approved_m2_route_surface(client):
+    schema = (await client.get("/openapi.json")).json()
+
+    assert set(schema["paths"]) == {
+        "/health",
+        "/api/v1/scenarios/run",
+        "/api/v1/scenarios/compare",
+        "/api/v1/recommendations",
+    }
+
+
 async def test_request_validation_error_uses_public_error_envelope(error_client):
     response = await error_client.get("/validation", params={"count": "not-an-int"})
 
