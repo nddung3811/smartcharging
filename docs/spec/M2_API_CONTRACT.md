@@ -6,7 +6,7 @@ Ngày phê duyệt: 2026-08-13
 
 Approver: Product Owner / user
 
-M2 implementation status: `IN_PROGRESS`. M2.1 và M2.2 Scenario API đã `COMPLETED` sau implementation và independent review với verdict `SAFE TO COMMIT M2.1` và `SAFE TO COMMIT M2.2`; M2.3 D01–D10 đã `APPROVED`, contract `READY`, implementation `NOT STARTED`; M2.4 vẫn `NOT STARTED`.
+M2 implementation status: `IN_PROGRESS`. M2.1 và M2.2 Scenario API đã `COMPLETED` sau implementation và independent review với verdict `SAFE TO COMMIT M2.1` và `SAFE TO COMMIT M2.2`; M2.3 D01–D10 đã `APPROVED`, implementation `IN_PROGRESS`; M2.4 vẫn `NOT STARTED`.
 
 ## Mục đích và dependency direction
 

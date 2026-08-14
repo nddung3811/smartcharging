@@ -35,7 +35,7 @@ P-036 dùng starter template AI20K cho một AI Agent:
 
 Trạng thái sản phẩm:
 
-- Product scope dùng chung đã được xác nhận trong `docs/spec/PRODUCT_SPEC.md`; M1 là `COMPLETED` tại closeout commit `f037eff`. M2 D01–D18, M2.1 D01–D12, M2.2 D01–D14 và M2.3 D01–D10 là `APPROVED`; M2 là `IN_PROGRESS`, M2.1 và M2.2 là `COMPLETED`, M2.3 contract là `READY` với implementation `NOT STARTED`; M2.4 là `NOT STARTED`.
+- Product scope dùng chung đã được xác nhận trong `docs/spec/PRODUCT_SPEC.md`; M1 là `COMPLETED` tại closeout commit `f037eff`. M2 D01–D18, M2.1 D01–D12, M2.2 D01–D14 và M2.3 D01–D10 là `APPROVED`; M2 là `IN_PROGRESS`, M2.1 và M2.2 là `COMPLETED`, M2.3 implementation là `IN_PROGRESS`; M2.4 là `NOT STARTED`.
 - `.codex-local/` là bộ nhớ cá nhân, bị Git exclude và không thay thế tài liệu chia sẻ của team.
 - `docs/product-discovery/` chứa proposal và nghiên cứu, không phải implementation spec.
 - `docs/PROJECT_PLAN_DRAFT.md` là draft, chỉ quyết định `APPROVED` mới có hiệu lực.
