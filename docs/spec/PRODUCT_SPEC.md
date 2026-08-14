@@ -123,6 +123,8 @@ Năng lực bắt buộc ở milestone sau là joint charging optimization cấp
 - Tariff/idle-fee là deterministic subsystem. Agent sau này có thể gửi predicted-completion, grace-period hoặc idle-fee alert nhưng không tự đặt/invent fee.
 - Hard constraint của driver, như `allowed_station_ids`, không được Agent tương lai silently override.
 
+M3.1 Station Optimization Core đã được Product Owner kích hoạt với contract v2.1 `APPROVED`; implementation đang `IN_PROGRESS` và bị điều kiện bởi solver spike tại [M3.1 Station Optimization Contract](M3_STATION_OPTIMIZATION_CONTRACT.md).
+
 ## 8. Tài liệu liên quan
 
 - [Kế hoạch M1](../plans/M1.md)
