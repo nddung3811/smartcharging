@@ -1,5 +1,6 @@
 import "./globals.css";
 import "./fixes.css";
+import "mapbox-gl/dist/mapbox-gl.css";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 
 export const metadata = {

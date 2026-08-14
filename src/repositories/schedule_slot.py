@@ -31,6 +31,8 @@ class ScheduleSlotRepository(BaseRepository[ScheduleSlot]):
         end_time: datetime,
         *,
         exclude_request_id: uuid.UUID | None = None,
+        station_id: uuid.UUID | None = None,
+        charger_id: uuid.UUID | None = None,
     ) -> list[ScheduleSlot]:
         statement = (
             select(ScheduleSlot)
@@ -51,5 +53,9 @@ class ScheduleSlotRepository(BaseRepository[ScheduleSlot]):
             statement = statement.where(
                 ChargingSchedule.request_id != exclude_request_id
             )
+        if station_id is not None:
+            statement = statement.where(ChargingSchedule.station_id == station_id)
+        if charger_id is not None:
+            statement = statement.where(ChargingSchedule.charger_id == charger_id)
         result = await self.session.scalars(statement)
         return list(result.all())

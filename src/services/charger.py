@@ -4,14 +4,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.charger import Charger
 from src.models.schemas.charger import (
-    ChargerCreate,
     ChargerStatusUpdate,
     ChargerUpdate,
 )
 from src.repositories.charger import ChargerRepository
 from src.services.base import (
     BusinessRuleError,
-    ConflictError,
     ResourceNotFoundError,
     transaction,
 )
@@ -21,12 +19,6 @@ class ChargerService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.chargers = ChargerRepository(session)
-
-    async def create(self, payload: ChargerCreate) -> Charger:
-        async with transaction(self.session):
-            if await self.chargers.get_by_code(payload.code):
-                raise ConflictError("Charger code already exists")
-            return await self.chargers.create(payload.model_dump())
 
     async def get(self, charger_id: uuid.UUID) -> Charger:
         charger = await self.chargers.get_by_id(charger_id)

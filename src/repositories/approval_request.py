@@ -4,7 +4,11 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.approval_request import ApprovalRequest, ApprovalStatus
+from src.db.models.approval_request import (
+    ApprovalActionType,
+    ApprovalRequest,
+    ApprovalStatus,
+)
 from src.repositories.base import BaseRepository
 
 
@@ -46,6 +50,50 @@ class ApprovalRequestRepository(BaseRepository[ApprovalRequest]):
             .order_by(ApprovalRequest.created_at)
         )
         return list(result.all())
+
+    async def list_pending_system_overload_for_station(
+        self, station_id: uuid.UUID
+    ) -> list[ApprovalRequest]:
+        result = await self.session.scalars(
+            select(ApprovalRequest).where(
+                ApprovalRequest.station_id == station_id,
+                ApprovalRequest.action_type == ApprovalActionType.REDUCE_POWER,
+                ApprovalRequest.status == ApprovalStatus.PENDING,
+                ApprovalRequest.trigger_source == "system",
+                ApprovalRequest.trigger_reason == "station_overload",
+            )
+        )
+        return list(result.all())
+
+    async def has_pending_reduce_power_for_session(
+        self, session_id: uuid.UUID
+    ) -> bool:
+        return (
+            await self.session.scalar(
+                select(ApprovalRequest.id)
+                .where(
+                    ApprovalRequest.charging_session_id == session_id,
+                    ApprovalRequest.action_type == ApprovalActionType.REDUCE_POWER,
+                    ApprovalRequest.status == ApprovalStatus.PENDING,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    async def latest_reduction_for_session(
+        self, session_id: uuid.UUID
+    ) -> ApprovalRequest | None:
+        return await self.session.scalar(
+            select(ApprovalRequest)
+            .where(
+                ApprovalRequest.charging_session_id == session_id,
+                ApprovalRequest.action_type == ApprovalActionType.REDUCE_POWER,
+                ApprovalRequest.executed_at.is_not(None),
+            )
+            .order_by(ApprovalRequest.executed_at.desc())
+            .limit(1)
+        )
 
     async def expire_pending(self, now: datetime) -> int:
         statement = select(ApprovalRequest).where(

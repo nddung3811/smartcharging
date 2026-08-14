@@ -118,6 +118,18 @@ class ChargingSchedule(Base):
         nullable=False,
     )
 
+    station_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("charging_stations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("charger_connectors.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+
+    route_distance_km: Mapped[Decimal | None] = mapped_column(Numeric(9, 2), nullable=True)
+    route_duration_minutes: Mapped[Decimal | None] = mapped_column(Numeric(9, 2), nullable=True)
+    route_source: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
     version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

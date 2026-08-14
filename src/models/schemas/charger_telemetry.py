@@ -10,6 +10,7 @@ from src.models.schemas.common import ORMModel
 
 class ChargerTelemetryCreate(BaseModel):
     charger_id: uuid.UUID
+    connector_id: uuid.UUID | None = None
     charging_session_id: uuid.UUID | None = None
     measured_at: datetime
     status: str | None = Field(default=None, max_length=30)

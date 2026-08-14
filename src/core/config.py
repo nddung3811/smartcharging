@@ -32,6 +32,18 @@ class Settings(BaseSettings):
 
     database_url: str
 
+    mapbox_api_key: SecretStr = Field(validation_alias="MAPBOX_API_KEY")
+    mapbox_api_base_url: str = "https://api.mapbox.com"
+    routing_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
+    overload_trigger_ratio: float = Field(default=0.90, gt=0, le=1.5)
+    overload_safe_ratio: float = Field(default=0.85, gt=0, le=1.0)
+    overload_debounce_ticks: int = Field(default=3, ge=1, le=20)
+    overload_telemetry_max_age_seconds: int = Field(default=120, ge=5, le=3600)
+    overload_min_power_kw: float = Field(default=10, gt=0, le=100)
+    overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
+    schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
+
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")
     )

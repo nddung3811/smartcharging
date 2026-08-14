@@ -18,12 +18,22 @@ class TimeWindow:
 
 @dataclass(frozen=True, slots=True)
 class ChargerCandidate:
-    id: uuid.UUID
+    id: uuid.UUID  # connector id
+    charger_id: uuid.UUID
+    station_id: uuid.UUID
     max_power_kw: Decimal
     connector_type: str
     is_enabled: bool = True
     is_available: bool = True
     unavailable_windows: tuple[TimeWindow, ...] = ()
+    station_power_limit_kw: Decimal = Decimal("0")
+    station_reserved_power_kw: Decimal = Decimal("0")
+    charger_power_limit_kw: Decimal = Decimal("0")
+    route_distance_km: Decimal | None = None
+    route_duration_minutes: Decimal | None = None
+    route_source: str | None = None
+    preferred_station: bool = False
+    earliest_arrival_time: datetime | None = None
 
     def is_available_for(self, start: datetime, end: datetime) -> bool:
         return self.is_enabled and self.is_available and not any(
@@ -35,11 +45,18 @@ class ChargerCandidate:
 class GridLoadWindow(TimeWindow):
     base_load_kw: Decimal
     committed_ev_load_kw: Decimal = Decimal("0")
+    station_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class TariffWindow(TimeWindow):
     price_per_kwh: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ChargerLoadWindow(TimeWindow):
+    charger_id: uuid.UUID
+    committed_power_kw: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +74,11 @@ class OptimizationRequest:
     required_connector_types: frozenset[str] = field(default_factory=frozenset)
     chargers: tuple[ChargerCandidate, ...] = ()
     grid_load_windows: tuple[GridLoadWindow, ...] = ()
+    charger_load_windows: tuple[ChargerLoadWindow, ...] = ()
     tariff_windows: tuple[TariffWindow, ...] = ()
     default_price_per_kwh: Decimal | None = None
     slot_minutes: int = 30
+    charge_immediately: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +103,8 @@ class PlannedSlot:
 class OptimizationResult:
     request_id: uuid.UUID
     charger_id: uuid.UUID
+    station_id: uuid.UUID
+    connector_id: uuid.UUID
     planned_start_time: datetime
     planned_end_time: datetime
     required_grid_energy_kwh: Decimal
@@ -91,4 +112,7 @@ class OptimizationResult:
     expected_final_soc: Decimal
     expected_cost: Decimal
     slots: tuple[PlannedSlot, ...]
+    route_distance_km: Decimal | None = None
+    route_duration_minutes: Decimal | None = None
+    route_source: str | None = None
     method: str = "heuristic_cheapest_first"

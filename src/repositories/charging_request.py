@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -9,6 +9,7 @@ from src.db.models.charging_request import (
     ChargingRequest,
     ChargingRequestStatus,
 )
+from src.db.models.vehicle import Vehicle
 from src.repositories.base import BaseRepository
 
 
@@ -23,7 +24,11 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
         statement = (
             select(ChargingRequest)
             .where(ChargingRequest.id == request_id)
-            .options(selectinload(ChargingRequest.vehicle))
+            .options(
+                selectinload(ChargingRequest.vehicle).selectinload(
+                    Vehicle.vehicle_model
+                )
+            )
         )
         return await self.session.scalar(statement)
 
@@ -51,6 +56,11 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
             statement = statement.where(ChargingRequest.status.in_(statuses))
         statement = (
             statement.order_by(ChargingRequest.created_at.desc())
+            .options(
+                selectinload(ChargingRequest.vehicle).selectinload(
+                    Vehicle.vehicle_model
+                )
+            )
             .offset(offset)
             .limit(limit)
         )
@@ -68,15 +78,43 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
                     ]
                 )
             )
-            .options(selectinload(ChargingRequest.vehicle))
+            .options(
+                selectinload(ChargingRequest.vehicle).selectinload(
+                    Vehicle.vehicle_model
+                )
+            )
             .order_by(
                 ChargingRequest.priority.desc(),
-                ChargingRequest.departure_time,
                 ChargingRequest.created_at,
+                ChargingRequest.departure_time,
             )
         )
         result = await self.session.scalars(statement)
         return list(result.all())
+
+    async def get_current_for_vehicle(self, vehicle_id: uuid.UUID) -> ChargingRequest | None:
+        return await self.session.scalar(
+            select(ChargingRequest)
+            .where(
+                ChargingRequest.vehicle_id == vehicle_id,
+                ChargingRequest.status.in_(
+                    [
+                        ChargingRequestStatus.PENDING,
+                        ChargingRequestStatus.SCHEDULED,
+                        ChargingRequestStatus.WAITING,
+                        ChargingRequestStatus.CHARGING,
+                    ]
+                ),
+            )
+            .order_by(
+                case(
+                    (ChargingRequest.status == ChargingRequestStatus.CHARGING, 0),
+                    else_=1,
+                ),
+                ChargingRequest.created_at.desc(),
+            )
+            .limit(1)
+        )
 
     async def update_status(
         self,

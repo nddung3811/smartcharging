@@ -52,11 +52,24 @@ def validate_optimization_request(request: OptimizationRequest) -> None:
             raise InvalidOptimizationInputError("charger max power must be positive")
         if not charger.connector_type:
             raise InvalidOptimizationInputError("charger connector_type is required")
+        if charger.station_power_limit_kw <= 0:
+            raise InvalidOptimizationInputError("station power limit must be positive")
+        if charger.charger_power_limit_kw <= 0:
+            raise InvalidOptimizationInputError("charger aggregate power limit must be positive")
         _validate_windows(charger.unavailable_windows, "charger unavailable")
     charger_ids = [charger.id for charger in request.chargers]
     if len(charger_ids) != len(set(charger_ids)):
         raise InvalidOptimizationInputError("charger ids must be unique")
-    _validate_windows(request.grid_load_windows, "grid load")
+    _validate_grouped_windows(
+        request.grid_load_windows,
+        "grid load",
+        key=lambda window: window.station_id,
+    )
+    _validate_grouped_windows(
+        request.charger_load_windows,
+        "charger load",
+        key=lambda window: window.charger_id,
+    )
     _validate_windows(request.tariff_windows, "tariff")
     for window in request.grid_load_windows:
         if window.base_load_kw < 0 or window.committed_ev_load_kw < 0:
@@ -90,18 +103,20 @@ def effective_charging_power_kw(
 
 def remaining_grid_power_kw(
     request: OptimizationRequest,
+    charger: ChargerCandidate,
     start: datetime,
     end: datetime,
 ) -> Decimal:
     matching = [
         window
         for window in request.grid_load_windows
-        if window.covers(start, end)
+        if window.covers(start, end) and window.station_id == charger.station_id
     ]
     if len(matching) > 1:
         raise InvalidOptimizationInputError("multiple grid windows cover the same slot")
     if not matching and any(
-        window.overlaps(start, end) for window in request.grid_load_windows
+        window.station_id == charger.station_id and window.overlaps(start, end)
+        for window in request.grid_load_windows
     ):
         raise InvalidOptimizationInputError(
             "grid window boundary cuts through a charging slot"
@@ -111,12 +126,23 @@ def remaining_grid_power_kw(
         matching[0].committed_ev_load_kw if matching else Decimal("0")
     )
     remaining = (
-        request.site_power_limit_kw
-        - request.reserved_power_kw
+        charger.station_power_limit_kw
+        - charger.station_reserved_power_kw
         - base_load
         - committed_ev
     )
-    return max(Decimal("0"), remaining)
+    charger_windows = [
+        window
+        for window in request.charger_load_windows
+        if window.charger_id == charger.charger_id and window.covers(start, end)
+    ]
+    if len(charger_windows) > 1:
+        raise InvalidOptimizationInputError("multiple charger windows cover the same slot")
+    committed_charger = (
+        charger_windows[0].committed_power_kw if charger_windows else Decimal("0")
+    )
+    charger_remaining = charger.charger_power_limit_kw - committed_charger
+    return max(Decimal("0"), min(remaining, charger_remaining))
 
 
 def electricity_price(
@@ -149,11 +175,13 @@ def validate_optimization_result(
     if result.request_id != request.request_id:
         raise ConstraintViolationError("result request_id does not match input")
     charger = next(
-        (item for item in compatible_chargers(request) if item.id == result.charger_id),
+        (item for item in compatible_chargers(request) if item.id == result.connector_id),
         None,
     )
     if charger is None:
         raise ConstraintViolationError("selected charger is not compatible")
+    if result.charger_id != charger.charger_id or result.station_id != charger.station_id:
+        raise ConstraintViolationError("selected station/charger is inconsistent")
     if not result.slots:
         raise ConstraintViolationError("schedule must contain at least one slot")
 
@@ -177,7 +205,7 @@ def validate_optimization_result(
             raise ConstraintViolationError("charger is unavailable during a slot")
         if slot.planned_power_kw <= 0 or slot.planned_power_kw > maximum_power:
             raise ConstraintViolationError("slot exceeds effective charging power")
-        grid_power = remaining_grid_power_kw(request, slot.start, slot.end)
+        grid_power = remaining_grid_power_kw(request, charger, slot.start, slot.end)
         if slot.planned_power_kw > grid_power:
             raise ConstraintViolationError("slot exceeds remaining grid power")
         calculated_energy = slot_grid_energy_kwh(
@@ -234,6 +262,14 @@ def _validate_windows(windows: tuple[TimeWindow, ...], label: str) -> None:
     for previous, current in zip(ordered, ordered[1:]):
         if current.start < previous.end:
             raise InvalidOptimizationInputError(f"{label} windows overlap")
+
+
+def _validate_grouped_windows(windows, label: str, *, key) -> None:
+    groups: dict[object, list[TimeWindow]] = {}
+    for window in windows:
+        groups.setdefault(key(window), []).append(window)
+    for group_windows in groups.values():
+        _validate_windows(tuple(group_windows), label)
 
 
 def _validate_timezone(value: datetime, label: str) -> None:
