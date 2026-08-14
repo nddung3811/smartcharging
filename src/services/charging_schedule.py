@@ -1,5 +1,4 @@
 import uuid
-from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +10,7 @@ from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.grid import GridConfigRepository
 from src.repositories.schedule_slot import ScheduleSlotRepository
+from src.repositories.station import ConnectorRepository, StationRepository
 from src.repositories.vehicle import VehicleRepository
 from src.services.base import (
     BusinessRuleError,
@@ -47,6 +47,8 @@ class ChargingScheduleService:
         self.chargers = ChargerRepository(session)
         self.vehicles = VehicleRepository(session)
         self.grid_configs = GridConfigRepository(session)
+        self.connectors = ConnectorRepository(session)
+        self.stations = StationRepository(session)
 
     async def create(self, payload: ChargingScheduleCreate) -> ChargingSchedule:
         async with transaction(self.session):
@@ -63,6 +65,11 @@ class ChargingScheduleService:
             charger = await self.chargers.get_by_id(payload.charger_id)
             if charger is None or not charger.is_enabled:
                 raise ResourceNotFoundError("Enabled charger not found")
+            connector = await self.connectors.get_by_id(payload.connector_id)
+            if connector is None or connector.charger_id != charger.id:
+                raise ResourceNotFoundError("Connector not found")
+            if charger.station_id != payload.station_id:
+                raise BusinessRuleError("Station does not match charger")
             if payload.planned_start_time < request.earliest_start_time:
                 raise BusinessRuleError("Schedule starts before the requested window")
             if payload.planned_end_time > request.departure_time:
@@ -71,8 +78,8 @@ class ChargingScheduleService:
                 raise BusinessRuleError("Expected SOC exceeds requested target")
 
             latest = await self.schedules.get_latest_for_request(payload.request_id)
-            overlaps = await self.schedules.list_overlapping_for_charger(
-                payload.charger_id,
+            overlaps = await self.schedules.list_overlapping_for_connector(
+                payload.connector_id,
                 payload.planned_start_time,
                 payload.planned_end_time,
                 exclude_schedule_id=latest.id if latest else None,
@@ -81,22 +88,13 @@ class ChargingScheduleService:
                 raise ConflictError("Charger already has an overlapping schedule")
 
             vehicle = request.vehicle
-            grid_config = await self.grid_configs.get_active()
-            available_grid_power: Decimal | None = None
-            if grid_config:
-                available_grid_power = (
-                    grid_config.site_power_limit_kw - grid_config.reserved_power_kw
-                )
             for slot in payload.slots:
                 if slot.planned_power_kw > charger.max_power_kw:
                     raise BusinessRuleError("Slot power exceeds charger limit")
                 if slot.planned_power_kw > vehicle.max_charging_power_kw:
                     raise BusinessRuleError("Slot power exceeds vehicle limit")
-                if (
-                    available_grid_power is not None
-                    and slot.planned_power_kw > available_grid_power
-                ):
-                    raise BusinessRuleError("Slot power exceeds available grid power")
+                if slot.planned_power_kw > connector.max_power_kw:
+                    raise BusinessRuleError("Slot power exceeds connector limit")
 
             version = await self.schedules.get_next_version(payload.request_id)
             values = payload.model_dump(exclude={"slots", "version"})

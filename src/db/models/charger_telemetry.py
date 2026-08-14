@@ -67,6 +67,9 @@ class ChargerTelemetry(Base):
         ),
         nullable=False,
     )
+    connector_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("charger_connectors.id", ondelete="CASCADE"), nullable=True, index=True
+    )
 
     charging_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

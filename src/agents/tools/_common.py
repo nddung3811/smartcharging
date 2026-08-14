@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from typing import Any, TypeVar, Union
 
 from pydantic import BaseModel, ValidationError
 
@@ -17,13 +17,15 @@ ResultT = TypeVar("ResultT")
 logger = logging.getLogger(__name__)
 
 
-def success(data: BaseModel | list[BaseModel] | dict[str, Any]) -> dict[str, Any]:
+def success(
+    data: Union[BaseModel, list[BaseModel | dict[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
     """Convert tool results to JSON-compatible values for LangGraph messages."""
 
     if isinstance(data, BaseModel):
         value: Any = data.model_dump(mode="json")
     elif isinstance(data, list):
-        value = [item.model_dump(mode="json") for item in data]
+        value = [item.model_dump(mode="json") if isinstance(item, BaseModel) else item for item in data]
     else:
         value = data
     return {"ok": True, "data": value}
@@ -74,7 +76,7 @@ def failure(exc: Exception) -> dict[str, Any]:
     }
 
 
-async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> ResultT | dict[str, Any]:
+async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> Union[ResultT, dict[str, Any]]:
     try:
         return await operation()
     except Exception as exc:  # Tool boundary: errors must be observations for the agent.

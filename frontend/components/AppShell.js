@@ -12,17 +12,13 @@ const residentNav = [
   ["/chat", "AI Assistant", "✦"],
   ["/notifications", "Thông báo", "●"],
   ["/profile", "Hồ sơ", "○"],
-  ["/approvals", "Phê duyệt", "✓"],
 ];
 
 const operatorNav = [
   ["/operator", "Điều hành", "⌂"],
-  ["/operator/schedules", "Hàng đợi lịch", "◫"],
-  ["/operator/chargers", "Bộ sạc", "↯"],
+  ["/operator/stations", "Bản đồ & trạm", "⌖"],
   ["/operator/sessions", "Phiên sạc", "◉"],
-  ["/operator/energy", "Biểu giá & lưới", "≋"],
   ["/operator/telemetry", "Telemetry", "⌁"],
-  ["/approvals", "Phê duyệt", "✓"],
 ];
 const adminNav = [["/admin/users","Người dùng","♙"],["/admin/audit-logs","Audit logs","≡"]];
 

@@ -85,6 +85,20 @@ class ApprovalRequest(Base):
         nullable=True,
     )
 
+    station_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("charging_stations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     action_type: Mapped[ApprovalActionType] = mapped_column(
         Enum(
             ApprovalActionType,
@@ -135,6 +149,14 @@ class ApprovalRequest(Base):
         default="system",
         server_default="system",
     )
+
+    trigger_source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="user", server_default="user"
+    )
+
+    trigger_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    trigger_context: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

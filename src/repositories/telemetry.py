@@ -59,6 +59,27 @@ class GridTelemetryRepository(BaseRepository[GridTelemetry]):
         )
         return await self.session.scalar(statement)
 
+    async def list_recent_for_station(
+        self, station_id: uuid.UUID, *, limit: int = 3
+    ) -> list[GridTelemetry]:
+        result = await self.session.scalars(
+            select(GridTelemetry)
+            .where(GridTelemetry.station_id == station_id)
+            .order_by(GridTelemetry.measured_at.desc(), GridTelemetry.id.desc())
+            .limit(limit)
+        )
+        return list(result.all())
+
+    async def get_latest_for_station(
+        self, station_id: uuid.UUID
+    ) -> GridTelemetry | None:
+        return await self.session.scalar(
+            select(GridTelemetry)
+            .where(GridTelemetry.station_id == station_id)
+            .order_by(GridTelemetry.measured_at.desc(), GridTelemetry.id.desc())
+            .limit(1)
+        )
+
     async def list_in_range(
         self,
         start_time: datetime,

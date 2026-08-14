@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -20,12 +21,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 
-
 if TYPE_CHECKING:
-    from src.db.models.user import User
-    from src.db.models.vehicle import Vehicle
     from src.db.models.charging_schedule import ChargingSchedule
     from src.db.models.charging_session import ChargingSession
+    from src.db.models.user import User
+    from src.db.models.vehicle import Vehicle
 
 
 class ChargingRequestStatus(str, enum.Enum):
@@ -181,6 +181,20 @@ class ChargingRequest(Base):
     note: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
+    )
+
+    origin_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    origin_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    location_accuracy_m: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    location_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    preferred_station_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("charging_stations.id", ondelete="SET NULL"), nullable=True
+    )
+    max_search_radius_km: Mapped[Decimal] = mapped_column(
+        Numeric(7, 2), nullable=False, default=Decimal("20"), server_default="20"
+    )
+    charge_immediately: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
     )
 
     created_at: Mapped[datetime] = mapped_column(

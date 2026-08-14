@@ -65,6 +65,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${MAPBOX_API_KEY}
     container_name: ev_charging_frontend
 
     environment:

@@ -2,8 +2,10 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.models.charger import ConnectorType
 from src.db.models.vehicle import Vehicle
 from src.models.schemas.vehicle import VehicleCreate, VehicleUpdate
+from src.repositories.catalog import VehicleModelRepository
 from src.repositories.vehicle import VehicleRepository
 from src.services.base import ConflictError, ResourceNotFoundError, transaction
 
@@ -12,6 +14,7 @@ class VehicleService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.vehicles = VehicleRepository(session)
+        self.vehicle_models = VehicleModelRepository(session)
 
     async def create(self, user_id: uuid.UUID, payload: VehicleCreate) -> Vehicle:
         async with transaction(self.session):
@@ -19,9 +22,21 @@ class VehicleService:
                 user_id, payload.license_plate
             ):
                 raise ConflictError("License plate already exists for this user")
-            return await self.vehicles.create(
-                {"user_id": user_id, **payload.model_dump()}
+            model = await self.vehicle_models.get_published(payload.vehicle_model_id)
+            if model is None:
+                raise ResourceNotFoundError("Published vehicle model not found")
+            if model.max_dc_power_kw is None:
+                raise ResourceNotFoundError("Vehicle model has no published DC specification")
+            values = payload.model_dump()
+            values.update(
+                user_id=user_id,
+                battery_capacity_kwh=model.battery_capacity_kwh,
+                max_charging_power_kw=model.max_dc_power_kw,
+                connector_type=ConnectorType.CCS2,
+                charging_efficiency=model.charging_efficiency,
             )
+            vehicle = await self.vehicles.create(values)
+            return await self.get_for_user(vehicle.id, user_id)
 
     async def get_for_user(
         self,
@@ -66,4 +81,5 @@ class VehicleService:
                 exclude_vehicle_id=vehicle_id,
             ):
                 raise ConflictError("License plate already exists for this user")
-            return await self.vehicles.update(vehicle, values)
+            await self.vehicles.update(vehicle, values)
+            return await self.get_for_user(vehicle.id, user_id)

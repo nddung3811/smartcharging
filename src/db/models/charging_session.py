@@ -11,27 +11,30 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Numeric,
+    String,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 
-
 if TYPE_CHECKING:
+    from src.db.models.approval_request import ApprovalRequest
     from src.db.models.charger import Charger
+    from src.db.models.charger_telemetry import ChargerTelemetry
     from src.db.models.charging_request import ChargingRequest
     from src.db.models.charging_schedule import ChargingSchedule
     from src.db.models.vehicle import Vehicle
-    from src.db.models.approval_request import ApprovalRequest
-    from src.db.models.charger_telemetry import ChargerTelemetry
+
 
 class ChargingSessionStatus(str, enum.Enum):
     STARTING = "starting"
     CHARGING = "charging"
     PAUSED = "paused"
-    COMPLETED = "completed"
+    CHARGE_FINISHED = "charge_finished"
+    UNPLUGGED = "unplugged"
+    COMPLETED = "completed"  # legacy rows only; new flow uses charge_finished -> unplugged
     STOPPED = "stopped"
     FAILED = "failed"
 
@@ -88,13 +91,13 @@ class ChargingSession(Base):
         default=uuid.uuid4,
     )
 
-    request_id: Mapped[uuid.UUID] = mapped_column(
+    request_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey(
             "charging_requests.id",
             ondelete="RESTRICT",
         ),
-        nullable=False,
+        nullable=True,
     )
 
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -113,6 +116,20 @@ class ChargingSession(Base):
             ondelete="RESTRICT",
         ),
         nullable=False,
+    )
+
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("charger_connectors.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    station_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("charging_stations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
 
     vehicle_id: Mapped[uuid.UUID] = mapped_column(
@@ -142,6 +159,10 @@ class ChargingSession(Base):
         nullable=True,
     )
 
+    plugged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     ended_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -156,6 +177,9 @@ class ChargingSession(Base):
         Numeric(5, 2),
         nullable=True,
     )
+
+    current_soc: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    target_soc: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
 
     current_power_kw: Mapped[Decimal] = mapped_column(
         Numeric(8, 2),
@@ -176,6 +200,23 @@ class ChargingSession(Base):
         nullable=True,
     )
 
+    target_reached_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    charging_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unplugged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_meter_value_kwh: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    last_meter_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    soc_source: Mapped[str] = mapped_column(String(20), nullable=False, default="estimated", server_default="estimated")
+    energy_fee: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False, default=0, server_default="0")
+    idle_fee: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False, default=0, server_default="0")
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 0), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="VND", server_default="VND")
+    pricing_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    plug_in_event_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    unplug_event_id: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+    session_source: Mapped[str] = mapped_column(String(30), nullable=False, default="simulator")
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -189,7 +230,7 @@ class ChargingSession(Base):
         onupdate=func.now(),
     )
 
-    charging_request: Mapped["ChargingRequest"] = relationship(
+    charging_request: Mapped["ChargingRequest | None"] = relationship(
         back_populates="sessions",
     )
 

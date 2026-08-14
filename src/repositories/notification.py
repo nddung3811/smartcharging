@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.notification import Notification
@@ -48,6 +48,25 @@ class NotificationRepository(BaseRepository[Notification]):
             Notification.is_read.is_(False),
         )
         return int(await self.session.scalar(statement) or 0)
+
+    async def event_exists(
+        self,
+        user_id: uuid.UUID,
+        *,
+        event: str,
+        entity_key: str,
+        entity_id: str,
+    ) -> bool:
+        statement = (
+            select(Notification.id)
+            .where(
+                Notification.user_id == user_id,
+                Notification.payload["event"].astext == event,
+                cast(Notification.payload[entity_key].astext, String) == entity_id,
+            )
+            .limit(1)
+        )
+        return await self.session.scalar(statement) is not None
 
     async def mark_as_read(
         self,

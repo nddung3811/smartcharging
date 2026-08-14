@@ -8,6 +8,7 @@ from src.models.schemas.common import ORMModel
 
 
 class ElectricityTariffBase(BaseModel):
+    station_id: uuid.UUID
     name: str = Field(min_length=1, max_length=100)
     day_of_week: int = Field(ge=0, le=6)
     start_time: time

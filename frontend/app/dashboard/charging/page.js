@@ -1,27 +1,126 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/domain";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LoadingBlock } from "@/components/AsyncState";
+import { ScheduleCard } from "@/components/ScheduleCard";
 
-const statusHelp = {
-  pending: "Đã nhận yêu cầu, chưa có lịch.",
-  scheduled: "Đã lập lịch tối ưu, chưa bắt đầu phiên sạc.",
-  waiting: "Session đã được tạo và đang chờ thiết bị bắt đầu.",
-  charging: "Xe đang nhận điện thực tế.",
-};
+export default function ChargingPage() {
+  const [data, setData] = useState(null);
+  const [summaries, setSummaries] = useState({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
 
-export default function ChargingPage(){
-  const [requests,setRequests]=useState(null),[error,setError]=useState("");
-  const load=useCallback(()=>api.requests().then(setRequests).catch(e=>setError(e.message)),[]);
-  useEffect(()=>{load();},[load]);
-  if(!requests)return <LoadingBlock/>;
-  return <><header className="page-header"><div><span className="overline">AI SMART CHARGING</span><h1>Yêu cầu và lịch sạc</h1><p>Mọi thao tác tạo, tối ưu, hủy hoặc điều chỉnh đều được thực hiện qua AI Assistant.</p></div><Link href="/chat" className="button button-primary">Mở AI Assistant →</Link></header>
-    {error&&<div className="alert alert-error">{error}</div>}
-    <section className="card status-guide"><div className="card-header"><h2>Ý nghĩa trạng thái</h2></div><div className="status-guide-grid">{Object.entries(statusHelp).map(([status,text])=><div key={status}><StatusBadge status={status}/><p>{text}</p></div>)}</div></section>
-    <section className="card" style={{marginTop:18}}><div className="card-header"><h2>Lịch sử yêu cầu</h2><small>{requests.length} yêu cầu</small></div>{!requests.length?<div className="empty-state"><p>Chưa có yêu cầu nào.</p><Link href="/chat" className="text-link">Tạo bằng hội thoại →</Link></div>:<div className="data-list">{requests.slice(0,20).map(r=><div className="data-row" key={r.id}><span><strong>{r.current_soc}% → {r.target_soc}%</strong><small>{r.source}</small></span><span><small>Cần trước</small>{formatDateTime(r.departure_time)}</span><StatusBadge status={r.status}/><small>{statusHelp[r.status]||"Xem chi tiết qua AI Assistant"}</small></div>)}</div>}</section>
+  const load = useCallback(async () => {
+    try {
+      const [sessions, requests, schedules, vehicles] = await Promise.all([
+        api.mySessions(), api.requests(), api.mySchedules(), api.vehicles(),
+      ]);
+      setData({ sessions, requests, schedules, vehicles });
+      const resolved = await Promise.all(
+        sessions.map(async (session) => {
+          try { return [session.id, await api.sessionSummary(session.id)]; }
+          catch { return [session.id, null]; }
+        }),
+      );
+      setSummaries(Object.fromEntries(resolved));
+      setError("");
+    } catch (loadError) {
+      setError(loadError.message);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!data?.sessions.length) return undefined;
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, [data?.sessions.length, load]);
+
+  async function confirmSchedule(scheduleId, stationId) {
+    setBusy(`confirm:${scheduleId}`); setError("");
+    try { await api.confirmSchedule(scheduleId, stationId); await load(); }
+    catch (actionError) { setError(actionError.message); }
+    finally { setBusy(""); }
+  }
+
+  async function plugSession(session) {
+    setBusy(`plug:${session.id}`); setError("");
+    try { await api.plugScheduledSession(session.id); await load(); }
+    catch (actionError) { setError(actionError.message); }
+    finally { setBusy(""); }
+  }
+
+  async function unplugSession(session) {
+    setBusy(`unplug:${session.id}`); setError("");
+    try {
+      await api.unplugSession(session.id, {
+        event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(),
+      });
+      await load();
+    } catch (actionError) { setError(actionError.message); }
+    finally { setBusy(""); }
+  }
+
+  if (!data) return <LoadingBlock />;
+  const vehicleById = Object.fromEntries(data.vehicles.map((item) => [item.id, item]));
+
+  return <>
+    <header className="page-header"><div><span className="overline">SMART CHARGING</span><h1>Điều phối sạc nhiều xe</h1><p>Cắm/rút từng xe, theo dõi SoC realtime và các lịch sạc độc lập.</p></div><button className="button button-secondary" onClick={load}>↻ Làm mới</button></header>
+    {error && <div className="alert alert-error">{error}</div>}
+
+    {!data.sessions.length ? <section className="card empty-state"><h3>Không có xe nào đang giữ cổng sạc</h3><p>Lịch đã xác nhận sẽ xuất hiện tại đây và tự giả lập cắm sạc khi đến giờ.</p></section> : (
+      <div className="charging-fleet-grid">
+        {data.sessions.map((session) => <SessionCard
+          key={session.id}
+          session={session}
+          vehicle={vehicleById[session.vehicle_id]}
+          summary={summaries[session.id]}
+          busy={busy}
+          onPlug={plugSession}
+          onUnplug={unplugSession}
+        />)}
+      </div>
+    )}
+
+    {data.schedules.filter((schedule) => schedule.status === "proposed").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} onConfirm={confirmSchedule} />)}
+
+    <section className="card" style={{ marginTop: 18 }}><div className="card-header"><h2>Lịch sử yêu cầu</h2><small>{data.requests.length}</small></div>{data.requests.map((request) => {
+      const vehicle = vehicleById[request.vehicle_id];
+      return <div className="data-row" key={request.id}><span><strong>{vehicle?.vehicle_model?.display_name || "Xe điện"}</strong><small>{vehicle?.license_plate || "Chưa có biển số"}</small></span><strong>{request.current_soc}% → {request.target_soc}%</strong><span>{formatDateTime(request.departure_time)}</span><StatusBadge status={request.status} /></div>;
+    })}</section>
   </>;
 }
+
+function SessionCard({ session, vehicle, summary, busy, onPlug, onUnplug }) {
+  const waiting = session.status === "starting";
+  const plugged = Boolean(session.plugged_at);
+  const full = session.status === "charge_finished";
+  const stopped = ["stopped", "failed"].includes(session.status);
+  const reached = Number(session.current_soc) >= Number(session.target_soc);
+  const title = waiting
+    ? (plugged ? "Đã cắm · chờ giờ sạc tối ưu" : "Đã xác nhận · chưa cắm sạc")
+    : full ? "Pin đã đầy 100% · chờ rút đầu nối"
+      : stopped ? "Đã dừng cấp điện · chờ trả trụ"
+        : reached ? "Đã đạt mức yêu cầu · tiếp tục sạc đến 100%"
+          : "Đang sạc tự động";
+  return <section className="card live-charge-card">
+    <div className="card-header"><div><span className="overline">{vehicle?.vehicle_model?.display_name || "XE ĐIỆN"}</span><h2>{title}</h2><small>{vehicle?.license_plate || "Chưa có biển số"} · Session {session.id.slice(0, 8)}</small></div><StatusBadge status={session.status} /></div>
+    <div className="dashboard-grid"><Metric label="SoC hiện tại" value={formatNumber(session.current_soc, "%")} /><Metric label="Công suất" value={formatNumber(session.current_power_kw, " kW")} /><Metric label="Đã nạp" value={formatNumber(session.delivered_energy_kwh, " kWh")} /><Metric label="Tổng tạm tính" value={formatNumber(summary?.estimated_current_total, " đ")} /></div>
+    <div className="power-bar"><i style={{ width: `${Math.min(Number(session.current_soc || 0), 100)}%` }} /></div>
+    <p>{waiting
+      ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống sẽ tự cấp điện theo lịch.` : "Bạn có thể cắm ngay; nếu chưa thao tác, hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
+      : full ? `Pin đạt 100% lúc ${formatDateTime(session.charging_completed_at)}. Phí giữ trụ hiện tại ${formatNumber(summary?.idle_fee, " đ")}.`
+        : stopped ? "Lịch/yêu cầu đã kết thúc; hãy rút đầu nối để trả trụ."
+          : reached ? `Mốc yêu cầu ${session.target_soc}% đã đạt lúc ${formatDateTime(session.target_reached_at)}; hệ thống vẫn tiếp tục cấp điện.`
+            : summary?.estimated_completion_at ? `Dự kiến pin đầy 100% lúc ${formatDateTime(summary.estimated_completion_at)}.` : ""}</p>
+    <div className="form-actions">
+      {waiting && !plugged && <button className="button button-primary" disabled={Boolean(busy)} onClick={() => onPlug(session)}>{busy === `plug:${session.id}` ? "Đang cắm…" : "Cắm sạc"}</button>}
+      {(!waiting || plugged) && <button className="button button-danger" disabled={Boolean(busy)} onClick={() => onUnplug(session)}>{busy === `unplug:${session.id}` ? "Đang rút…" : "Rút sạc và trả trụ"}</button>}
+    </div>
+  </section>;
+}
+
+function Metric({ label, value }) { return <article className="card metric-card"><span className="metric-label">{label}</span><div className="metric-value">{value}</div></article>; }

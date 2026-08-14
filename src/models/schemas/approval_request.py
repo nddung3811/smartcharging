@@ -11,11 +11,16 @@ from src.models.schemas.common import ORMModel
 class ApprovalRequestCreate(BaseModel):
     user_id: uuid.UUID
     charging_session_id: uuid.UUID | None = None
+    station_id: uuid.UUID | None = None
+    conversation_id: uuid.UUID | None = None
     action_type: ApprovalActionType
     reason: str = Field(min_length=1)
     old_value: dict[str, Any] | None = None
     proposed_value: dict[str, Any]
     requested_by: str = Field(default="system", min_length=1, max_length=50)
+    trigger_source: Literal["user", "system"] = "user"
+    trigger_reason: str | None = Field(default=None, max_length=100)
+    trigger_context: dict[str, Any] | None = None
     expires_at: datetime | None = None
 
 

@@ -13,10 +13,10 @@ export default function DashboardPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [vehicles, requests, approvals, notifications] = await Promise.all([
-        api.vehicles(), api.requests(), api.pendingApprovals(), api.notifications(),
+      const [vehicles, requests, notifications] = await Promise.all([
+        api.vehicles(), api.requests(), api.notifications(),
       ]);
-      setData({ vehicles, requests, approvals, notifications });
+      setData({ vehicles, requests, notifications });
     } catch (exception) { setError(exception); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -29,13 +29,12 @@ export default function DashboardPage() {
     <div className="dashboard-grid">
       <Metric label="Xe đã đăng ký" value={data.vehicles.length} meta="phương tiện đang hoạt động"/>
       <Metric label="Yêu cầu hoạt động" value={activeRequests.length} meta="đang chờ hoặc đang sạc"/>
-      <Metric label="Chờ phê duyệt" value={data.approvals.length} meta="cần quyết định của bạn"/>
       <Metric label="Thông báo" value={data.notifications.filter((n) => !n.is_read).length} meta="chưa đọc"/>
       <section className="card wide-card"><div className="card-header"><h2>Yêu cầu sạc gần nhất</h2><Link className="text-link" href="/dashboard/charging">Xem tất cả →</Link></div>
-        {!latest ? <Empty title="Chưa có yêu cầu sạc" action="Trò chuyện với AI" href="/chat"/> : <div className="data-list"><div className="data-row"><span><strong>{data.vehicles.find((v) => v.id === latest.vehicle_id)?.name || "Xe điện"}</strong><small>{latest.current_soc}% → {latest.target_soc}%</small></span><span><small>Cần trước</small>{formatDateTime(latest.departure_time)}</span><span><small>Năng lượng</small>{formatNumber(latest.required_energy_kwh," kWh")}</span><StatusBadge status={latest.status}/></div></div>}
+        {!latest ? <Empty title="Chưa có yêu cầu sạc" action="Trò chuyện với AI" href="/chat"/> : <div className="data-list"><div className="data-row"><span><strong>{data.vehicles.find((v) => v.id === latest.vehicle_id)?.vehicle_model?.display_name || "Xe điện"}</strong><small>{latest.current_soc}% → {latest.target_soc}%</small></span><span><small>Cần trước</small>{formatDateTime(latest.departure_time)}</span><span><small>Năng lượng</small>{formatNumber(latest.required_energy_kwh," kWh")}</span><StatusBadge status={latest.status}/></div></div>}
       </section>
       <section className="card narrow-card"><div className="card-header"><h2>Xe của tôi</h2><Link className="text-link" href="/dashboard/vehicles">Quản lý →</Link></div>
-        {!data.vehicles.length ? <Empty title="Chưa có xe" action="Thêm xe" href="/dashboard/vehicles"/> : data.vehicles.slice(0,2).map((vehicle) => <div className="data-row" key={vehicle.id} style={{gridTemplateColumns:"1fr auto"}}><span><strong>{vehicle.name || "Xe điện"}</strong><small>{vehicle.license_plate || vehicle.connector_type}</small></span><strong>{formatNumber(vehicle.battery_capacity_kwh," kWh")}</strong></div>)}
+        {!data.vehicles.length ? <Empty title="Chưa có xe" action="Thêm xe" href="/dashboard/vehicles"/> : data.vehicles.slice(0,2).map((vehicle) => <div className="data-row" key={vehicle.id} style={{gridTemplateColumns:"1fr auto"}}><span><strong>{vehicle.vehicle_model?.display_name || "Xe điện"}</strong><small>{vehicle.license_plate || "Chưa có biển số"}</small></span><strong>{formatNumber(vehicle.battery_capacity_kwh," kWh")}</strong></div>)}
       </section>
     </div>
   </>;

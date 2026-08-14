@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 PUBLIC_STREAMING_NODES = frozenset(
     {
         "ask_missing_information",
+        "ask_charging_request_update_information",
+        "ask_cancel_charging_request_information",
         "explain_schedule",
         "general_response",
         "unknown_response",
@@ -32,8 +34,11 @@ PUBLIC_STREAMING_NODES = frozenset(
 PUBLIC_PROGRESS_NODES = frozenset(
     {
         "resolve_vehicle",
+        "resolve_charging_request_update",
+        "resolve_cancel_charging_request",
         "validate_required_data",
         "create_charging_request",
+        "update_charging_request",
         "optimize_charging_request",
         "get_charging_schedule",
         "create_approval_request",
@@ -149,6 +154,8 @@ async def stream_chat_events(
                 "message_id": str(assistant_message.id),
                 "status": "completed",
                 "message": answer,
+                "charging_request_id": _stringify(state.get("charging_request_id")),
+                "charging_schedule_id": _stringify(state.get("charging_schedule_id")),
             },
         )
         logger.info(
