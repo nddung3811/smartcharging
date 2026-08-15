@@ -41,6 +41,10 @@ class OfferReason(StrEnum):
     NO_ELIGIBLE_TARGET_STATION = "NO_ELIGIBLE_TARGET_STATION"
 
 
+class NetworkResultReason(StrEnum):
+    NO_ELIGIBLE_TARGET_STATION = "NO_ELIGIBLE_TARGET_STATION"
+
+
 class OfferProofStage(StrEnum):
     PROTECTED_FEASIBILITY = "PROTECTED_FEASIBILITY"
     CANDIDATE_SERVICE = "CANDIDATE_SERVICE"
@@ -81,6 +85,19 @@ class InitialNetworkRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class RerouteNetworkRequest:
+    """Caller-owned reroute policy/travel input without duplicated session demand."""
+
+    request_id: str
+    source_station_id: str
+    allowed_station_ids: tuple[str, ...] | None
+    preferred_station_id: str | None
+    policy: NetworkPolicy
+    travel_times: tuple[StationTravelTime, ...]
+    per_station_solve_limit_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
 class EligibleStation:
     state: StationRuntimeState
     travel_minutes: int
@@ -111,3 +128,20 @@ class StationOffer:
     verification_status: VerificationStatus
     highest_proven_stage: OfferProofStage | None
     solver_metadata: OfferSolverMetadata
+
+
+@dataclass(frozen=True, slots=True)
+class StationDiagnostic:
+    station_id: str
+    status: OfferStatus
+    reason_code: OfferReason | None
+    optimization_status: OptimizationStatus
+    verification_status: VerificationStatus
+    highest_proven_stage: OfferProofStage | None
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkRecommendationResult:
+    offers: tuple[StationOffer, ...]
+    diagnostics: tuple[StationDiagnostic, ...]
+    result_reason: NetworkResultReason | None
