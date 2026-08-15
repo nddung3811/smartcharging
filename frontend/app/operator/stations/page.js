@@ -11,8 +11,8 @@ const empty = {
   code: "",
   name: "",
   address: "",
-  latitude: 21.028511,
-  longitude: 105.804817,
+  latitude: null,
+  longitude: null,
   grid_power_limit_kw: 1000000,
   reserved_power_kw: 0,
   status: "active",
@@ -77,6 +77,25 @@ export default function StationsPage() {
     setError("");
     requestAnimationFrame(() =>
       document.getElementById("station-detail")?.scrollIntoView({ behavior: "smooth" }),
+    );
+  }
+
+  function locateNewStation() {
+    if (!navigator.geolocation) {
+      setError("Trình duyệt không hỗ trợ định vị.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setForm((current) => ({
+          ...current,
+          latitude: Number(coords.latitude.toFixed(6)),
+          longitude: Number(coords.longitude.toFixed(6)),
+        }));
+        setError("");
+      },
+      (locationError) => setError(`Không thể lấy vị trí hiện tại: ${locationError.message}`),
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 12_000 },
     );
   }
 
@@ -173,7 +192,10 @@ export default function StationsPage() {
       {show && (
         <form className="card form-card station-designer" onSubmit={submit}>
           <div className="card-header">
-            <h2>Thiết kế trạm mới</h2>
+            <div>
+              <h2>Thiết kế trạm mới</h2>
+              <button type="button" className="button button-secondary station-locate-button" onClick={locateNewStation}>⌖ Dùng vị trí hiện tại</button>
+            </div>
             <span>
               {totals.chargers} trụ · {totals.connectors} cổng ·{" "}
               {formatNumber(totals.power, " kW danh định")}
@@ -190,7 +212,7 @@ export default function StationsPage() {
               <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
             <Field label="Tọa độ">
-              <input readOnly value={`${form.latitude}, ${form.longitude}`} />
+              <input readOnly value={form.latitude == null ? "Chưa chọn vị trí" : `${form.latitude}, ${form.longitude}`} />
             </Field>
           </div>
           <div className="charger-type-grid">
@@ -211,7 +233,7 @@ export default function StationsPage() {
           </div>
           <div className="form-actions">
             <button type="button" className="button button-quiet" onClick={() => setShow(false)}>Hủy</button>
-            <button className="button button-primary" disabled={busy || totals.chargers === 0}>
+            <button className="button button-primary" disabled={busy || totals.chargers === 0 || form.latitude == null || form.longitude == null}>
               {busy ? "Đang cấp phát…" : "Tạo và kích hoạt trạm"}
             </button>
           </div>

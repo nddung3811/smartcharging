@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { LogoMark } from "@/components/Icons";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,10 +27,10 @@ export default function LoginPage() {
 
   return (
     <main className="auth-page">
-      <Link href="/" className="brand auth-brand"><span className="brand-mark">V</span> VOLT<span>FLOW</span></Link>
+      <Link href="/" className="brand auth-brand"><LogoMark /><span>SmartCharging</span></Link>
       <section className="auth-panel">
         <div className="auth-copy">
-          <span className="eyebrow"><i /> SMART CITY ENERGY</span>
+          <span className="eyebrow"><i /> SMARTCHARGING</span>
           <h1>Chào mừng<br/>bạn trở lại.</h1>
           <p>Đăng nhập để tiếp tục hành trình sạc thông minh và bền vững hơn.</p>
           <div className="auth-stat"><strong>24/7</strong><span>AI điều phối năng lượng<br/>luôn sẵn sàng</span></div>

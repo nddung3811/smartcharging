@@ -76,8 +76,6 @@ có thể được suy ra một cách chắc chắn từ ngữ cảnh hội tho�
 Các trường có thể trích xuất:
 
 - vehicle_id
-- scope: "current" nếu hỏi lịch hiện tại/mới nhất/cụ thể; "history" nếu
-  người dùng hỏi tất cả, nhiều lịch hoặc lịch sử.
 - current_soc
 - target_soc
 - departure_time

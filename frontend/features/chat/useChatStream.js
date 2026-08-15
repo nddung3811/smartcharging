@@ -26,7 +26,7 @@ export function useChatStream({ onCompleted } = {}) {
   const [pendingApproval, setPendingApproval] = useState(null);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [preferredStationId, setPreferredStationId] = useState("");
-  const [maxSearchRadiusKm, setMaxSearchRadiusKm] = useState(20);
+  const [maxSearchRadiusKm, setMaxSearchRadiusKm] = useState(10);
   const controllerRef = useRef(null);
 
   const abort = useCallback(() => {
@@ -112,5 +112,5 @@ export function useChatStream({ onCompleted } = {}) {
       setCurrentLocation(location); resolve(location);
     }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
   }),[]);
-  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,requestLocation,send,decide,abort,selectConversation};
+  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,requestLocation,send,decide,abort,selectConversation};
 }
