@@ -9,18 +9,20 @@ After a successful submit, the live log is rotated:
 
 If the POST fails, the pending file is restored so nothing is lost.
 """
+
 import json
 import os
 import shutil
 import sys
 import time
-import urllib.request
 import urllib.error
-from datetime import datetime, timezone
+import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 try:
     from dotenv import load_dotenv
+
     load_dotenv()
 except ImportError:
     pass
@@ -30,6 +32,7 @@ API_KEY = os.environ.get("AI_LOG_API_KEY", "")
 LOG_DIR = Path(os.environ.get("AI_LOG_DIR", ".ai-log"))
 LOG_FILE = LOG_DIR / "session.jsonl"
 ARCHIVE_DIR = LOG_DIR / "archive"
+QUARANTINE_DIR = LOG_DIR / "quarantine"
 
 # Match server-side MAX_BATCH_ENTRIES so we never get a 422.
 # If the local file has more than this, we submit the oldest BATCH_LIMIT
@@ -42,7 +45,7 @@ def _archive(pending: Path) -> None:
     if not pending.exists() or pending.stat().st_size == 0:
         return
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     archive_file = ARCHIVE_DIR / f"{today}.jsonl"
     with open(pending, "rb") as src, open(archive_file, "ab") as dst:
         shutil.copyfileobj(src, dst)
@@ -67,6 +70,16 @@ def _restore_pending(pending: Path) -> None:
         pending.rename(LOG_FILE)
 
 
+def _quarantine(lines: list[bytes]) -> None:
+    """Preserve malformed raw JSONL records outside the submission queue."""
+    if not lines:
+        return
+    QUARANTINE_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"malformed.{int(time.time() * 1000)}.jsonl"
+    with open(QUARANTINE_DIR / filename, "xb") as output:
+        output.writelines(lines)
+
+
 def main():
     if not SERVER_URL:
         print("[ai-log] AI_LOG_SERVER not set — skipping submission.", file=sys.stderr)
@@ -86,22 +99,26 @@ def main():
         sys.exit(0)
 
     entries = []
-    leftover_lines = []
-    with open(pending, encoding="utf-8") as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            if len(entries) >= BATCH_LIMIT:
-                leftover_lines.append(line)
+    leftover_lines: list[bytes] = []
+    malformed_lines: list[bytes] = []
+    with open(pending, "rb") as f:
+        for raw_line in f:
+            if not raw_line.strip():
                 continue
             try:
-                entries.append(json.loads(stripped))
-            except json.JSONDecodeError:
-                pass  # drop unparseable line
+                line = raw_line.decode("utf-8")
+                entry = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                malformed_lines.append(raw_line)
+                continue
+            if len(entries) >= BATCH_LIMIT:
+                leftover_lines.append(raw_line)
+                continue
+            entries.append(entry)
 
     if not entries:
-        # Nothing to send; archive whatever was there (probably junk) and bail.
+        # Preserve invalid bytes for manual retry/quarantine; do not decode or drop them.
+        _quarantine(malformed_lines)
         _archive(pending)
         pending.unlink()
         print("[ai-log] No valid entries to submit.", file=sys.stderr)
@@ -130,11 +147,12 @@ def main():
     # Success: archive the submitted batch, then handle any leftover.
     _archive(pending)
     pending.unlink()
+    _quarantine(malformed_lines)
 
     if leftover_lines:
         # More than BATCH_LIMIT entries existed; put the rest back so the
         # next push picks them up.
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
+        with open(LOG_FILE, "ab") as f:
             f.writelines(leftover_lines)
         print(
             f"[ai-log] {len(leftover_lines)} entries deferred to next push.",
