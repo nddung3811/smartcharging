@@ -54,7 +54,9 @@ class ChargingRequestExtraction(BaseModel):
     @field_validator("vehicle_id", mode="before")
     @classmethod
     def ignore_vehicle_choice_as_uuid(cls, value: object) -> object:
-        """A choice such as "1" is resolved against the owned vehicle list later."""
+        """Validator trước khi Pydantic cố parse value thành UUID.
+        Nếu LLM đưa "1" hay "VF8" hoặc biển số vào vehicle_id -> None, backend sẽ xử lý sau.
+        """
 
         if value is None or isinstance(value, UUID):
             return value
@@ -66,7 +68,7 @@ class ChargingRequestExtraction(BaseModel):
     @field_validator("departure_time")
     @classmethod
     def normalize_departure_timezone(cls, value: Optional[datetime]) -> Optional[datetime]:
-        """Interpret user-facing times in the application's GMT+7 timezone."""
+        """Chuẩn hóa hiển thị thời gian cho người dùng theo múi giờ GMT+7."""
 
         return ensure_app_timezone(value) if value is not None else None
 

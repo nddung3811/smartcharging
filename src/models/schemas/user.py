@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import (
     BaseModel,
@@ -57,6 +58,8 @@ class UserUpdate(BaseModel):
         min_length=1,
         max_length=255,
     )
+    preferred_station_id: uuid.UUID | None = None
+    max_search_radius_km: Decimal | None = Field(default=None, gt=0, le=10)
 
 
 class UserAdminUpdate(BaseModel):
@@ -70,6 +73,8 @@ class UserAdminUpdate(BaseModel):
 
     role: UserRole | None = None
     is_active: bool | None = None
+    preferred_station_id: uuid.UUID | None = None
+    max_search_radius_km: Decimal | None = Field(default=None, gt=0, le=10)
 
 
 class UserResponse(ORMModel):
@@ -80,6 +85,8 @@ class UserResponse(ORMModel):
     full_name: str | None
     role: UserRole
     is_active: bool
+    preferred_station_id: uuid.UUID | None
+    max_search_radius_km: Decimal
     created_at: datetime
     updated_at: datetime
 

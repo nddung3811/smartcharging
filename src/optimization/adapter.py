@@ -284,9 +284,15 @@ class PostgreSQLOptimizationAdapter:
             results,
             key=lambda item: (
                 0 if item.station_id in preferred_station_ids else 1,
-                item.expected_cost,
-                item.route_duration_minutes or Decimal("0"),
+                item.route_duration_minutes
+                if item.route_duration_minutes is not None
+                else Decimal("Infinity"),
+                item.route_distance_km
+                if item.route_distance_km is not None
+                else Decimal("Infinity"),
                 item.planned_end_time,
+                item.expected_cost,
+                -max(slot.planned_power_kw for slot in item.slots),
             ),
         )
 
@@ -361,6 +367,7 @@ def optimization_result_to_schedule_create(
             "tariff_strategy": "immediate" if charge_immediately else "cheapest_feasible_slots",
             "station_recommendations": [
                 {
+                    "suitability_rank": rank,
                     "station_id": str(item.station_id),
                     "station_name": (station_names or {}).get(item.station_id, "Trạm sạc"),
                     "connector_id": str(item.connector_id),
@@ -376,7 +383,7 @@ def optimization_result_to_schedule_create(
                         (item.allocated_grid_energy_kwh * USER_ENERGY_RATE).quantize(COST_QUANTUM)
                     ),
                 }
-                for item in (recommendations or [])
+                for rank, item in enumerate((recommendations or []), start=1)
             ],
         },
         slots=slots,

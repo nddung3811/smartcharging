@@ -26,7 +26,8 @@ router = APIRouter(tags=["System"])
 class CurrentLocation(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    accuracy_m: float = Field(ge=0, le=50_000)
+    # A point picked manually on the map has no browser accuracy reading.
+    accuracy_m: float | None = Field(default=None, ge=0, le=50_000)
     observed_at: datetime
 
 

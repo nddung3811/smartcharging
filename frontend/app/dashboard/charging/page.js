@@ -39,13 +39,6 @@ export default function ChargingPage() {
     return () => clearInterval(timer);
   }, [data?.sessions.length, load]);
 
-  async function confirmSchedule(scheduleId, stationId) {
-    setBusy(`confirm:${scheduleId}`); setError("");
-    try { await api.confirmSchedule(scheduleId, stationId); await load(); }
-    catch (actionError) { setError(actionError.message); }
-    finally { setBusy(""); }
-  }
-
   async function plugSession(session) {
     setBusy(`plug:${session.id}`); setError("");
     try { await api.plugScheduledSession(session.id); await load(); }
@@ -85,7 +78,7 @@ export default function ChargingPage() {
       </div>
     )}
 
-    {data.schedules.filter((schedule) => schedule.status === "proposed").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} onConfirm={confirmSchedule} />)}
+    {data.schedules.filter((schedule) => schedule.status === "proposed").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
 
     <section className="card" style={{ marginTop: 18 }}><div className="card-header"><h2>Lịch sử yêu cầu</h2><small>{data.requests.length}</small></div>{data.requests.map((request) => {
       const vehicle = vehicleById[request.vehicle_id];

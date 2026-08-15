@@ -1,4 +1,4 @@
-# VoltFlow Frontend
+# SmartCharging Frontend
 
 Next.js App Router frontend cho Smart City EV Charging Agent.
 

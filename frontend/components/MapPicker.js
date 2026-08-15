@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import { validCoordinate } from "@/lib/map";
 
-const DEFAULT_CENTER = [105.804817, 21.028511];
+// Neutral Vietnam overview until the browser returns a real position.
+const DEFAULT_CENTER = [108.2772, 14.0583];
 
 export function MapPicker({
   latitude,
@@ -13,6 +14,11 @@ export function MapPicker({
   onStationSelect,
   stations = [],
   editable = true,
+  selectedStationId = null,
+  highlightedStationIds = [],
+  routeOrigin = null,
+  routeDestination = null,
+  showLocate = false,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -28,6 +34,7 @@ export function MapPicker({
   const selectedMarkerRef = useRef(null);
   const stationMarkersRef = useRef([]);
   const [error, setError] = useState("");
+  const highlightedKey = highlightedStationIds.join(",");
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -81,23 +88,21 @@ export function MapPicker({
     const map = mapRef.current;
     if (!map) return;
     stationMarkersRef.current.forEach((marker) => marker.remove());
+    const highlighted = new Set(highlightedKey ? highlightedKey.split(",") : []);
     stationMarkersRef.current = stations.map((station) => {
       const element = document.createElement("button");
       element.type = "button";
-      element.className = "mapbox-station-marker";
+      const available = (station.chargers || []).flatMap((charger) => charger.connectors || []).filter((connector) => connector.status === "available").length;
+      element.className = `mapbox-station-marker${String(station.id) === String(selectedStationId) ? " selected" : ""}${highlighted.has(String(station.id)) ? " highlighted" : ""}${available === 0 ? " unavailable" : ""}`;
       element.title = station.name;
       element.setAttribute("aria-label", station.name);
+      element.innerHTML = `<span>${available}</span>`;
       element.addEventListener("click", (event) => {
         event.stopPropagation();
         onStationSelectRef.current?.(station);
       });
       return new mapboxgl.Marker({ element, anchor: "center" })
         .setLngLat([Number(station.longitude), Number(station.latitude)])
-        .setPopup(
-          new mapboxgl.Popup({ offset: 16 }).setText(
-            `${station.name}${station.address ? ` — ${station.address}` : ""}`,
-          ),
-        )
         .addTo(map);
     });
     if (!validCoordinate(latitude, longitude) && stations.length) {
@@ -109,7 +114,7 @@ export function MapPicker({
       });
       if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 55, maxZoom: 14, duration: 0 });
     }
-  }, [stations, latitude, longitude]);
+  }, [stations, latitude, longitude, highlightedKey, selectedStationId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -131,6 +136,43 @@ export function MapPicker({
     map.easeTo({ center: [lon, lat], duration: 350 });
   }, [latitude, longitude]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    const origin = validCoordinate(routeOrigin?.latitude, routeOrigin?.longitude);
+    const destination = validCoordinate(routeDestination?.latitude, routeDestination?.longitude);
+    if (!map) return undefined;
+    let cancelled = false;
+    let controller;
+    const clearRoute = () => {
+      if (map.getLayer("resident-route")) map.removeLayer("resident-route");
+      if (map.getSource("resident-route")) map.removeSource("resident-route");
+    };
+    const drawRoute = async () => {
+      if (!map.isStyleLoaded()) return;
+      clearRoute();
+      if (!origin || !destination) return;
+      const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
+      controller = new AbortController();
+      try {
+        const coordinates = `${origin.lon},${origin.lat};${destination.lon},${destination.lat}`;
+        const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?geometries=geojson&overview=full&access_token=${encodeURIComponent(token)}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("route unavailable");
+        const payload = await response.json();
+        if (cancelled || !payload.routes?.[0]?.geometry) return;
+        map.addSource("resident-route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: payload.routes[0].geometry } });
+        map.addLayer({ id: "resident-route", type: "line", source: "resident-route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#166534", "line-width": 5, "line-opacity": 0.82 } });
+        const bounds = new mapboxgl.LngLatBounds();
+        payload.routes[0].geometry.coordinates.forEach((point) => bounds.extend(point));
+        map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+      } catch (routeError) {
+        if (routeError.name !== "AbortError") setError("Chưa thể hiển thị đường đi. Thông tin khoảng cách của hệ thống vẫn được giữ nguyên.");
+      }
+    };
+    if (map.isStyleLoaded()) drawRoute();
+    else map.once("load", drawRoute);
+    return () => { cancelled = true; controller?.abort(); map.off("load", drawRoute); };
+  }, [routeDestination?.latitude, routeDestination?.longitude, routeOrigin?.latitude, routeOrigin?.longitude]);
+
   function locate() {
     if (!navigator.geolocation) {
       setError("Trình duyệt không hỗ trợ định vị.");
@@ -148,12 +190,12 @@ export function MapPicker({
 
   return (
     <div className="map-shell">
-      {editable && (
+      {(editable || showLocate) && (
         <div className="map-toolbar">
           <button type="button" className="button button-secondary" onClick={locate}>
             ⌖ Vị trí hiện tại
           </button>
-          <small>Nhấp bản đồ Mapbox để đặt chính xác vị trí trạm</small>
+          <small>{editable ? "Nhấp bản đồ để đặt chính xác vị trí trạm" : "Dùng vị trí của bạn để tìm đường và trạm gần nhất"}</small>
         </div>
       )}
       {error && <div className="alert alert-error">{error}</div>}
