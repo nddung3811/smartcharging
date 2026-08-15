@@ -123,7 +123,14 @@ Năng lực bắt buộc ở milestone sau là joint charging optimization cấp
 - Tariff/idle-fee là deterministic subsystem. Agent sau này có thể gửi predicted-completion, grace-period hoặc idle-fee alert nhưng không tự đặt/invent fee.
 - Hard constraint của driver, như `allowed_station_ids`, không được Agent tương lai silently override.
 
-M3.1 Station Optimization Core đã được Product Owner kích hoạt với contract v2.1 `APPROVED`; implementation đang `IN_PROGRESS` và bị điều kiện bởi solver spike tại [M3.1 Station Optimization Contract](M3_STATION_OPTIMIZATION_CONTRACT.md).
+M3.1 Station Optimization Core: `COMPLETED` theo contract v2.1 `APPROVED` và
+solver spike PASS 8/8; closeout evidence nằm tại [M3.1 plan](../plans/M3.1.md).
+M3.2 Runtime Reoptimization: `COMPLETED`; chi tiết/evidence tại [M3.2 plan](../plans/M3.2.md).
+M3.3 Multi-station Verified Offers & Rerouting: `COMPLETED`; chi tiết/evidence tại [M3.3 plan](../plans/M3.3.md).
+Parent M3: `COMPLETED` — core engine complete. Aggregate pytest, Ruff, format,
+full mypy baseline review và `git diff --check` đã được ghi nhận trong
+[M3 parent closeout](../plans/M3.md). MVP completion, Agent/M4 và final MVP
+acceptance vẫn là công việc về sau.
 
 ## 8. Tài liệu liên quan
 
