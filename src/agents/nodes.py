@@ -1,6 +1,7 @@
 import json
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any, Protocol, TypeVar, cast
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -13,12 +14,14 @@ from src.agents.prompts import (
     CHARGING_REQUEST_EXTRACTION_SYSTEM_PROMPT,
     INTENT_CLASSIFICATION_SYSTEM_PROMPT,
     MISSING_INFORMATION_SYSTEM_PROMPT,
+    SCHEDULE_QUERY_EXTRACTION_SYSTEM_PROMPT,
     SCHEDULE_EXPLANATION_SYSTEM_PROMPT,
 )
 from src.agents.schemas import (
     ApprovalResume,
     ChargingRequestExtraction,
     IntentClassification,
+    ScheduleQueryExtraction,
     SensitiveActionExtraction,
 )
 from src.agents.state import AgentState
@@ -36,7 +39,7 @@ from src.agents.tools import (
 from src.agents.tools import (
     create_approval_request as create_approval_request_tool,
 )
-from src.services.base import utc_now
+from src.core.timezone import APP_TIMEZONE_NAME, ensure_app_timezone, local_now
 
 REQUIRED_CHARGING_FIELDS = (
     "vehicle_id",
@@ -134,6 +137,39 @@ def _content(message: Any) -> str:
     return json.dumps(content, ensure_ascii=False, default=str)
 
 
+def _latest_user_content(state: AgentState) -> str:
+    for message in reversed(state.get("messages", [])):
+        if isinstance(message, HumanMessage):
+            return _content(message)
+        if isinstance(message, Mapping) and message.get("role", "user") == "user":
+            return str(message.get("content", ""))
+    return ""
+
+
+def _localize_schedule_timestamps(value: Any, key: str = "") -> Any:
+    """Convert trusted backend timestamps before they reach the explanation LLM."""
+
+    if isinstance(value, Mapping):
+        return {
+            item_key: _localize_schedule_timestamps(item_value, str(item_key))
+            for item_key, item_value in value.items()
+        }
+    if isinstance(value, list):
+        return [_localize_schedule_timestamps(item, key) for item in value]
+    if isinstance(value, datetime):
+        return ensure_app_timezone(value).isoformat()
+    if isinstance(value, str) and any(
+        marker in key.lower() for marker in ("time", "_at", "start", "end")
+    ):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
+        if parsed.tzinfo is not None:
+            return ensure_app_timezone(parsed).isoformat()
+    return value
+
+
 def _tool_error(result: Any, fallback: str) -> dict[str, Any] | None:
     if isinstance(result, Mapping) and result.get("ok") is False:
         error = result.get("error")
@@ -186,12 +222,13 @@ async def extract_charging_request_node(
     """Extract only explicitly supplied charging-request fields from conversation."""
 
     try:
-        current_time = utc_now()
+        current_time = local_now()
         extraction_prompt = (
             f"{CHARGING_REQUEST_EXTRACTION_SYSTEM_PROMPT}\n\n"
-            f"Thời điểm hiện tại của hệ thống là {current_time.isoformat()} (UTC). "
+            f"Thời điểm hiện tại của hệ thống là {current_time.isoformat()} "
+            f"({APP_TIMEZONE_NAME}, GMT+7). "
             "Hãy dùng chính mốc này để diễn giải hôm nay, tối nay, ngày mai và "
-            "mọi thời gian tương đối. departure_time phải kèm múi giờ UTC."
+            "mọi thời gian tương đối. departure_time phải kèm offset +07:00."
         )
         extraction = await _structured(
             state,
@@ -264,6 +301,39 @@ async def resolve_vehicle_node(
             "missing_fields": ["vehicle_id"],
             "tool_result": {"ok": True, "data": vehicles},
             "next_action": "ask_missing_information",
+        }
+    except Exception as exc:
+        return _unexpected_error(exc)
+
+
+async def list_user_vehicles_node(
+    state: AgentState, config: RunnableConfig | None = None
+) -> dict[str, Any]:
+    """Return the authenticated user's active vehicles without LLM inference."""
+
+    try:
+        user_id, db = _runtime(state, config)
+        result = await list_user_vehicles.ainvoke(
+            {"active_only": True, "user_id": user_id, "db": db}
+        )
+        error = _tool_error(result, "Không thể lấy danh sách xe")
+        if error:
+            return error
+        vehicles = result.get("data", [])
+        if not vehicles:
+            message = "Bạn chưa có xe đang hoạt động trong tài khoản."
+        else:
+            lines = []
+            for index, vehicle in enumerate(vehicles, start=1):
+                name = vehicle.get("name") or "Xe chưa đặt tên"
+                plate = vehicle.get("license_plate") or "chưa có biển số"
+                capacity = vehicle.get("battery_capacity_kwh")
+                lines.append(f"{index}. {name} – {plate}, pin {capacity} kWh")
+            message = "Các xe đang hoạt động của bạn:\n" + "\n".join(lines)
+        return {
+            "messages": [AIMessage(content=message)],
+            "tool_result": result,
+            "next_action": "end",
         }
     except Exception as exc:
         return _unexpected_error(exc)
@@ -381,10 +451,22 @@ async def get_charging_schedule_node(
 
     try:
         user_id, db = _runtime(state, config)
+        query = await _structured(
+            state,
+            config,
+            SCHEDULE_QUERY_EXTRACTION_SYSTEM_PROMPT,
+            ScheduleQueryExtraction,
+        )
+        include_history = query.scope == "history"
         result = await get_charging_schedule.ainvoke(
             {
-                "charging_request_id": state.get("charging_request_id"),
-                "charging_schedule_id": state.get("charging_schedule_id"),
+                "charging_request_id": None
+                if include_history
+                else query.charging_request_id or state.get("charging_request_id"),
+                "charging_schedule_id": None
+                if include_history
+                else query.charging_schedule_id or state.get("charging_schedule_id"),
+                "include_history": include_history,
                 "user_id": user_id,
                 "db": db,
             }
@@ -392,12 +474,19 @@ async def get_charging_schedule_node(
         error = _tool_error(result, "Không thể lấy lịch sạc")
         if error:
             return error
-        return {
-            "charging_schedule_id": uuid.UUID(str(result["data"]["id"])),
+        update: dict[str, Any] = {
             "tool_result": result,
             "optimization_result": result,
             "next_action": "explain_schedule",
         }
+        if include_history:
+            return update
+        request_id = uuid.UUID(str(result["data"]["request_id"]))
+        update.update({
+            "charging_request_id": request_id,
+            "charging_schedule_id": uuid.UUID(str(result["data"]["id"])),
+        })
+        return update
     except Exception as exc:
         return _unexpected_error(exc)
 
@@ -446,6 +535,7 @@ async def extract_sensitive_action_node(
             "action_type": extraction.action_type,
             "charging_session_id": str(session_id),
             "proposed_value": proposed_value,
+            "current_power_kw": str(sessions[0].get("current_power_kw", "")),
             "reason": extraction.reason
             or f"Người dùng yêu cầu {extraction.action_type}",
         }
@@ -497,12 +587,28 @@ async def request_approval_node(
     """Pause the graph and resume only with a validated approve/reject decision."""
 
     del config
+    action = state.get("pending_action") or {}
+    action_type = action.get("action_type")
+    proposed = action.get("proposed_value") or {}
+    if action_type == "reduce_power":
+        message = (
+            f"Phiên đang sạc ở {action.get('current_power_kw')} kW. "
+            f"Bạn có xác nhận giảm xuống {proposed.get('current_power_kw')} kW không?"
+        )
+    elif action_type == "stop_charging" and action.get("cancel_schedule"):
+        message = "Phiên sạc đang chạy. Bạn có xác nhận dừng phiên và hủy lịch sạc không?"
+    elif action_type == "pause_charging":
+        message = "Bạn có xác nhận tạm dừng phiên sạc đang chạy không?"
+    elif action_type == "stop_charging":
+        message = "Bạn có xác nhận dừng hẳn phiên sạc đang chạy không?"
+    else:
+        message = "Hành động này cần bạn phê duyệt trước khi thực hiện."
     resume = ApprovalResume.model_validate(
         interrupt(
             {
                 "kind": "approval_required",
-                "action": state.get("pending_action"),
-                "message": "Hành động này cần bạn phê duyệt trước khi thực hiện.",
+                "action": action,
+                "message": message,
             }
         )
     )
@@ -524,6 +630,33 @@ async def cancel_charging_request_node(
         request_id = state.get("charging_request_id")
         if request_id is None:
             raise ValueError("charging_request_id is required")
+        sessions_result = await get_active_charging_session.ainvoke(
+            {"user_id": user_id, "db": db}
+        )
+        sessions_error = _tool_error(
+            sessions_result, "Không thể kiểm tra phiên sạc đang chạy"
+        )
+        if sessions_error:
+            return sessions_error
+        matching_sessions = [
+            item
+            for item in sessions_result.get("data", [])
+            if str(item.get("request_id")) == str(request_id)
+        ]
+        if matching_sessions:
+            active = matching_sessions[0]
+            return {
+                "charging_session_id": uuid.UUID(str(active["id"])),
+                "pending_action": {
+                    "action_type": "stop_charging",
+                    "charging_session_id": str(active["id"]),
+                    "proposed_value": {},
+                    "current_power_kw": str(active.get("current_power_kw", "")),
+                    "cancel_schedule": True,
+                    "reason": "Người dùng yêu cầu hủy lịch có phiên sạc đang chạy",
+                },
+                "next_action": "create_approval_request",
+            }
         result = await cancel_charging_request.ainvoke(
             {
                 "charging_request_id": request_id,
@@ -637,7 +770,22 @@ async def action_response_node(
     if status == "cancelled":
         message = "Yêu cầu sạc đã được hủy thành công."
     elif status == "approved":
-        message = "Yêu cầu phê duyệt đã được chấp thuận."
+        action = state.get("pending_action") or {}
+        action_type = action.get("action_type")
+        proposed = action.get("proposed_value") or {}
+        if action_type == "reduce_power":
+            message = (
+                f"Đã giảm công suất từ {action.get('current_power_kw')} kW xuống "
+                f"{proposed.get('current_power_kw')} kW."
+            )
+        elif action_type == "pause_charging":
+            message = "Đã tạm dừng phiên sạc."
+        elif action_type == "stop_charging" and action.get("cancel_schedule"):
+            message = "Đã dừng phiên sạc và hủy lịch sạc."
+        elif action_type == "stop_charging":
+            message = "Đã dừng phiên sạc."
+        else:
+            message = "Yêu cầu phê duyệt đã được chấp thuận."
     elif status == "rejected":
         message = "Yêu cầu phê duyệt đã bị từ chối."
     return {"messages": [AIMessage(content=message)], "next_action": "end"}
@@ -652,11 +800,58 @@ async def explain_schedule_node(
         backend_result = state.get("optimization_result") or state.get("tool_result")
         if not backend_result:
             raise ValueError("Charging schedule data is required")
+        localized_result = _localize_schedule_timestamps(backend_result)
+        user_request = _latest_user_content(state)
+        result_data = localized_result.get("data", {})
+        active_session = (
+            result_data.get("active_session")
+            if isinstance(result_data, Mapping)
+            else None
+        )
+        normalized_request = user_request.casefold()
+        if isinstance(active_session, Mapping) and any(
+            phrase in normalized_request
+            for phrase in ("đang sạc", "thực sự chạy", "công suất hiện tại")
+        ):
+            status = str(active_session.get("status", ""))
+            power = active_session.get("current_power_kw")
+            status_text = {
+                "starting": "đang khởi động",
+                "charging": "đang sạc",
+                "paused": "đang tạm dừng",
+            }.get(status, status)
+            return {
+                "messages": [
+                    AIMessage(
+                        content=f"Xe hiện {status_text} với công suất {power} kW."
+                    )
+                ],
+                "next_action": "end",
+            }
+        explanation_input = {
+            "user_request": user_request,
+            "backend_result": localized_result,
+        }
         response = await _llm(config).ainvoke(
             [
-                SystemMessage(content=SCHEDULE_EXPLANATION_SYSTEM_PROMPT),
+                SystemMessage(
+                    content=(
+                        f"{SCHEDULE_EXPLANATION_SYSTEM_PROMPT}\n\n"
+                        f"Các timestamp đầu vào đã được đổi sang {APP_TIMEZONE_NAME} "
+                        "(GMT+7). Chỉ hiển thị giờ GMT+7, không đổi múi giờ lần nữa. "
+                        "Câu trả lời phải ghi rõ cụm 'giờ Việt Nam (GMT+7)'. "
+                        "Mặc định trả lời tự nhiên trong tối đa 3 câu, không dùng tiêu đề, "
+                        "không liệt kê từng slot. Chỉ trình bày chi tiết khi user_request "
+                        "yêu cầu rõ là muốn xem chi tiết. "
+                        "Nếu backend_result.data.active_session tồn tại thì phiên đang "
+                        "thực sự hoạt động: dùng status và current_power_kw của session, "
+                        "không suy trạng thái thực tế từ giờ kế hoạch. "
+                        "Không tự tính hoặc suy diễn "
+                        "thời lượng, số slot hay dữ liệu tổng hợp nếu backend không cung cấp."
+                    )
+                ),
                 HumanMessage(
-                    content=json.dumps(backend_result, ensure_ascii=False, default=str)
+                    content=json.dumps(explanation_input, ensure_ascii=False, default=str)
                 ),
             ]
         )
@@ -715,6 +910,7 @@ __all__: Sequence[str] = (
     "general_response_node",
     "get_charging_schedule_node",
     "handle_error_node",
+    "list_user_vehicles_node",
     "optimize_charging_request_node",
     "reject_action_node",
     "request_approval_node",

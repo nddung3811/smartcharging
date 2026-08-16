@@ -1,10 +1,11 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_schedule import (
     ChargingSchedule,
     ChargingScheduleStatus,
@@ -42,6 +43,67 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
         if with_slots:
             statement = statement.options(selectinload(ChargingSchedule.slots))
         return await self.session.scalar(statement)
+
+    async def get_current_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        with_slots: bool = False,
+    ) -> ChargingSchedule | None:
+        """Return the user's newest non-terminal schedule without trusting an ID."""
+
+        statement = (
+            select(ChargingSchedule)
+            .join(
+                ChargingRequest,
+                ChargingRequest.id == ChargingSchedule.request_id,
+            )
+            .where(
+                ChargingRequest.user_id == user_id,
+                ChargingRequest.status.not_in(
+                    [
+                        ChargingRequestStatus.COMPLETED,
+                        ChargingRequestStatus.CANCELLED,
+                        ChargingRequestStatus.INFEASIBLE,
+                    ]
+                ),
+                ChargingSchedule.status.not_in(
+                    [
+                        ChargingScheduleStatus.CANCELLED,
+                        ChargingScheduleStatus.SUPERSEDED,
+                    ]
+                ),
+            )
+            .order_by(
+                case(
+                    (ChargingSchedule.status == ChargingScheduleStatus.ACTIVE, 0),
+                    (ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED, 1),
+                    else_=2,
+                ),
+                ChargingSchedule.created_at.desc(),
+                ChargingSchedule.version.desc(),
+            )
+            .limit(1)
+        )
+        if with_slots:
+            statement = statement.options(selectinload(ChargingSchedule.slots))
+        return await self.session.scalar(statement)
+
+    async def list_for_user(
+        self, user_id: uuid.UUID, *, limit: int = 10
+    ) -> list[ChargingSchedule]:
+        """Return recent schedules owned by a user, newest first."""
+
+        statement = (
+            select(ChargingSchedule)
+            .join(ChargingRequest, ChargingRequest.id == ChargingSchedule.request_id)
+            .where(ChargingRequest.user_id == user_id)
+            .options(selectinload(ChargingSchedule.slots))
+            .order_by(ChargingSchedule.created_at.desc())
+            .limit(limit)
+        )
+        result = await self.session.scalars(statement)
+        return list(result.unique().all())
 
     async def get_next_version(self, request_id: uuid.UUID) -> int:
         statement = select(func.max(ChargingSchedule.version)).where(
