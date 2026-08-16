@@ -130,7 +130,13 @@ export function AppShell({ children, operator = false, admin = false }) {
 
       {!operatorView && (
         <>
-          <button type="button" className={`chat-fab${chatOpen ? " is-open" : ""}`} onClick={() => setChatOpen((value) => !value)} aria-label={chatOpen ? "Thu nhỏ trợ lý" : "Mở trợ lý sạc"}>
+          <button type="button" className={`chat-fab${chatOpen ? " is-open" : ""}`} onClick={() => {
+            if (chatOpen) {
+              localStorage.removeItem("smartcharging:agent-stations");
+              window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: { stationIds: [], focusId: null } }));
+            }
+            setChatOpen((value) => !value);
+          }} aria-label={chatOpen ? "Thu nhỏ trợ lý" : "Mở trợ lý sạc"}>
             <NavIcon name={chatOpen ? "close" : "chat"} />
           </button>
           <ChatWidget open={chatOpen} conversationId={chatConversationId} onClose={() => setChatOpen(false)} />

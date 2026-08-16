@@ -1,3 +1,5 @@
+from datetime import timedelta
+from decimal import Decimal
 from typing import Annotated, Any, Optional
 from uuid import UUID
 
@@ -5,6 +7,9 @@ from langchain_core.tools import InjectedToolArg, tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
+from src.db.models.charger import Charger, ChargerConnector
+from src.db.models.station import ChargingStation
+from src.db.models.vehicle import Vehicle
 from src.models.schemas.charging_schedule import ChargingScheduleResponse
 from src.models.schemas.charging_session import ChargingSessionResponse
 from src.repositories.charging_schedule import ChargingScheduleRepository
@@ -42,7 +47,7 @@ async def optimize_charging_request(
         )
         payload = ChargingScheduleResponse.model_validate(schedule).model_dump(mode="json")
         active_session = await ChargingSessionRepository(db).get_active_by_schedule(schedule.id)
-        payload["active_session"] = _serialize_active_session(active_session)
+        payload["active_session"] = await _serialize_active_session(active_session, db)
         return success(payload)
 
     return await run_tool(operation)
@@ -94,18 +99,50 @@ async def get_charging_schedule(
 async def _serialize_schedule(schedule, db: AsyncSession) -> dict[str, Any]:
     payload = ChargingScheduleResponse.model_validate(schedule).model_dump(mode="json")
     active_session = await ChargingSessionRepository(db).get_active_by_schedule(schedule.id)
-    payload["active_session"] = _serialize_active_session(active_session)
+    payload["active_session"] = await _serialize_active_session(active_session, db)
     return payload
 
 
-def _serialize_active_session(active_session) -> dict[str, Any] | None:
+async def _serialize_active_session(active_session, db: AsyncSession) -> dict[str, Any] | None:
     if active_session is None:
         return None
-    energy_fee, idle_fee, total = BillingService.calculate(active_session, utc_now())
+    moment = utc_now()
+    energy_fee, idle_fee, total = BillingService.calculate(active_session, moment)
     payload = ChargingSessionResponse.model_validate(active_session).model_dump(mode="json")
+    station = await db.get(ChargingStation, active_session.station_id)
+    charger = await db.get(Charger, active_session.charger_id)
+    connector = await db.get(ChargerConnector, active_session.connector_id)
+    vehicle = await db.get(Vehicle, active_session.vehicle_id)
+    estimated_completion_at = active_session.charging_completed_at
+    if (
+        estimated_completion_at is None
+        and vehicle is not None
+        and active_session.current_soc is not None
+        and active_session.current_soc < 100
+        and active_session.current_power_kw > 0
+    ):
+        remaining_grid_kwh = (
+            vehicle.battery_capacity_kwh
+            * (Decimal("100") - active_session.current_soc)
+            / Decimal("100")
+            / vehicle.charging_efficiency
+        )
+        estimated_completion_at = moment + timedelta(
+            seconds=float(remaining_grid_kwh / active_session.current_power_kw * 3600)
+        )
+    pricing = active_session.pricing_snapshot or {}
     payload.update(
         estimated_current_total=str(total),
         energy_fee=str(energy_fee),
         idle_fee=str(idle_fee),
+        energy_rate_vnd_per_kwh=str(pricing.get("energy_rate_vnd_per_kwh", "3858")),
+        estimated_completion_at=(
+            estimated_completion_at.isoformat() if estimated_completion_at else None
+        ),
+        station_name=station.name if station else None,
+        station_address=station.address if station else None,
+        charger_name=(charger.name or charger.code) if charger else None,
+        charger_code=charger.code if charger else None,
+        connector_number=connector.connector_number if connector else None,
     )
     return payload

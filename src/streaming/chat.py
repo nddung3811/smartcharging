@@ -1,7 +1,7 @@
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from fastapi import Request
@@ -57,7 +57,7 @@ async def stream_chat_events(
     conversation_id: uuid.UUID,
     user_id: uuid.UUID,
     db: AsyncSession,
-) -> AsyncIterator[str]:
+) -> AsyncGenerator[str]:
     """Adapt safe LangGraph stream parts to the public SSE contract."""
 
     started_at = time.monotonic()
@@ -142,6 +142,8 @@ async def stream_chat_events(
                     "charging_schedule_id": _stringify(
                         state.get("charging_schedule_id")
                     ),
+                    "station_ids": state.get("map_station_ids") or [],
+                    "station_focus_id": state.get("map_station_focus_id"),
                 },
             ),
             internal=True,
@@ -156,6 +158,8 @@ async def stream_chat_events(
                 "message": answer,
                 "charging_request_id": _stringify(state.get("charging_request_id")),
                 "charging_schedule_id": _stringify(state.get("charging_schedule_id")),
+                "station_ids": state.get("map_station_ids") or [],
+                "station_focus_id": state.get("map_station_focus_id"),
             },
         )
         logger.info(

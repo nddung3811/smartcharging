@@ -1,16 +1,4 @@
-/* Layout fixes and workflow-specific components kept separate from legacy bundle. */
-.chat-layout {
-  height: calc(100dvh - 128px);
-  min-height: 420px;
-}
-.chat-panel {
-  min-height: 0;
-  grid-template-rows: 66px minmax(0, 1fr) auto;
-}
-.message-list {
-  min-height: 0;
-  overscroll-behavior: contain;
-}
+/* Workflow-specific components shared by the current role pages. */
 .status-guide-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -39,7 +27,6 @@
   .status-guide-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 760px) {
-  .chat-layout { height: calc(100dvh - 110px); min-height: 360px; }
   .status-guide-grid { grid-template-columns: 1fr; }
   .session-controls { justify-content: flex-start; }
 }
@@ -71,7 +58,6 @@
 .station-option:hover,.station-option.recommended { border-color:var(--lime); }
 .station-option span { display:grid; gap:4px; }
 .station-option small { color:var(--muted); font-size:10px; }
-.chat-schedule-link { margin-top:8px; min-height:38px; font-size:11px; }
 .charger-type-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:18px 0; }
 .charger-type-card { padding:16px; border:1px solid #344039; border-radius:11px; background:#0d1511; }
 .charger-type-card h3 { font-size:14px; }
@@ -85,12 +71,3 @@
 .charging-fleet-grid .metric-card { grid-column:span 3; min-height:105px; padding:15px; }
 .charging-fleet-grid .metric-value { font-size:24px; }
 @media (max-width:760px) { .charger-type-grid,.charging-fleet-grid { grid-template-columns:minmax(0,1fr); } .mapbox-map { height:300px; } .map-toolbar { align-items:flex-start; gap:8px; flex-direction:column; } .station-charger-row,.station-option { grid-template-columns:1fr; } .connector-badges { justify-content:flex-start; } }
-.location-chip { grid-column:1 / -1; justify-self:start; border:1px solid #3e5148; border-radius:99px; padding:5px 10px; background:#132019; color:var(--mint); font-size:10px; }
-.chat-route-options { grid-column:1 / -1; display:flex; align-items:flex-end; flex-wrap:wrap; gap:8px 12px; padding:2px 5px; }
-.chat-route-options .location-chip { grid-column:auto; align-self:flex-end; min-height:30px; }
-.chat-route-options label { display:grid; gap:4px; color:var(--dim); font-size:9px; }
-.chat-route-options select,.chat-route-options input { min-height:30px; padding:5px 8px; border:1px solid #3e5148; border-radius:7px; background:#101a15; color:var(--ink); font-size:10px; }
-.chat-route-options label:last-child { grid-template-columns:70px auto 18px; align-items:center; }
-.chat-route-options label:last-child input { grid-column:1 / 3; width:88px; }
-.chat-route-options label:last-child span { grid-column:3; grid-row:2; }
-@media (max-width:760px) { .chat-route-options { align-items:stretch; } .chat-route-options label { flex:1 1 135px; } }

@@ -3,12 +3,12 @@ import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
-from src.db.models.charging_schedule import ChargingScheduleStatus
+from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.notification import NotificationType
 from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS, PricingPolicy
@@ -106,6 +106,20 @@ def due_session_planned_power(schedule, moment: datetime) -> Decimal:
     )
 
 
+def activation_planned_power(
+    schedule, moment: datetime, *, force_start: bool = False
+) -> Decimal:
+    """Use the due slot, or the schedule's safe power after a physical plug-in."""
+
+    planned_power = due_session_planned_power(schedule, moment)
+    if force_start and planned_power <= 0:
+        return max(
+            (slot.planned_power_kw for slot in schedule.slots),
+            default=Decimal("0"),
+        )
+    return planned_power
+
+
 class ChargingSessionService:
     """Physical plug-driven session lifecycle; operator approval is not required."""
 
@@ -117,6 +131,40 @@ class ChargingSessionService:
         self.chargers = ChargerRepository(session)
         self.connectors = ConnectorRepository(session)
         self.vehicles = VehicleRepository(session)
+
+    async def expire_missed_confirmed_schedules(self, moment: datetime) -> int:
+        """Retire legacy/invalid reservations whose window ended without a plug-in."""
+
+        schedules = list(
+            (
+                await self.session.scalars(
+                    select(ChargingSchedule)
+                    .where(
+                        ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
+                        ChargingSchedule.planned_end_time <= moment,
+                        ~exists(
+                            select(ChargingSession.id).where(
+                                ChargingSession.schedule_id == ChargingSchedule.id
+                            )
+                        ),
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+        )
+        for schedule in schedules:
+            await self.schedules.update_status(schedule, ChargingScheduleStatus.CANCELLED)
+            latest = await self.schedules.get_latest_for_request(schedule.request_id)
+            if latest is not None and latest.id != schedule.id:
+                continue
+            request = await self.requests.get_by_id(schedule.request_id)
+            if request is not None and request.status in {
+                ChargingRequestStatus.PENDING,
+                ChargingRequestStatus.SCHEDULED,
+                ChargingRequestStatus.WAITING,
+            }:
+                await self.requests.update_status(request, ChargingRequestStatus.CANCELLED)
+        return len(schedules)
 
     async def plug_in(
         self, connector_id: uuid.UUID, payload: PlugInRequest, actor: User
@@ -362,8 +410,12 @@ class ChargingSessionService:
                 schedule = await self.schedules.get_with_slots(
                     charging_session.schedule_id
                 )
-                if schedule and schedule.planned_start_time <= moment:
-                    await self._activate_due_session(charging_session, moment)
+                if schedule:
+                    # A physical plug-in is an explicit request to start now.
+                    # It takes precedence over a future optimized slot.
+                    await self._activate_due_session(
+                        charging_session, moment, force_start=True
+                    )
             return charging_session
 
     async def activate_due_scheduled_sessions(self, moment=None) -> int:
@@ -385,7 +437,11 @@ class ChargingSessionService:
         return activated
 
     async def _activate_due_session(
-        self, charging_session: ChargingSession, moment: datetime
+        self,
+        charging_session: ChargingSession,
+        moment: datetime,
+        *,
+        force_start: bool = False,
     ) -> bool:
         connector = await self.connectors.get_for_update(
             charging_session.connector_id
@@ -412,12 +468,15 @@ class ChargingSessionService:
         charger_remaining, station_remaining = await self._remaining_power(
             charger, connector.id
         )
+        planned_power = activation_planned_power(
+            schedule, moment, force_start=force_start
+        )
         power = min(
             vehicle.max_charging_power_kw,
             connector.max_power_kw,
             charger_remaining,
             station_remaining,
-            due_session_planned_power(schedule, moment),
+            planned_power,
         )
         if power <= 0:
             return False
@@ -498,12 +557,22 @@ class ChargingSessionService:
                     charging_session.schedule_id
                 )
                 if schedule is not None:
+                    starts_before_plan = (
+                        charging_session.started_at is not None
+                        and charging_session.started_at < schedule.planned_start_time
+                    )
+                    scheduled_power = self._scheduled_power(
+                        schedule, payload.measured_at
+                    )
+                    if starts_before_plan and scheduled_power <= 0:
+                        scheduled_power = max(
+                            (slot.planned_power_kw for slot in schedule.slots),
+                            default=Decimal("0"),
+                        )
                     power = scheduled_session_power(
                         capacity=capacity,
                         requested_power=power,
-                        scheduled_power=self._scheduled_power(
-                            schedule, payload.measured_at
-                        ),
+                        scheduled_power=scheduled_power,
                         current_soc=current_soc,
                         target_soc=charging_session.target_soc,
                         measured_at=payload.measured_at,

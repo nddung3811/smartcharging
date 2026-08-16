@@ -93,7 +93,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapboxgl-ctrl-group { border-color: #d7dfda; background: white; }
 .mapboxgl-ctrl-group button { background-color: white; }
 .mapboxgl-ctrl-icon { filter: none; }
-.station-detail-card, .proposal-panel, .station-list, .station-empty { padding: 18px; border: 1px solid #dfe5e1; border-radius: 14px; background: white; }
+.station-detail-card, .proposal-panel, .station-list { padding: 18px; border: 1px solid #dfe5e1; border-radius: 14px; background: white; }
 .station-detail-popup { position: absolute; z-index: 8; top: 64px; left: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(100% - 82px); overflow-y: auto; box-shadow: 0 15px 40px rgba(24,45,32,.22); }
 .station-popup-close { position: absolute; z-index: 1; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: #eef2ef; color: #536158; font-size: 20px; line-height: 1; }
 .station-detail-popup .station-detail-top { padding-right: 26px; }
@@ -125,6 +125,10 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .proposal-station span { display: grid; gap: 3px; }
 .proposal-station small { color: #708078; }
 .confirm-station { flex: 0 0 auto; margin-top: 10px; }
+.cancel-proposal { margin-top: 10px; }
+.proposal-chat-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.map-proposal-button.danger { color: #a33434; border-color: #e3baba; }
+.message-success { display: block; margin-top: 7px; color: #1f7a4d; }
 .station-list { padding: 8px 15px; }
 .station-list-heading { display: flex; justify-content: space-between; align-items: center; padding: 9px 3px; }
 .station-list-heading h2 { margin: 0; font-size: 15px; }
@@ -142,6 +146,8 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .resident-active-strip > div { display: flex; align-items: center; gap: 11px; }
 .resident-active-strip small { display: block; color: #77837c; margin-top: 3px; }
 .station-locate-button { margin-top: 10px; }
+.charger-type-card .quantity button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #b9cdc0; border-radius: 9px; background: white; color: #17623d; font-size: 22px; font-weight: 700; line-height: 1; opacity: 1; }
+.charger-type-card .quantity button:hover { border-color: #1f7a4d; background: #eaf5ee; color: #125232; }
 
 /* Chat popup */
 .chat-fab { position: fixed; z-index: 74; right: 24px; bottom: 24px; width: 56px; height: 56px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #1f7a4d; color: white; box-shadow: 0 10px 30px rgba(19,67,42,.28); }

@@ -104,7 +104,7 @@ function SessionCard({ session, vehicle, summary, busy, onPlug, onUnplug }) {
     <div className="dashboard-grid"><Metric label="SoC hiện tại" value={formatNumber(session.current_soc, "%")} /><Metric label="Công suất" value={formatNumber(session.current_power_kw, " kW")} /><Metric label="Đã nạp" value={formatNumber(session.delivered_energy_kwh, " kWh")} /><Metric label="Tổng tạm tính" value={formatNumber(summary?.estimated_current_total, " đ")} /></div>
     <div className="power-bar"><i style={{ width: `${Math.min(Number(session.current_soc || 0), 100)}%` }} /></div>
     <p>{waiting
-      ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống sẽ tự cấp điện theo lịch.` : "Bạn có thể cắm ngay; nếu chưa thao tác, hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
+      ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống đang khởi động cấp điện.` : "Bạn có thể cắm ngay để bắt đầu sạc; nếu chưa thao tác, hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
       : full ? `Pin đạt 100% lúc ${formatDateTime(session.charging_completed_at)}. Phí giữ trụ hiện tại ${formatNumber(summary?.idle_fee, " đ")}.`
         : stopped ? "Lịch/yêu cầu đã kết thúc; hãy rút đầu nối để trả trụ."
           : reached ? `Mốc yêu cầu ${session.target_soc}% đã đạt lúc ${formatDateTime(session.target_reached_at)}; hệ thống vẫn tiếp tục cấp điện.`

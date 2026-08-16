@@ -280,7 +280,7 @@ class PostgreSQLOptimizationAdapter:
                 results.append(self.optimizer.optimize(station_request))
             except OptimizationError:
                 continue
-        return sorted(
+        ordered = sorted(
             results,
             key=lambda item: (
                 0 if item.station_id in preferred_station_ids else 1,
@@ -295,6 +295,13 @@ class PostgreSQLOptimizationAdapter:
                 -max(slot.planned_power_kw for slot in item.slots),
             ),
         )
+        # A station explicitly selected in chat or saved as the resident's
+        # preference is the only recommendation when it can satisfy the
+        # request. Fall back to alternatives only when it is not feasible.
+        preferred_results = [
+            item for item in ordered if item.station_id in preferred_station_ids
+        ]
+        return preferred_results or ordered
 
     async def _acquire_transaction_lock(self) -> None:
         await self.session.execute(
