@@ -6,9 +6,12 @@ from src.db.models.approval_request import (
 from src.db.models.audit_log import AuditLog
 from src.db.models.charger import (
     Charger,
+    ChargerConnector,
     ChargerStatus,
+    ConnectorStatus,
     ConnectorType,
 )
+from src.db.models.catalog import CatalogStatus, ChargerType, ChargingMode, VehicleModel
 from src.db.models.charger_telemetry import ChargerTelemetry
 from src.db.models.charging_request import (
     ChargingRequest,
@@ -34,9 +37,11 @@ from src.db.models.notification import (
     Notification,
     NotificationType,
 )
+from src.db.models.pricing import PricingPolicy
 from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
+from src.db.models.station import ChargingStation, StationStatus
 
 __all__ = [
     "ApprovalActionType",
@@ -44,6 +49,8 @@ __all__ = [
     "ApprovalStatus",
     "AuditLog",
     "Charger",
+    "ChargerConnector",
+    "ChargerType",
     "ChargerStatus",
     "ChargerTelemetry",
     "ChargingRequest",
@@ -54,6 +61,10 @@ __all__ = [
     "ChargingSession",
     "ChargingSessionStatus",
     "ConnectorType",
+    "ConnectorStatus",
+    "CatalogStatus",
+    "ChargingMode",
+    "ChargingStation",
     "Conversation",
     "ElectricityTariff",
     "GridConfig",
@@ -62,8 +73,11 @@ __all__ = [
     "MessageRole",
     "Notification",
     "NotificationType",
+    "PricingPolicy",
     "ScheduleSlot",
     "User",
     "UserRole",
     "Vehicle",
+    "VehicleModel",
+    "StationStatus",
 ]

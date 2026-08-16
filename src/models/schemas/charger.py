@@ -23,17 +23,8 @@ class ChargerBase(BaseModel):
         return data
 
 
-class ChargerCreate(ChargerBase):
-    pass
-
-
 class ChargerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
-    connector_type: ConnectorType | None = None
-    max_power_kw: Decimal | None = Field(
-        default=None, gt=0, max_digits=8, decimal_places=2
-    )
-    location: str | None = Field(default=None, min_length=1, max_length=255)
     is_enabled: bool | None = None
 
 

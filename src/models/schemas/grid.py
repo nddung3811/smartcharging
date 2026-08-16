@@ -9,6 +9,7 @@ from src.models.schemas.common import ORMModel
 
 
 class GridConfigBase(BaseModel):
+    station_id: uuid.UUID
     name: str = Field(min_length=1, max_length=100)
     site_power_limit_kw: Decimal = Field(
         gt=0, max_digits=10, decimal_places=2
@@ -50,6 +51,7 @@ class GridConfigListResponse(BaseModel):
 
 
 class GridTelemetryCreate(BaseModel):
+    station_id: uuid.UUID
     measured_at: datetime
     base_load_kw: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     ev_load_kw: Decimal = Field(ge=0, max_digits=10, decimal_places=2)

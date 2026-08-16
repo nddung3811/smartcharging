@@ -1,4 +1,4 @@
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Optional, TypedDict
 from uuid import UUID
 
 from langchain_core.messages import BaseMessage
@@ -14,19 +14,26 @@ class AgentState(TypedDict, total=False):
     # Authenticated user context
     user_id: UUID
     user_role: str
+    trigger_source: str
+    event_type: Optional[str]
+    trigger_context: Optional[dict[str, Any]]
+    current_location: Optional[dict[str, Any]]
+    preferred_station_id: Optional[UUID]
+    selected_station_id: Optional[UUID]
+    max_search_radius_km: Optional[float]
 
     # Intent detected by the agent
     intent: AgentIntent
 
     # Current domain resources involved in the workflow
-    vehicle_id: UUID | None
-    charging_request_id: UUID | None
-    charging_schedule_id: UUID | None
-    charging_session_id: UUID | None
-    approval_request_id: UUID | None
-    pending_action: dict[str, Any] | None
-    approval_decision: str | None
-    approval_response_note: str | None
+    vehicle_id: Optional[UUID]
+    charging_request_id: Optional[UUID]
+    charging_schedule_id: Optional[UUID]
+    charging_session_id: Optional[UUID]
+    approval_request_id: Optional[UUID]
+    pending_action: Optional[dict[str, Any]]
+    approval_decision: Optional[str]
+    approval_response_note: Optional[str]
     awaiting_approval: bool
 
     # Structured information extracted from conversation
@@ -34,16 +41,18 @@ class AgentState(TypedDict, total=False):
     missing_fields: list[str]
 
     # Results returned by backend/service tools
-    tool_result: dict[str, Any] | None
-    optimization_result: dict[str, Any] | None
+    tool_result: Optional[dict[str, Any]]
+    optimization_result: Optional[dict[str, Any]]
+    map_station_ids: list[str]
+    map_station_focus_id: Optional[str]
 
     # Human-in-the-loop
     approval_required: bool
 
     # Error state
-    error_code: str | None
-    error_message: str | None
+    error_code: Optional[str]
+    error_message: Optional[str]
     retryable: bool
 
     # Internal workflow routing
-    next_action: str | None
+    next_action: Optional[str]

@@ -12,7 +12,6 @@ from src.models.schemas.audit_log import (
 from src.models.schemas.auth import AuthResponse, TokenResponse
 from src.models.schemas.charger import (
     ChargerBase,
-    ChargerCreate,
     ChargerListResponse,
     ChargerResponse,
     ChargerStatusUpdate,
@@ -98,7 +97,6 @@ from src.models.schemas.user import (
     UserUpdate,
 )
 from src.models.schemas.vehicle import (
-    VehicleBase,
     VehicleCreate,
     VehicleListResponse,
     VehicleResponse,
@@ -115,7 +113,6 @@ __all__ = [
     "AuditLogListResponse",
     "AuditLogResponse",
     "ChargerBase",
-    "ChargerCreate",
     "ChargerListResponse",
     "ChargerResponse",
     "ChargerStatusUpdate",
@@ -177,7 +174,6 @@ __all__ = [
     "UserRegister",
     "UserResponse",
     "UserUpdate",
-    "VehicleBase",
     "VehicleCreate",
     "VehicleListResponse",
     "VehicleResponse",

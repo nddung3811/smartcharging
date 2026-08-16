@@ -42,6 +42,13 @@ export function AuthProvider({ children }) {
     return auth.user;
   }, []);
 
+  const signUp = useCallback(async (payload) => {
+    const auth = await api.register(payload);
+    setAccessToken(auth.access_token);
+    setUser(auth.user);
+    return auth.user;
+  }, []);
+
   const signOut = useCallback(() => {
     clearAccessToken();
     setUser(null);
@@ -49,8 +56,8 @@ export function AuthProvider({ children }) {
   }, [router]);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signOut, refresh }),
-    [user, loading, signIn, signOut, refresh],
+    () => ({ user, loading, signIn, signUp, signOut, refresh }),
+    [user, loading, signIn, signUp, signOut, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

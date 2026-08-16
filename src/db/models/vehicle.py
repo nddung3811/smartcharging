@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -20,6 +21,7 @@ from src.db.base import Base
 from src.db.models.charger import ConnectorType
 
 if TYPE_CHECKING:
+    from src.db.models.catalog import VehicleModel
     from src.db.models.charging_request import ChargingRequest
     from src.db.models.charging_session import ChargingSession
     from src.db.models.user import User
@@ -72,10 +74,14 @@ class Vehicle(Base):
         index=True,
     )
 
-    name: Mapped[str | None] = mapped_column(
-        String(100),
-        nullable=True,
+    vehicle_model_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("vehicle_models.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
+
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     license_plate: Mapped[str | None] = mapped_column(
         String(30),
@@ -111,6 +117,8 @@ class Vehicle(Base):
         server_default="80.00",
     )
 
+    current_soc: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+
     charging_efficiency: Mapped[Decimal] = mapped_column(
         Numeric(5, 4),
         nullable=False,
@@ -141,6 +149,8 @@ class Vehicle(Base):
     owner: Mapped["User"] = relationship(
         back_populates="vehicles",
     )
+
+    vehicle_model: Mapped["VehicleModel"] = relationship(back_populates="vehicles")
 
     charging_requests: Mapped[list["ChargingRequest"]] = relationship(
         back_populates="vehicle",

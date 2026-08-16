@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -10,6 +10,7 @@ from src.db.models.charging_schedule import (
     ChargingSchedule,
     ChargingScheduleStatus,
 )
+from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.repositories.base import BaseRepository
 
 
@@ -89,9 +90,62 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
             statement = statement.options(selectinload(ChargingSchedule.slots))
         return await self.session.scalar(statement)
 
-    async def list_for_user(
-        self, user_id: uuid.UUID, *, limit: int = 10
+    async def list_current_for_user(
+        self,
+        user_id: uuid.UUID,
+        moment: datetime,
+        *,
+        limit: int = 100,
     ) -> list[ChargingSchedule]:
+        """Return every active or future non-terminal schedule owned by a user."""
+
+        statement = (
+            select(ChargingSchedule)
+            .join(ChargingRequest, ChargingRequest.id == ChargingSchedule.request_id)
+            .where(
+                ChargingRequest.user_id == user_id,
+                ChargingSchedule.status.in_(
+                    [
+                        ChargingScheduleStatus.PROPOSED,
+                        ChargingScheduleStatus.CONFIRMED,
+                        ChargingScheduleStatus.ACTIVE,
+                    ]
+                ),
+                or_(
+                    ChargingSchedule.planned_end_time > moment,
+                    exists(
+                        select(1).where(
+                            ChargingSession.schedule_id == ChargingSchedule.id,
+                            ChargingSession.status.in_(
+                                [
+                                    ChargingSessionStatus.STARTING,
+                                    ChargingSessionStatus.CHARGING,
+                                    ChargingSessionStatus.PAUSED,
+                                    ChargingSessionStatus.CHARGE_FINISHED,
+                                    ChargingSessionStatus.STOPPED,
+                                    ChargingSessionStatus.FAILED,
+                                ]
+                            ),
+                        )
+                    ),
+                ),
+            )
+            .options(selectinload(ChargingSchedule.slots))
+            .order_by(
+                case(
+                    (ChargingSchedule.status == ChargingScheduleStatus.ACTIVE, 0),
+                    (ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED, 1),
+                    else_=2,
+                ),
+                ChargingSchedule.planned_start_time,
+                ChargingSchedule.created_at.desc(),
+            )
+            .limit(limit)
+        )
+        result = await self.session.scalars(statement)
+        return list(result.unique().all())
+
+    async def list_for_user(self, user_id: uuid.UUID, *, limit: int = 10) -> list[ChargingSchedule]:
         """Return recent schedules owned by a user, newest first."""
 
         statement = (
@@ -105,10 +159,21 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
         result = await self.session.scalars(statement)
         return list(result.unique().all())
 
-    async def get_next_version(self, request_id: uuid.UUID) -> int:
-        statement = select(func.max(ChargingSchedule.version)).where(
-            ChargingSchedule.request_id == request_id
+    async def list_by_statuses(
+        self, statuses: list[ChargingScheduleStatus], *, limit: int = 100
+    ) -> list[ChargingSchedule]:
+        statement = (
+            select(ChargingSchedule)
+            .where(ChargingSchedule.status.in_(statuses))
+            .options(selectinload(ChargingSchedule.slots))
+            .order_by(ChargingSchedule.created_at.desc())
+            .limit(limit)
         )
+        result = await self.session.scalars(statement)
+        return list(result.unique().all())
+
+    async def get_next_version(self, request_id: uuid.UUID) -> int:
+        statement = select(func.max(ChargingSchedule.version)).where(ChargingSchedule.request_id == request_id)
         current_version = await self.session.scalar(statement)
         return int(current_version or 0) + 1
 
@@ -150,12 +215,30 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
         if exclude_schedule_id is not None:
             statement = statement.where(ChargingSchedule.id != exclude_schedule_id)
         if exclude_request_id is not None:
-            statement = statement.where(
-                ChargingSchedule.request_id != exclude_request_id
-            )
-        result = await self.session.scalars(
-            statement.order_by(ChargingSchedule.planned_start_time)
+            statement = statement.where(ChargingSchedule.request_id != exclude_request_id)
+        result = await self.session.scalars(statement.order_by(ChargingSchedule.planned_start_time))
+        return list(result.all())
+
+    async def list_overlapping_for_connector(
+        self,
+        connector_id: uuid.UUID,
+        start_time: datetime,
+        end_time: datetime,
+        *,
+        exclude_schedule_id: uuid.UUID | None = None,
+        exclude_request_id: uuid.UUID | None = None,
+    ) -> list[ChargingSchedule]:
+        statement = select(ChargingSchedule).where(
+            ChargingSchedule.connector_id == connector_id,
+            ChargingSchedule.planned_start_time < end_time,
+            ChargingSchedule.planned_end_time > start_time,
+            ChargingSchedule.status.in_([ChargingScheduleStatus.CONFIRMED, ChargingScheduleStatus.ACTIVE]),
         )
+        if exclude_schedule_id:
+            statement = statement.where(ChargingSchedule.id != exclude_schedule_id)
+        if exclude_request_id:
+            statement = statement.where(ChargingSchedule.request_id != exclude_request_id)
+        result = await self.session.scalars(statement.order_by(ChargingSchedule.planned_start_time))
         return list(result.all())
 
     async def update_status(

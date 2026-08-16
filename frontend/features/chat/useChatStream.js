@@ -24,6 +24,9 @@ export function useChatStream({ onCompleted } = {}) {
   const [progress, setProgress] = useState("");
   const [streamError, setStreamError] = useState("");
   const [pendingApproval, setPendingApproval] = useState(null);
+  const [currentLocation, setCurrentLocation] = useState(null);
+  const [preferredStationId, setPreferredStationId] = useState("");
+  const [maxSearchRadiusKm, setMaxSearchRadiusKm] = useState(10);
   const controllerRef = useRef(null);
 
   const abort = useCallback(() => {
@@ -36,9 +39,13 @@ export function useChatStream({ onCompleted } = {}) {
   const selectConversation = useCallback(async (id) => {
     abort(); setStreamError(""); setPendingApproval(null);
     if (!id) { setConversationId(null); setMessages([]); return; }
-    const conversation = await apiRequest(`/conversations/${id}`);
+    const [conversation, pending] = await Promise.all([
+      apiRequest(`/conversations/${id}`),
+      apiRequest(`/chat/${id}/pending-approval`),
+    ]);
     setConversationId(id);
-    setMessages(conversation.messages.map((message) => ({...message,status:"completed"})));
+    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null})));
+    setPendingApproval(pending.approval);
   }, [abort]);
 
   const send = useCallback(async (text) => {
@@ -53,7 +60,7 @@ export function useChatStream({ onCompleted } = {}) {
       const response = await fetch(`${API_BASE_URL}/chat/stream`, {
         method:"POST", signal:controller.signal,
         headers:{"Authorization":`Bearer ${getAccessToken()}`,"Content-Type":"application/json"},
-        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{})}),
+        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{}),...(currentLocation?{current_location:currentLocation}:{}),...(preferredStationId?{preferred_station_id:preferredStationId}:{}),max_search_radius_km:Number(maxSearchRadiusKm)}),
       });
       if (!response.ok) {
         const data = await response.json().catch(()=>null);
@@ -70,7 +77,7 @@ export function useChatStream({ onCompleted } = {}) {
           setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||"Hành động cần bạn xác nhận.",status:"completed"}:message));
         }
         if(event==="message_end"){
-          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed"}:message));
+          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null}:message));
           setProgress(""); onCompleted?.(data);
         }
         if(event==="error"){terminal=true;throw new Error(data.message||"Luồng phản hồi gặp lỗi");}
@@ -85,7 +92,7 @@ export function useChatStream({ onCompleted } = {}) {
         setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,content:message.content||"Không thể hoàn tất phản hồi.",status:"failed"}:message));
       }
     } finally { setIsStreaming(false); setProgress(""); controllerRef.current=null; }
-  },[conversationId,isStreaming,onCompleted]);
+  },[conversationId,currentLocation,isStreaming,maxSearchRadiusKm,onCompleted,preferredStationId]);
 
   const decide = useCallback(async (decision) => {
     if(!pendingApproval||isStreaming)return;
@@ -98,5 +105,12 @@ export function useChatStream({ onCompleted } = {}) {
     }catch(error){setStreamError(error.message);}finally{setIsStreaming(false);}
   },[conversationId,isStreaming,onCompleted,pendingApproval]);
 
-  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,send,decide,abort,selectConversation};
+  const requestLocation = useCallback(() => new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(new Error("Trình duyệt không hỗ trợ định vị")); return; }
+    navigator.geolocation.getCurrentPosition(({coords,timestamp}) => {
+      const location={latitude:coords.latitude,longitude:coords.longitude,accuracy_m:coords.accuracy,observed_at:new Date(timestamp).toISOString()};
+      setCurrentLocation(location); resolve(location);
+    }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
+  }),[]);
+  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,requestLocation,send,decide,abort,selectConversation};
 }

@@ -3,7 +3,6 @@ import uuid
 from fastapi import APIRouter, Header, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.db.models.charging_request import ChargingRequestStatus
 from src.models.schemas.charging_request import (
     ChargingRequestCreate,
     ChargingRequestResponse,
@@ -73,10 +72,7 @@ async def cancel_request(
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> ChargingRequestResponse:
-    await ChargingRequestService(db).get_for_user(request_id, current_user.id)
-    request = await ChargingRequestService(db).transition(
-        request_id, ChargingRequestStatus.CANCELLED
-    )
+    request = await ChargingRequestService(db).cancel(request_id, current_user.id)
     return ChargingRequestResponse.model_validate(request)
 
 

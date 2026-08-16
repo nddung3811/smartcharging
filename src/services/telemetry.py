@@ -5,16 +5,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.charger import ChargerStatus
 from src.db.models.charger_telemetry import ChargerTelemetry
+from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.grid import GridTelemetry
 from src.models.schemas.charger_telemetry import ChargerTelemetryCreate
+from src.models.schemas.charging_session import SessionTickRequest
 from src.models.schemas.grid import GridTelemetryCreate
 from src.repositories.charger import ChargerRepository
 from src.repositories.charging_session import ChargingSessionRepository
+from src.repositories.station import ConnectorRepository
 from src.repositories.telemetry import (
     ChargerTelemetryRepository,
     GridTelemetryRepository,
 )
 from src.services.base import BusinessRuleError, ResourceNotFoundError, transaction
+from src.services.charging_session import ChargingSessionService
 
 
 class TelemetryService:
@@ -24,6 +28,7 @@ class TelemetryService:
         self.grid_telemetry = GridTelemetryRepository(session)
         self.chargers = ChargerRepository(session)
         self.sessions = ChargingSessionRepository(session)
+        self.connectors = ConnectorRepository(session)
 
     async def ingest_charger(
         self,
@@ -35,6 +40,7 @@ class TelemetryService:
                 raise ResourceNotFoundError("Charger not found")
             if payload.power_kw is not None and payload.power_kw > charger.max_power_kw:
                 raise BusinessRuleError("Telemetry power exceeds charger limit")
+            charging_session = None
             if payload.charging_session_id:
                 charging_session = await self.sessions.get_by_id(
                     payload.charging_session_id
@@ -43,6 +49,8 @@ class TelemetryService:
                     raise ResourceNotFoundError("Charging session not found")
                 if charging_session.charger_id != payload.charger_id:
                     raise BusinessRuleError("Session does not belong to charger")
+                if payload.connector_id and charging_session.connector_id != payload.connector_id:
+                    raise BusinessRuleError("Session does not belong to connector")
             telemetry = await self.charger_telemetry.create(payload.model_dump())
             status = charger.status
             if payload.status:
@@ -56,6 +64,19 @@ class TelemetryService:
                 current_power_kw=payload.power_kw or 0,
                 last_seen_at=payload.measured_at,
             )
+            if (
+                charging_session is not None
+                and charging_session.status == ChargingSessionStatus.CHARGING
+            ):
+                await ChargingSessionService(self.session).tick(
+                    payload.charging_session_id,
+                    SessionTickRequest(
+                        measured_at=payload.measured_at,
+                        power_kw=payload.power_kw,
+                        meter_energy_kwh=payload.energy_kwh,
+                        measured_soc=payload.soc,
+                    ),
+                )
             return telemetry
 
     async def ingest_grid(self, payload: GridTelemetryCreate) -> GridTelemetry:
@@ -81,3 +102,8 @@ class TelemetryService:
 
     async def latest_grid(self) -> GridTelemetry | None:
         return await self.grid_telemetry.get_latest()
+
+    async def grid_history(
+        self, start_time: datetime, end_time: datetime
+    ) -> list[GridTelemetry]:
+        return await self.grid_telemetry.list_in_range(start_time, end_time)

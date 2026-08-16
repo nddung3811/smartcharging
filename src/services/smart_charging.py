@@ -2,15 +2,22 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.charging_schedule import ChargingSchedule
+from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.notification import NotificationType
 from src.db.models.user import User, UserRole
 from src.models.schemas.audit_log import AuditLogCreate
 from src.models.schemas.notification import NotificationCreate
 from src.optimization.adapter import PostgreSQLOptimizationAdapter
 from src.repositories.charging_request import ChargingRequestRepository
+from src.repositories.charging_schedule import ChargingScheduleRepository
+from src.repositories.charging_session import ChargingSessionRepository
 from src.services.audit_log import AuditLogService
-from src.services.base import ResourceNotFoundError, transaction
+from src.services.base import (
+    BusinessRuleError,
+    InvalidStateError,
+    ResourceNotFoundError,
+    transaction,
+)
 from src.services.notification import NotificationService
 
 
@@ -20,6 +27,7 @@ class SmartChargingService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.requests = ChargingRequestRepository(session)
+        self.schedules = ChargingScheduleRepository(session)
         self.adapter = PostgreSQLOptimizationAdapter(session)
 
     async def optimize_request(
@@ -72,3 +80,81 @@ class SmartChargingService:
                 )
             )
             return schedule
+
+    async def confirm_schedule(
+        self,
+        schedule_id: uuid.UUID,
+        actor: User,
+        *,
+        station_id: uuid.UUID | None = None,
+    ):
+        """Confirm the resident's station choice and create its simulator session."""
+
+        async with transaction(self.session):
+            proposal = await self.schedules.get_with_slots(schedule_id)
+            if proposal is None:
+                raise ResourceNotFoundError("Charging schedule not found")
+            request = await self.requests.get_by_id(proposal.request_id)
+            if request is None or (
+                actor.role == UserRole.RESIDENT and request.user_id != actor.id
+            ):
+                raise ResourceNotFoundError("Charging schedule not found")
+
+            selected_station_id = station_id or proposal.station_id
+            recommended_ids = {
+                uuid.UUID(str(item["station_id"]))
+                for item in (proposal.optimization_reason or {}).get(
+                    "station_recommendations", []
+                )
+            }
+            recommended_ids.add(proposal.station_id)
+            if selected_station_id not in recommended_ids:
+                raise BusinessRuleError("Station is not in the recommended options")
+            confirmation_key = f"confirm-{proposal.id}-{selected_station_id}"
+            replay = await self.schedules.get_by_idempotency_key(
+                request.id, confirmation_key, with_slots=True
+            )
+            if proposal.status not in {
+                ChargingScheduleStatus.PROPOSED,
+                ChargingScheduleStatus.CONFIRMED,
+            }:
+                replayed_session = (
+                    await ChargingSessionRepository(self.session).get_active_by_schedule(
+                        replay.id
+                    )
+                    if replay is not None
+                    else None
+                )
+                if replay is not None and replayed_session is not None:
+                    return replay, replayed_session
+                raise InvalidStateError("Charging schedule can no longer be confirmed")
+            # Re-optimize at confirmation time so a stale proposal cannot claim
+            # a connector that another resident has already confirmed.
+            persisted = await self.adapter.optimize_and_persist_with_status(
+                request.id,
+                idempotency_key=confirmation_key,
+                station_id=selected_station_id,
+            )
+            selected = persisted.schedule
+            if selected.status == ChargingScheduleStatus.PROPOSED:
+                selected = await self.schedules.update_status(
+                    selected, ChargingScheduleStatus.CONFIRMED
+                )
+
+            from src.services.charging_session import ChargingSessionService
+
+            session_service = ChargingSessionService(self.session)
+            charging_session = await session_service.sessions.get_active_by_schedule(
+                selected.id
+            )
+            if charging_session is None:
+                charging_session = await session_service.create_from_schedule(
+                    selected.id, actor
+                )
+            # Status transitions expire ORM attributes. Reload the relationship
+            # explicitly so FastAPI/Pydantic never triggers async lazy loading
+            # while serializing the response.
+            loaded_selected = await self.schedules.get_with_slots(selected.id)
+            if loaded_selected is None:
+                raise ResourceNotFoundError("Charging schedule not found")
+            return loaded_selected, charging_session

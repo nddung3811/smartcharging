@@ -13,6 +13,11 @@ from src.models.schemas.schedule_slot import ScheduleSlotCreate, ScheduleSlotRes
 class ChargingScheduleBase(BaseModel):
     request_id: uuid.UUID
     charger_id: uuid.UUID
+    station_id: uuid.UUID
+    connector_id: uuid.UUID
+    route_distance_km: Decimal | None = Field(default=None, ge=0)
+    route_duration_minutes: Decimal | None = Field(default=None, ge=0)
+    route_source: str | None = None
     version: int = Field(default=1, gt=0)
     planned_start_time: datetime
     planned_end_time: datetime
@@ -61,6 +66,10 @@ class ChargingScheduleCreate(ChargingScheduleBase):
 
 class ChargingScheduleStatusUpdate(BaseModel):
     status: ChargingScheduleStatus
+
+
+class ChargingScheduleConfirm(BaseModel):
+    station_id: uuid.UUID | None = None
 
 
 class ChargingScheduleResponse(ChargingScheduleBase, ORMModel):

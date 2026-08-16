@@ -1,9 +1,19 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Enum, String, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Numeric,
+    String,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +37,12 @@ class User(Base):
     """Tài khoản người dùng trong hệ thống."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "max_search_radius_km > 0 AND max_search_radius_km <= 10",
+            name="user_max_search_radius_range",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -69,6 +85,19 @@ class User(Base):
         nullable=False,
         default=True,
         server_default="true",
+    )
+
+    preferred_station_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("charging_stations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    max_search_radius_km: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        nullable=False,
+        default=Decimal("10"),
+        server_default="10",
     )
 
     created_at: Mapped[datetime] = mapped_column(

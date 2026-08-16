@@ -1,0 +1,73 @@
+/* Workflow-specific components shared by the current role pages. */
+.status-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.status-guide-grid > div {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1310;
+}
+.status-guide-grid p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.session-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+@media (max-width: 900px) {
+  .status-guide-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .status-guide-grid { grid-template-columns: 1fr; }
+  .session-controls { justify-content: flex-start; }
+}
+
+.catalog-spec { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin:16px 0; padding:16px; border:1px solid #344039; border-radius:10px; background:#0d1511; }
+.catalog-spec strong { width:100%; font:600 16px "Manrope"; }
+.catalog-spec span { color:var(--mint); font-size:12px; }
+.catalog-spec small { width:100%; color:var(--muted); }
+.map-shell { margin-bottom:18px; }
+.map-toolbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; color:var(--muted); }
+.mapbox-map { height:360px; position:relative; overflow:hidden; border:1px solid #344039; border-radius:14px; background:#17221d; cursor:crosshair; }
+.mapbox-map-readonly { cursor:grab; }
+.mapbox-station-marker { width:18px; height:18px; border:3px solid #f4fff9; border-radius:50%; background:var(--mint); box-shadow:0 2px 9px #07100ccc; cursor:pointer; }
+.mapboxgl-popup-content { border:1px solid #44544c; border-radius:8px; background:#111a16; color:var(--ink); font:500 11px/1.5 "Manrope",sans-serif; }
+.mapboxgl-popup-tip { border-top-color:#111a16 !important; }
+.mapboxgl-ctrl-group { overflow:hidden; border:1px solid #44544c; background:#111a16; }
+.mapboxgl-ctrl-group button { background-color:#111a16; }
+.mapboxgl-ctrl-icon { filter:invert(1); }
+.station-designer { margin:18px 0; }
+.station-grid { margin-top:18px; }
+.station-view-button { margin-top:18px; }
+.station-detail { margin-top:18px; scroll-margin-top:20px; }
+.station-detail > .map-shell { margin:8px 0 24px; }
+.station-inventory { margin-top:28px; padding-top:24px; border-top:1px solid var(--line); }
+.station-charger-row { grid-template-columns:1.5fr .6fr .5fr 1fr; }
+.connector-badges { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; }
+.station-recommendations { display:grid; gap:9px; margin-top:22px; padding-top:20px; border-top:1px solid var(--line); }
+.station-option { width:100%; display:grid; grid-template-columns:1.4fr 1fr .7fr; gap:14px; align-items:center; padding:13px 14px; border:1px solid #344039; border-radius:9px; background:#0d1511; color:var(--ink); text-align:left; }
+.station-option:hover,.station-option.recommended { border-color:var(--lime); }
+.station-option span { display:grid; gap:4px; }
+.station-option small { color:var(--muted); font-size:10px; }
+.charger-type-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:18px 0; }
+.charger-type-card { padding:16px; border:1px solid #344039; border-radius:11px; background:#0d1511; }
+.charger-type-card h3 { font-size:14px; }
+.charger-type-card p { color:var(--muted); font-size:12px; }
+.quantity { display:flex; align-items:center; justify-content:space-between; margin-top:15px; }
+.quantity button { width:34px; height:34px; border:1px solid #46534d; border-radius:8px; background:#18241e; color:var(--ink); font-size:20px; }
+.quantity strong { font-size:19px; }
+.alert-warning { border-color:#67582b; color:#f0d88a; background:#251f0e; }
+.charging-fleet-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:18px; }
+.charging-fleet-grid .live-charge-card { min-width:0; }
+.charging-fleet-grid .metric-card { grid-column:span 3; min-height:105px; padding:15px; }
+.charging-fleet-grid .metric-value { font-size:24px; }
+@media (max-width:760px) { .charger-type-grid,.charging-fleet-grid { grid-template-columns:minmax(0,1fr); } .mapbox-map { height:300px; } .map-toolbar { align-items:flex-start; gap:8px; flex-direction:column; } .station-charger-row,.station-option { grid-template-columns:1fr; } .connector-badges { justify-content:flex-start; } }

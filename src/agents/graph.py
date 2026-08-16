@@ -3,6 +3,8 @@ from langgraph.graph import END, START, StateGraph
 from src.agents.nodes import (
     action_response_node,
     approve_action_node,
+    ask_cancel_charging_request_information_node,
+    ask_charging_request_update_information_node,
     ask_missing_information_node,
     cancel_charging_request_node,
     classify_intent_node,
@@ -10,29 +12,41 @@ from src.agents.nodes import (
     create_charging_request_node,
     explain_schedule_node,
     extract_charging_request_node,
+    extract_charging_request_update_node,
     extract_sensitive_action_node,
+    find_nearby_stations_node,
     general_response_node,
     get_charging_schedule_node,
+    get_station_realtime_node,
     handle_error_node,
     list_user_vehicles_node,
     optimize_charging_request_node,
     reject_action_node,
     request_approval_node,
+    resolve_cancel_charging_request_node,
+    resolve_charging_request_update_node,
     resolve_vehicle_node,
     unknown_response_node,
+    update_charging_request_node,
+    validate_charging_request_update_node,
     validate_required_data_node,
 )
 from src.agents.routing import (
     route_after_action,
     route_after_approval_interrupt,
+    route_after_cancel_resolution,
     route_after_create_request,
     route_after_extraction,
     route_after_get_schedule,
     route_after_intent,
     route_after_optimization,
     route_after_response,
+    route_after_update_request,
+    route_after_update_resolution,
+    route_after_update_validation,
     route_after_validation,
     route_after_vehicle_resolution,
+    route_from_entry,
     route_from_next_action,
 )
 from src.agents.state import AgentState
@@ -44,13 +58,30 @@ def build_graph() -> StateGraph:
     graph = StateGraph(AgentState)
 
     graph.add_node("classify_intent", classify_intent_node)
+    graph.add_node(
+        "resolve_cancel_charging_request", resolve_cancel_charging_request_node
+    )
+    graph.add_node(
+        "ask_cancel_charging_request_information",
+        ask_cancel_charging_request_information_node,
+    )
     graph.add_node("extract_charging_request", extract_charging_request_node)
+    graph.add_node("extract_charging_request_update", extract_charging_request_update_node)
+    graph.add_node("resolve_charging_request_update", resolve_charging_request_update_node)
+    graph.add_node("validate_charging_request_update", validate_charging_request_update_node)
+    graph.add_node(
+        "ask_charging_request_update_information",
+        ask_charging_request_update_information_node,
+    )
     graph.add_node("resolve_vehicle", resolve_vehicle_node)
     graph.add_node("validate_required_data", validate_required_data_node)
     graph.add_node("ask_missing_information", ask_missing_information_node)
     graph.add_node("create_charging_request", create_charging_request_node)
+    graph.add_node("update_charging_request", update_charging_request_node)
     graph.add_node("optimize_charging_request", optimize_charging_request_node)
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
+    graph.add_node("find_nearby_stations", find_nearby_stations_node)
+    graph.add_node("get_station_realtime", get_station_realtime_node)
     graph.add_node("list_user_vehicles", list_user_vehicles_node)
     graph.add_node("explain_schedule", explain_schedule_node)
     graph.add_node("cancel_charging_request", cancel_charging_request_node)
@@ -64,22 +95,73 @@ def build_graph() -> StateGraph:
     graph.add_node("create_approval_request", create_approval_request_node)
     graph.add_node("request_approval", request_approval_node)
 
-    graph.add_edge(START, "classify_intent")
+    graph.add_conditional_edges(
+        START,
+        route_from_entry,
+        {
+            "classify_intent": "classify_intent",
+            "create_approval_request": "create_approval_request",
+        },
+    )
 
     graph.add_conditional_edges(
         "classify_intent",
         route_after_intent,
         {
             "extract_charging_request": "extract_charging_request",
+            "extract_charging_request_update": "extract_charging_request_update",
+            "resolve_charging_request_update": "resolve_charging_request_update",
+            "resolve_vehicle": "resolve_vehicle",
             "optimize_charging_request": "optimize_charging_request",
             "get_charging_schedule": "get_charging_schedule",
+            "find_nearby_stations": "find_nearby_stations",
+            "get_station_realtime": "get_station_realtime",
             "list_user_vehicles": "list_user_vehicles",
-            "cancel_charging_request": "cancel_charging_request",
+            "resolve_cancel_charging_request": "resolve_cancel_charging_request",
             "approve_action": "approve_action",
             "reject_action": "reject_action",
             "extract_sensitive_action": "extract_sensitive_action",
             "general_response": "general_response",
             "unknown_response": "unknown_response",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "resolve_cancel_charging_request",
+        route_after_cancel_resolution,
+        {
+            "ask_cancel_charging_request_information": "ask_cancel_charging_request_information",
+            "cancel_charging_request": "cancel_charging_request",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_edge(
+        "extract_charging_request_update", "resolve_charging_request_update"
+    )
+    graph.add_conditional_edges(
+        "resolve_charging_request_update",
+        route_after_update_resolution,
+        {
+            "validate_charging_request_update": "validate_charging_request_update",
+            "ask_charging_request_update_information": "ask_charging_request_update_information",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "validate_charging_request_update",
+        route_after_update_validation,
+        {
+            "update_charging_request": "update_charging_request",
+            "ask_charging_request_update_information": "ask_charging_request_update_information",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "update_charging_request",
+        route_after_update_request,
+        {
+            "optimize_charging_request": "optimize_charging_request",
+            "create_approval_request": "create_approval_request",
             "handle_error": "handle_error",
         },
     )
@@ -175,7 +257,19 @@ def build_graph() -> StateGraph:
     graph.add_conditional_edges(
         "ask_missing_information", route_after_response, response_routes
     )
+    graph.add_conditional_edges(
+        "ask_charging_request_update_information",
+        route_after_response,
+        response_routes,
+    )
+    graph.add_conditional_edges(
+        "ask_cancel_charging_request_information",
+        route_after_response,
+        response_routes,
+    )
     graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
+    graph.add_conditional_edges("find_nearby_stations", route_after_response, response_routes)
+    graph.add_conditional_edges("get_station_realtime", route_after_response, response_routes)
     graph.add_conditional_edges("general_response", route_after_response, response_routes)
     graph.add_conditional_edges("list_user_vehicles", route_after_response, response_routes)
     graph.add_edge("unknown_response", END)

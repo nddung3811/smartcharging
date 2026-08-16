@@ -13,6 +13,15 @@ from src.services.approval_request import ApprovalRequestService
 router = APIRouter(prefix="/approvals", tags=["Approvals"])
 
 
+@router.get("/pending/all", response_model=list[ApprovalRequestResponse])
+async def list_all_pending_approvals(
+    db: DatabaseSession,
+    operator: OperatorUser,
+) -> list[ApprovalRequestResponse]:
+    approvals = await ApprovalRequestService(db).list_all_pending()
+    return [ApprovalRequestResponse.model_validate(item) for item in approvals]
+
+
 @router.post(
     "", response_model=ApprovalRequestResponse, status_code=status.HTTP_201_CREATED
 )

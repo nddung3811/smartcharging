@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -18,7 +18,7 @@ def checkpoint_connection_string(database_url: str) -> str:
 @asynccontextmanager
 async def open_checkpointer(
     database_url: str,
-) -> AsyncIterator[AsyncPostgresSaver]:
+) -> AsyncGenerator[AsyncPostgresSaver]:
     """Open and initialize the application-wide async LangGraph checkpointer."""
 
     connection_string = checkpoint_connection_string(database_url)

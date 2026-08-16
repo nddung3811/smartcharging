@@ -39,6 +39,28 @@ class NotificationService:
     async def count_unread(self, user_id: uuid.UUID) -> int:
         return await self.notifications.count_unread(user_id)
 
+    async def create_once(
+        self,
+        payload: NotificationCreate,
+        *,
+        event: str,
+        entity_key: str,
+        entity_id: str,
+    ) -> Notification | None:
+        """Create an event notification once for one user/domain entity."""
+
+        async with transaction(self.session):
+            if await self.notifications.event_exists(
+                payload.user_id,
+                event=event,
+                entity_key=entity_key,
+                entity_id=entity_id,
+            ):
+                return None
+            if await self.users.get_by_id(payload.user_id) is None:
+                raise ResourceNotFoundError("User not found")
+            return await self.notifications.create(payload.model_dump())
+
     async def mark_as_read(
         self,
         notification_id: uuid.UUID,

@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -22,10 +23,21 @@ from src.streaming.chat import stream_chat_events
 router = APIRouter(tags=["System"])
 
 
+class CurrentLocation(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    # A point picked manually on the map has no browser accuracy reading.
+    accuracy_m: float | None = Field(default=None, ge=0, le=50_000)
+    observed_at: datetime
+
+
 class ChatRequest(BaseModel):
     message: str | None = Field(default=None, min_length=1, max_length=10_000)
     conversation_id: uuid.UUID | None = None
     resume: ApprovalResume | None = None
+    current_location: CurrentLocation | None = None
+    preferred_station_id: uuid.UUID | None = None
+    max_search_radius_km: float | None = Field(default=None, gt=0, le=200)
 
     @field_validator("message")
     @classmethod
@@ -120,6 +132,9 @@ async def chat(
                 "messages": [HumanMessage(content=payload.message or "")],
                 "user_id": current_user.id,
                 "user_role": current_user.role.value,
+                "current_location": payload.current_location.model_dump() if payload.current_location else None,
+                "preferred_station_id": payload.preferred_station_id,
+                "max_search_radius_km": payload.max_search_radius_km,
             }
         result = await graph.ainvoke(graph_input, config=config)
         answer = _agent_answer(result)
@@ -137,6 +152,8 @@ async def chat(
                     "charging_schedule_id": _stringify(
                         result.get("charging_schedule_id")
                     ),
+                    "station_ids": result.get("map_station_ids") or [],
+                    "station_focus_id": result.get("map_station_focus_id"),
                 },
             ),
             internal=True,
@@ -153,6 +170,8 @@ async def chat(
         metadata={
             "intent": result.get("intent"),
             "thread_id": str(conversation.id),
+            "station_ids": result.get("map_station_ids") or [],
+            "station_focus_id": result.get("map_station_focus_id"),
         },
     )
 
@@ -207,6 +226,43 @@ async def chat_stream(
     )
 
 
+@router.get("/chat/{conversation_id}/pending-approval")
+async def pending_chat_approval(
+    conversation_id: uuid.UUID,
+    request: Request,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+) -> dict[str, Any]:
+    """Restore the inline HITL card when a conversation is reopened."""
+
+    await ConversationService(db).get_for_user(conversation_id, current_user.id)
+    config = {
+        "configurable": {
+            "thread_id": str(conversation_id),
+            "db": db,
+            "llm": request.app.state.agent_llm,
+        }
+    }
+    snapshot = await request.app.state.agent_graph.aget_state(config)
+    approval_id = snapshot.values.get("approval_request_id")
+    if approval_id is None or not snapshot.values.get("awaiting_approval"):
+        return {"approval": None}
+    pending = await ApprovalRequestRepository(db).get_pending_by_id_for_user(
+        uuid.UUID(str(approval_id)), current_user.id
+    )
+    if pending is None:
+        return {"approval": None}
+    return {
+        "approval": {
+            "approval_request_id": str(pending.id),
+            "conversation_id": str(conversation_id),
+            "action": pending.action_type.value,
+            "message": pending.reason,
+            "status": None,
+        }
+    }
+
+
 async def _prepare_chat_turn(
     *,
     payload: ChatRequest,
@@ -245,6 +301,9 @@ async def _prepare_chat_turn(
             "messages": [HumanMessage(content=payload.message or "")],
             "user_id": current_user.id,
             "user_role": current_user.role.value,
+            "current_location": payload.current_location.model_dump() if payload.current_location else None,
+            "preferred_station_id": payload.preferred_station_id,
+            "max_search_radius_km": payload.max_search_radius_km,
         }
     else:
         approval_id = snapshot.values.get("approval_request_id")

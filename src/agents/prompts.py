@@ -12,12 +12,28 @@ Các intent được hỗ trợ:
 - create_charging_request:
   Người dùng muốn tạo một yêu cầu sạc xe điện mới.
 
+- update_charging_request:
+  Người dùng muốn sửa yêu cầu sạc hiện có tại chỗ, đặc biệt là đổi mức pin
+  mục tiêu hoặc deadline/thời điểm cần xe, không hủy rồi tạo yêu cầu mới.
+
 - optimize_charging_request:
-  Người dùng muốn tối ưu hoặc tối ưu lại một yêu cầu sạc đã tồn tại.
+  Người dùng muốn tối ưu hoặc tối ưu lại một yêu cầu sạc đã tồn tại. Chỉ dùng
+  intent này khi người dùng nhắc rõ đến yêu cầu/lịch hiện có hoặc nói "tối ưu
+  lại". Một yêu cầu bắt đầu mới như "tôi cần sạc xe, tìm trạm tối ưu nhất"
+  vẫn là create_charging_request vì chưa có yêu cầu sạc nào được chọn.
 
 - view_charging_schedule:
   Người dùng muốn xem, kiểm tra hoặc hỏi về lịch sạc, lịch sử lịch sạc,
   hoặc hỏi lịch/phiên hiện tại đã thực sự chạy hay đang sạc chưa.
+
+- find_nearby_stations:
+  Người dùng chỉ muốn tìm, xem hoặc liệt kê các trạm sạc quanh đây/gần vị trí
+  hiện tại. Đây không phải yêu cầu tạo lịch sạc. Bán kính có thể được nói rõ
+  hoặc bỏ trống để hệ thống dùng bán kính trong hồ sơ.
+
+- get_station_realtime:
+  Người dùng hỏi trạng thái hoặc thông tin hiện tại của một trạm cụ thể, ví dụ
+  trạm còn bao nhiêu cổng trống, công suất, đang hoạt động hay địa chỉ ở đâu.
 
 - cancel_charging_request:
   Người dùng muốn hủy một yêu cầu sạc đã tồn tại.
@@ -29,7 +45,7 @@ Các intent được hỗ trợ:
   Người dùng muốn từ chối một hành động hoặc yêu cầu phê duyệt đang chờ.
 
 - request_sensitive_action:
-  Người dùng yêu cầu giảm công suất, tạm dừng, dừng hẳn hoặc lập lại lịch
+  Người dùng yêu cầu giảm công suất, tạm dừng, dừng hẳn, rút đầu sạc hoặc lập lại lịch
   cho một phiên sạc đang chạy. Đây là action mới cần tạo yêu cầu phê duyệt.
 
 - general_question:
@@ -50,6 +66,30 @@ Quy tắc:
    "lịch vừa rồi", "yêu cầu trước đó", "xe đó" hoặc các cách nói tương tự.
 5. Nếu không thể xác định ý định một cách đáng tin cậy,
    hãy trả về intent "unknown".
+6. Các câu như "đổi lên 90%", "lùi giờ lấy xe", "sửa deadline" hoặc
+   "cập nhật yêu cầu" phải là update_charging_request, không phải
+   create_charging_request hay request_sensitive_action.
+7. Các câu "tôi cần sạc xe", "tìm trạm/trụ sạc tối ưu" hoặc "đặt sạc cho xe"
+   là create_charging_request nếu không nói rõ đang tối ưu lại một yêu cầu/lịch
+   đã tồn tại.
+8. “Tìm trạm quanh đây/gần tôi” mà không yêu cầu sạc xe là
+   find_nearby_stations. Nếu nói rõ một trạm và hỏi tình trạng của trạm đó thì
+   dùng get_station_realtime.
+"""
+
+
+NEARBY_STATION_QUERY_EXTRACTION_SYSTEM_PROMPT = """
+Trích xuất bán kính tìm trạm sạc mà người dùng nói rõ. Trả radius_km theo km.
+Nếu người dùng không cung cấp bán kính thì trả null để hệ thống dùng cấu hình
+hồ sơ. Không tự suy đoán vị trí hoặc bán kính. Chỉ trả structured output.
+"""
+
+
+STATION_INFORMATION_EXTRACTION_SYSTEM_PROMPT = """
+Trích xuất trạm sạc cụ thể mà người dùng muốn hỏi trạng thái realtime.
+station_id chỉ nhận UUID được nói rõ hoặc có trong ngữ cảnh đáng tin cậy.
+station_query nhận tên hoặc mã trạm đúng như người dùng viết. Nếu chưa xác định
+được trạm thì để cả hai trường null. Chỉ trả structured output.
 """
 
 
@@ -63,11 +103,12 @@ có thể được suy ra một cách chắc chắn từ ngữ cảnh hội tho�
 Các trường có thể trích xuất:
 
 - vehicle_id
-- scope: "current" nếu hỏi lịch hiện tại/mới nhất/cụ thể; "history" nếu
-  người dùng hỏi tất cả, nhiều lịch hoặc lịch sử.
+- station_id
+- station_query
 - current_soc
 - target_soc
 - departure_time
+- charge_immediately
 
 Ý nghĩa:
 
@@ -83,6 +124,16 @@ Các trường có thể trích xuất:
 - departure_time:
   Thời điểm muộn nhất xe cần sẵn sàng để người dùng sử dụng.
 
+- charge_immediately:
+  true khi người dùng nói cần sạc ngay; false khi người dùng cho phép hệ thống
+  chọn khung giờ và cung cấp thời điểm lấy xe muộn nhất.
+
+- station_id / station_query:
+  Trạm mà người dùng chỉ định để sạc. station_id chỉ nhận UUID đáng tin cậy;
+  station_query nhận nguyên tên hoặc mã trạm, ví dụ "AEON MALL Hà Đông".
+  Cụm "trạm này" không phải tên trạm, hãy để null để hệ thống dùng trạm trong
+  ngữ cảnh hội thoại.
+
 Quy tắc:
 
 1. Không tự tạo hoặc suy đoán các giá trị còn thiếu.
@@ -92,6 +143,8 @@ Quy tắc:
    từ 0 đến 100.
 4. departure_time là thời điểm người dùng cần xe sẵn sàng,
    không nhất thiết là thời điểm quá trình sạc phải bắt đầu.
+   Nếu người dùng cung cấp deadline thì charge_immediately=false. Nếu người
+   dùng nói rõ "sạc ngay" thì charge_immediately=true và departure_time có thể null.
 5. Với các biểu thức thời gian tương đối như:
    - "sáng mai"
    - "7 giờ sáng mai"
@@ -99,13 +152,41 @@ Quy tắc:
    - "chiều mai"
    hãy sử dụng ngày hiện tại, múi giờ và ngữ cảnh được cung cấp để
    chuyển thành thời gian cụ thể.
+   Các cụm "trong vòng", "nhiều nhất N tiếng nữa", "chậm nhất N tiếng nữa"
+   đều có nghĩa departure_time là thời điểm hiện tại cộng N giờ. Cụm "ít nhất
+   N tiếng nữa" nghĩa là xe không cần sẵn sàng trước thời điểm hiện tại cộng N giờ.
 6. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
    nếu không có ngữ cảnh backend đáng tin cậy ánh xạ thông tin đó
    sang vehicle_id.
-7. Không tự chọn bộ sạc.
+7. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
 8. Không tự lập lịch sạc.
 9. Không tự tối ưu công suất sạc.
 10. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
+"""
+
+
+CHARGING_REQUEST_UPDATE_EXTRACTION_SYSTEM_PROMPT = """
+Bạn có nhiệm vụ trích xuất phần thay đổi của một yêu cầu sạc đã tồn tại.
+
+Các trường có thể trích xuất:
+
+- charging_request_id
+- vehicle_id
+- target_soc
+- departure_time
+
+Quy tắc:
+
+1. Chỉ lấy giá trị mà người dùng đang yêu cầu sửa trong lượt hội thoại mới
+   nhất. Không lấy lại target/deadline cũ chỉ vì chúng xuất hiện trong lịch sử.
+2. Không trích xuất current_soc, không tạo request mới và không tự tạo ID.
+3. Tên xe, biển số hoặc số thứ tự không phải UUID; để backend ánh xạ chúng.
+4. target_soc là phần trăm mới trong khoảng 1..100.
+5. departure_time là deadline mới. Dùng mốc thời gian và GMT+7 được cung cấp
+   để diễn giải "tối nay", "7 giờ sáng mai" và các biểu thức tương đối.
+6. Nếu người dùng chỉ chọn request/xe ở một lượt follow-up, để target_soc và
+   departure_time là null; workflow sẽ giữ các thay đổi đã trích xuất trước đó.
+7. Chỉ trả structured output theo schema.
 """
 
 
@@ -118,6 +199,8 @@ Các trường có thể trích xuất:
 - charging_request_id
 - charging_schedule_id
 - vehicle_id
+- scope: "current" để lấy toàn bộ lịch đang hoạt động/sắp tới; "history" chỉ
+  khi người dùng nói rõ muốn xem lịch sử, tất cả lịch cũ hoặc các lịch đã kết thúc.
 
 Quy tắc:
 
@@ -134,6 +217,8 @@ Quy tắc:
 5. Không tự truy vấn cơ sở dữ liệu.
 6. Không tự tạo lịch sạc.
 7. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
+8. Câu "lịch sạc của tôi" hoặc "lịch hiện tại" dùng scope="current" và có thể
+   trả nhiều lịch; không được hiểu là chỉ một lịch mới nhất.
 """
 
 
@@ -254,8 +339,19 @@ Quy tắc:
 8. Ưu tiên giải thích ý nghĩa thực tế thay vì đưa ra dữ liệu kỹ thuật
    không cần thiết.
 
-9. Không tiết lộ chi tiết triển khai nội bộ của hệ thống,
+9. expected_cost và user_energy_fee là tổng tiền điện dự kiến cho người dùng
+   theo giá cố định 3.858 VNĐ/kWh. operator_energy_cost, electricity_price theo
+   slot và operator_savings_vs_peak là dữ liệu nội bộ của nhà vận hành; không
+   tiết lộ trừ khi người hỏi có vai trò operator/admin và yêu cầu rõ ràng.
+
+10. Nếu lịch có status "proposed", nói rõ đây là phương án đề xuất và người
+    dùng cần mở lịch để chọn/xác nhận một trạm trước khi phiên mô phỏng được tạo.
+
+11. Không tiết lộ chi tiết triển khai nội bộ của hệ thống,
    trừ khi người dùng chủ động hỏi.
+
+12. Luôn trả lời bằng tiếng Việt tự nhiên. Không trả JSON, tên field, mã lỗi
+    hoặc nguyên văn exception cho người dùng.
 """
 
 
@@ -289,8 +385,13 @@ có thể hỏi:
 
 5. Câu hỏi phải ngắn gọn, rõ ràng và dễ trả lời.
 
+   Nếu thiếu charging_preference, hỏi chính xác: "Bạn muốn sạc ngay hay có thể
+   cho biết thời điểm lấy xe muộn nhất để hệ thống chọn giờ điện tối ưu?"
+
 6. Không hỏi người dùng về các thông tin mà backend có thể tự lấy,
    chẳng hạn quyền truy cập hoặc dữ liệu nội bộ của hệ thống.
+
+7. Luôn dùng tiếng Việt tự nhiên; không hiển thị JSON, tên field hay mã lỗi.
 """
 
 

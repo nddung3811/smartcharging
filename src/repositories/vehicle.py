@@ -2,6 +2,7 @@ import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from src.db.models.vehicle import Vehicle
 from src.repositories.base import BaseRepository
@@ -19,6 +20,24 @@ class VehicleRepository(BaseRepository[Vehicle]):
         statement = select(Vehicle).where(
             Vehicle.id == vehicle_id,
             Vehicle.user_id == user_id,
+        ).options(selectinload(Vehicle.vehicle_model))
+        return await self.session.scalar(statement)
+
+    async def get_by_id_for_user_for_update(
+        self,
+        vehicle_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> Vehicle | None:
+        """Lock one vehicle so concurrent request creation is serialized."""
+
+        statement = (
+            select(Vehicle)
+            .where(
+                Vehicle.id == vehicle_id,
+                Vehicle.user_id == user_id,
+            )
+            .options(selectinload(Vehicle.vehicle_model))
+            .with_for_update()
         )
         return await self.session.scalar(statement)
 
@@ -30,7 +49,9 @@ class VehicleRepository(BaseRepository[Vehicle]):
         offset: int = 0,
         limit: int = 100,
     ) -> list[Vehicle]:
-        statement = select(Vehicle).where(Vehicle.user_id == user_id)
+        statement = select(Vehicle).where(Vehicle.user_id == user_id).options(
+            selectinload(Vehicle.vehicle_model)
+        )
         if active_only:
             statement = statement.where(Vehicle.is_active.is_(True))
         statement = statement.order_by(Vehicle.created_at.desc()).offset(offset).limit(limit)

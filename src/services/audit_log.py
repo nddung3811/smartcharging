@@ -29,3 +29,8 @@ class AuditLogService:
             offset=offset,
             limit=limit,
         )
+
+    async def list_recent(
+        self, *, offset: int = 0, limit: int = 100
+    ) -> list[AuditLog]:
+        return await self.audit_logs.list_recent(offset=offset, limit=limit)
