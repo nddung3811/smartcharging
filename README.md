@@ -1,201 +1,222 @@
-# 🤖 AI20K Agent Template
+# SmartCharging
 
-Template chính thức cho học viên **VinUni AI20K Build Phase** — cung cấp sẵn cấu trúc dự án, code mẫu, và hướng dẫn kỹ thuật chi tiết để xây dựng AI Agent đạt điểm cao (35+/50).
+SmartCharging là MVP điều phối sạc xe điện cho mạng lưới nhiều trạm. Hệ thống kết hợp bản đồ Mapbox, Agent hội thoại LangGraph, thuật toán lập lịch theo deadline/SoC/giá điện theo khung giờ và trình giả lập phiên sạc realtime.
 
-> 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+## Demo
 
-## 🎯 Template này dùng để làm gì?
+<video src="docs/demo.mp4" controls></video>
 
-Khi tham gia AI20K Build Phase, mỗi đội cần xây dựng một AI Agent hoàn chỉnh — từ kiến trúc, code, test, đến deploy. Thay vì bắt đầu từ con số không, template này cung cấp:
+## Chức năng chính
 
-- **Cấu trúc thư mục chuẩn** — đã được thiết kế theo best practices (separation of concerns)
-- **Code mẫu** cho các phần cốt lõi: LangGraph agent, FastAPI API, config, schemas
-- **Docker + CI/CD sẵn** — Dockerfile multi-stage, GitHub Actions workflow
-- **Hướng dẫn kỹ thuật 10 chương** — từ clone template đến nộp bài Demo Day
-- **Checklist 10 deliverables** — đảm bảo không bỏ sót yêu cầu BTC
-- **AI Usage Logging tự động** — Pre-configured hooks cho Claude Code, Cursor, Codex, Gemini CLI, Antigravity, và GitHub Copilot
+### Resident
 
-## ⚡ Quick Start
+- Đăng ký, đăng nhập và quản lý hồ sơ.
+- Thêm xe từ catalog VinFast; thông số pin, công suất và chuẩn sạc được khóa theo mẫu xe. Người dùng chỉ nhập biển số, ghi chú và SoC mặc định.
+- Xem trạm trên bản đồ, dùng vị trí trình duyệt, khoảng cách và thời gian đi thực tế từ Mapbox.
+- Tìm trạm, hỏi trạng thái trạm, tạo/cập nhật/hủy yêu cầu và xem lịch qua Agent.
+- Chọn và xác nhận proposal tại popup chi tiết trạm.
+- Quản lý nhiều xe/phiên, giả lập cắm/rút sạc và theo dõi SoC, công suất, tổng tiền realtime.
+- Nhận notification khi đạt SoC mục tiêu, đầy pin, lịch sắp bắt đầu hoặc có hành động cần phê duyệt.
 
-### Bước 1: Fork hoặc Clone
+### Operator và Admin
+
+- Operator quản lý bản đồ trạm, tạo trạm bằng cách chọn tọa độ và khai báo số lượng ba loại trụ có sẵn; xem, sửa, xóa trạm và giám sát nhiều phiên sạc.
+- Operator theo dõi telemetry, điều phối đội xe và xử lý sự cố vận hành.
+- Admin quản lý tài khoản/role và xem audit log.
+
+### Smart Charging Agent
+
+- Hội thoại nhiều lượt, nhận diện xe bằng mẫu xe, biển số hoặc số thứ tự.
+- Tìm trạm gần vị trí xe; ghi nhớ trạm người dùng chỉ định và chỉ fallback sang trạm khác khi trạm đó không thể đáp ứng.
+- Lập lịch theo SoC, deadline, ETA, độ tương thích xe–cổng, công suất và lịch đã cam kết.
+- Tối ưu chi phí đầu vào cho operator theo ba khung giá điện trong khi resident luôn trả 3.858 VNĐ/kWh.
+- Human-in-the-loop cho hành động nhạy cảm; lỗi backend được chuyển thành câu trả lời tiếng Việt tự nhiên.
+
+## Kiến trúc và công nghệ
+
+| Lớp | Công nghệ |
+|---|---|
+| Web | Next.js 15, React 18, Mapbox GL JS |
+| API | FastAPI, Pydantic, JWT, SSE |
+| Agent | LangGraph, LangChain, OpenAI-compatible chat model |
+| Nghiệp vụ | Service/Repository pattern, Smart Charging Optimizer |
+| Dữ liệu | PostgreSQL 17, SQLAlchemy, Alembic, LangGraph Postgres checkpointer |
+| Kiểm thử | pytest, pytest-asyncio, Vitest, ESLint |
+| Triển khai | Docker Compose, multi-stage Docker build |
+
+Sơ đồ component và data flow đầy đủ nằm tại [docs/architecture_diagram.md](docs/architecture_diagram.md). Mô tả sản phẩm ngắn gọn nằm tại [REPORT.md](REPORT.md).
+
+## Yêu cầu môi trường
+
+- Docker Engine và Docker Compose plugin.
+- OpenAI API key hợp lệ.
+- Public Mapbox access token có quyền dùng Maps và Directions/Matrix API.
+- Các cổng mặc định còn trống: `3000`, `8000`, `5433`.
+
+Chạy local không qua Docker cần thêm Python 3.11 và Node.js 20.
+
+## Cấu hình
 
 ```bash
-# Clone template
-git clone https://github.com/AI20K-Build-Cohort-2/starter-code-template.git team-YOUR_TEAM_NAME
-cd team-YOUR_TEAM_NAME
-
-# Xóa git history cũ và khởi tạo lại
-rm -rf .git
-git init
-git add .
-git commit -m "feat: khởi tạo dự án từ template"
-```
-
-### Bước 2: Setup môi trường
-
-```bash
-# Tạo virtual environment
-python3.11 -m venv .venv
-source .venv/bin/activate
-
-# Cài dependencies
-pip install -e ".[dev]"
-
-# Cấu hình API keys
 cp .env.example .env
-# Mở .env và thêm OPENAI_API_KEY của bạn
-# Đồng thời cập nhật AI_LOG_API_KEY bằng key riêng từ link mời của BTC
-# (giá trị trong .env.example chỉ là placeholder)
 ```
 
-### Bước 3: Cài AI Logging Hooks
+| Biến | Bắt buộc | Mục đích | Giá trị local gợi ý |
+|---|:---:|---|---|
+| `OPENAI_API_KEY` | Có | LLM cho Agent | Không commit giá trị thật |
+| `OPENAI_MODEL` | Có | Model chat | `gpt-4o-mini` |
+| `OPENAI_TEMPERATURE` | Không | Độ ngẫu nhiên | `0` |
+| `MAPBOX_API_KEY` | Có | Mapbox GL và routing | Public token `pk...` |
+| `POSTGRES_DB` | Có với Compose | Tên database | `ev_charging` |
+| `POSTGRES_USER` | Có với Compose | User PostgreSQL | `ev_user` |
+| `POSTGRES_PASSWORD` | Có với Compose | Mật khẩu PostgreSQL | Dùng giá trị riêng |
+| `POSTGRES_PORT` | Không | Port DB trên host | `5433` |
+| `DATABASE_URL` | Có khi chạy local | SQLAlchemy URL | `postgresql+psycopg://...` |
+| `JWT_SECRET_KEY` | Có ở production | Ký access token | Chuỗi ngẫu nhiên dài |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Không | TTL access token | `60` |
+| `CORS_ORIGINS` | Không | Origin frontend, phân tách bằng dấu phẩy | `http://localhost:3000` |
+| `APP_ENV`, `APP_DEBUG` | Không | Chế độ ứng dụng | `development`, `false` |
+| `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
+| `NEXT_PUBLIC_API_BASE_URL` | Không | API URL đóng vào frontend build | `http://localhost:8000/api/v1` |
+| `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
+| `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
+
+`docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
+
+## Chạy bằng Docker Compose
 
 ```bash
-# Linux / macOS / Git Bash
-bash scripts/setup_hooks.sh
-
-# Windows PowerShell
-# powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
+docker compose up -d --build
+docker compose ps
 ```
 
-Hooks tự động log mọi AI prompt khi dùng Claude Code, Cursor, Codex, Gemini CLI, Antigravity, hoặc GitHub Copilot. Không cần thao tác thủ công.
+- Web app: <http://localhost:3000>
+- Swagger UI: <http://localhost:8000/docs>
+- API health: <http://localhost:8000/health>
+- API prefix: <http://localhost:8000/api/v1>
 
-### Bước 4: Chạy server
+Migration được chạy tự động bằng `alembic upgrade head` trước khi backend mở port.
 
 ```bash
-# Chạy FastAPI backend
-uvicorn src.main:app --reload --port 8000
-
-# Mở Swagger UI
-# http://localhost:8000/docs
+docker compose logs -f backend frontend
+docker compose down
 ```
 
-### Bước 5: Đọc hướng dẫn
+Xóa volume chỉ khi chủ động muốn tạo database mới hoàn toàn:
 
-📖 Mở **[Technical Guidebook](https://phoenix.note.transformerlabs.ai/technical-book)** và làm theo từng chương.
-
-## 📁 Cấu trúc dự án
-
-```
-├── src/
-│   ├── agents/           # 🧠 LangGraph Agent
-│   │   ├── graph.py      #    State graph (nodes + edges)
-│   │   ├── state.py      #    State schema (TypedDict)
-│   │   ├── nodes/        #    Node functions
-│   │   └── tools/        #    Agent tools (@tool)
-│   ├── api/              # 🌐 FastAPI Backend
-│   │   └── routes.py     #    API endpoints
-│   ├── models/           # 📋 Pydantic schemas
-│   ├── services/         # 🔧 Business logic (LLM, etc.)
-│   ├── config.py         # ⚙️ Pydantic Settings
-│   └── main.py           # 🚀 App entry point
-├── tests/                # 🧪 pytest suite
-│   ├── test_agents/      #    Agent/graph tests
-│   └── test_api/         #    API endpoint tests
-├── scripts/              # 🔌 AI Logging Hooks
-│   ├── log_hook.py       #    Auto-log cho Claude/Cursor/Codex/Gemini/Copilot
-│   ├── log_antigravity.py#    Antigravity IDE prompt scanner
-│   ├── log_manual.py     #    Manual log cho ChatGPT / web tools
-│   ├── submit_log.py     #    Submit logs on git push
-│   └── setup_hooks.sh    #    One-time hook installer
-├── .claude/ .codex/ .cursor/ .gemini/  # Per-tool hook configs
-├── .agents/              # Antigravity rules + workflows
-├── .ai-log/              # 📊 AI usage logs (auto-generated)
-├── docs/
-│   ├── guide/            # 📖 Technical Guidebook (10 chapters)
-│   └── architecture_diagram.md
-├── eval/                 # 📊 Evaluation results
-├── presentation/         # 🎤 Demo Day slides
-├── .github/workflows/    # ⚡ CI/CD (GitHub Actions)
-├── .github/hooks/        # 🪝 Copilot hook config
-├── Dockerfile            # 🐳 Multi-stage build
-├── docker-compose.yml    # 🐙 Full stack orchestration
-└── README_boilerplate.md # 📝 README template cho đội của bạn
-```
-
-## 📚 Technical Guidebook — 10 Chương
-
-| Chương | Nội dung | Thời gian |
-|---------|----------|-----------|
-| 1 | Lời mở đầu — Mục tiêu, cách sử dụng | 15 phút |
-| 2 | Khởi tạo dự án — Clone, setup, git workflow | 4 giờ |
-| 3 | Thiết kế kiến trúc — 3-tier, diagrams, ADR | 6 giờ |
-| 4 | **LangGraph Agent** — State, nodes, edges, tools, RAG | 8 giờ |
-| 5 | FastAPI — Routes, validation, error handling, streaming | 6 giờ |
-| 6 | Giao diện — Next.js + Streamlit quickstart | 6 giờ |
-| 7 | DevOps — Docker, CI/CD, deploy, logging | 6 giờ |
-| 8 | Kiểm thử — Unit test, integration test, RAGAS | 4 giờ |
-| 9 | Demo Day — 10 deliverables, checklist, tips | 2 giờ |
-| 10 | Tài nguyên — Khóa học, docs, BMAD method | tham khảo |
-
-📖 **Đọc online:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-
-## 📋 10 Deliverables cho Demo Day
-
-| # | Deliverable | File vị trí | Template có sẵn |
-|---|-------------|-------------|:---:|
-| 1 | Source Code | `src/` | ✅ |
-| 2 | README.md | `README_boilerplate.md` → copy thành `README.md` | ✅ |
-| 3 | Architecture Diagram | `docs/architecture_diagram.md` | ✅ |
-| 4 | AI Logs | LangSmith (3 env vars) + Auto AI Usage Logging | ✅ |
-| 5 | Live URL | Deploy lên Render/Vercel | ⚡ CI/CD sẵn |
-| 6 | Video Demo | `presentation/` | 📝 |
-| 7 | Pitch Deck | `presentation/` | 📝 |
-| 8 | Development Journal | `JOURNAL.md` | ✅ |
-| 9 | Worklog | `WORKLOG.md` | ✅ |
-| 10 | Evaluation Evidence | `eval/` | 📝 |
-
-## 🛠 Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| AI Agent | LangGraph + LangChain | Latest |
-| Backend | FastAPI + Uvicorn | 0.100+ |
-| LLM | OpenAI GPT-4o-mini | API |
-| Frontend | Next.js / Streamlit | 14+ / 1.30+ |
-| Database | SQLite (dev) / PostgreSQL (prod) | — |
-| DevOps | Docker + GitHub Actions | — |
-| Testing | pytest + pytest-asyncio | 8+ |
-
-## 📊 AI Usage Logging
-
-Template đã tích hợp sẵn auto-logging hooks cho 6 AI tools:
-
-| Tool | Cơ chế | Config |
-|------|--------|--------|
-| Claude Code | `.claude/settings.json` hooks | Tự động |
-| Cursor | `.cursor/hooks.json` | Tự động |
-| OpenAI Codex CLI | `.codex/hooks.json` | Tự động |
-| Gemini CLI | `.gemini/settings.json` | Tự động |
-| GitHub Copilot | `.github/hooks/hooks.json` | Tự động |
-| Antigravity IDE | Pre-push scan transcript | Tự động trên `git push` |
-
-Tất cả prompts và tool calls được log vào `.ai-log/session.jsonl` và tự động submit lên grading server mỗi khi `git push`.
-
-**ChatGPT / web tools khác** — log thủ công:
 ```bash
-bash scripts/_pyrun.sh scripts/log_manual.py --tool chatgpt --prompt "What you asked"
+docker compose down --volumes
 ```
 
-> ⚠️ Chạy `bash scripts/setup_hooks.sh` một lần sau khi clone để cài pre-push hook.
+## Chạy local cho phát triển
 
-## 📖 Đọc Technical Guidebook
+Backend:
 
-**Online (khuyến nghị):** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
+```
 
-Đăng nhập bằng GitHub (cùng account đã được BTC mời vào org `AI20K-Build-Cohort-2`)
-→ chọn tab **Technical Book** ở sidebar trái → đọc 10 chương + topic sections,
-có table of contents bên phải, hỗ trợ light/dark/cyberpunk theme.
+Frontend, trong terminal khác:
 
-**Offline:** mọi chương đều ở thư mục `docs/guide/` trong template này — mở bằng
-bất kỳ markdown viewer/editor nào (VS Code, Obsidian, GitHub UI, …).
+```bash
+cd frontend
+cp .env.local.example .env.local
+npm ci
+npm run dev
+```
 
-## 🔗 Liên kết
+## Tài khoản và phân quyền
 
-- 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-- 🏫 **AI20K Program:** VinUni AI20K Build Phase
-- 👨‍🏫 **Mentor:** Đặng Hải Lộc
+`POST /api/v1/auth/register` chỉ tạo role `resident`. Trên database local mới, bootstrap admin một lần bằng cách đăng ký tài khoản rồi nâng role của đúng email:
 
-## 📄 License
+```bash
+docker compose exec postgres psql \
+  -U <POSTGRES_USER> -d <POSTGRES_DB> \
+  -c "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
+```
 
-MIT — Sử dụng tự do cho mục đích giáo dục.
+Đăng nhập lại để nhận JWT có role mới. Sau đó admin có thể tạo operator/admin qua API:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/users \
+  -H "Authorization: Bearer <ADMIN_ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "operator@example.com",
+    "password": "change-this-password",
+    "full_name": "Station Operator",
+    "role": "operator"
+  }'
+```
+
+## API mẫu
+
+```bash
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"resident@example.com","password":"change-me-123","full_name":"Resident Demo"}'
+
+curl -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "username=resident@example.com" \
+  --data-urlencode "password=change-me-123"
+```
+
+Gọi Agent đồng bộ:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Tìm trạm sạc quanh đây",
+    "current_location": {
+      "latitude": 21.01324,
+      "longitude": 105.73362,
+      "accuracy_m": 12,
+      "observed_at": "2026-08-16T08:26:00Z"
+    },
+    "max_search_radius_km": 10
+  }'
+```
+
+Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại nhiều lượt, gửi lại `conversation_id` nhận được ở lượt trước.
+
+## Sample queries cho Agent
+
+- `Cho tôi xem danh sách xe.`
+- `Tìm trạm sạc quanh đây.`
+- `Tìm trạm trong bán kính 5 km.`
+- `Thông tin trạm Vinhomes Thăng Long.`
+- `Sạc ngay xe 30E-MVP.01 tại Vinhomes Thăng Long, pin 20%, mục tiêu 80%.`
+- `Sạc xe lên 90% trước 7 giờ sáng mai.`
+- `Đổi mục tiêu lịch hiện tại lên 95%.`
+- `Cho tôi xem lịch sạc hiện tại.`
+- `Hủy đề xuất sạc hiện tại.`
+- `Rút sạc xe 30E-MVP.01.`
+
+
+## Quy tắc nghiệp vụ chính
+
+- Resident sử dụng giá điện cố định `3.858 VNĐ/kWh`.
+- Giá điện đầu vào operator được chia theo khung giờ: thấp điểm `00:00–06:00`; bình thường `06:00–17:30` và `22:30–24:00`; cao điểm `17:30–22:30`.
+- Sau khi sạc xong: miễn phí giữ cổng 10 phút đầu; phút 11–60 là `1.000 VNĐ/phút`; phút 61–120 là `2.000 VNĐ/phút`; từ phút 121 là `4.000 VNĐ/phút`.
+- Đạt target SoC tạo notification nhưng phiên tiếp tục sạc đến 100% hoặc đến khi người dùng rút đầu sạc.
+- Cắm sạc kích hoạt phiên mà không cần operator duyệt. Hành động nhạy cảm trên phiên đang chạy mới đi qua HITL.
+
+## Giới hạn MVP
+
+- Trạm và phiên sạc đang được mô phỏng; chưa kết nối OCPP/MQTT với phần cứng.
+- Realtime dùng worker định kỳ, polling và SSE, chưa dùng message broker riêng.
+- Optimizer hiện là rolling heuristic, bảo đảm tính khả thi nhưng không tuyên bố tối ưu toàn cục.
+- Routing phụ thuộc Mapbox và fallback về khoảng cách đường chim bay khi dịch vụ không khả dụng.
+
+## Tài liệu liên quan
+
+- [Architecture diagram](docs/architecture_diagram.md)
+- [Evaluation evidence](eval/results/report.md)
+- [Database ERD](docs/database_erd.md)
