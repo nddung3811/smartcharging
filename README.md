@@ -4,7 +4,7 @@ SmartCharging là MVP điều phối sạc xe điện cho mạng lưới nhiều
 
 ## Demo
 
-<video src="docs/demo.mp4" controls></video>
+https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 
 ## Chức năng chính
 
