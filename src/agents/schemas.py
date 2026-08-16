@@ -1,9 +1,9 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 AgentIntent = Literal[
     "create_charging_request",
@@ -45,6 +45,15 @@ class ChargingRequestExtraction(BaseModel):
     )
 
     departure_time: datetime | None = None
+
+    @field_validator("departure_time")
+    @classmethod
+    def normalize_departure_timezone(cls, value: datetime | None) -> datetime | None:
+        """Interpret a provider's timezone-less value in the documented UTC context."""
+
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            return value.replace(tzinfo=UTC)
+        return value
 
 class ScheduleQueryExtraction(BaseModel):
     """

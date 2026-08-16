@@ -2,6 +2,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -16,6 +17,7 @@ from src.models.schemas.conversation import (
 from src.repositories.approval_request import ApprovalRequestRepository
 from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
+from src.streaming.chat import stream_chat_events
 
 router = APIRouter(tags=["System"])
 
@@ -155,6 +157,120 @@ async def chat(
     )
 
 
+@router.post(
+    "/chat/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {}},
+            "description": (
+                "SSE events: stream_start, token, node_update, "
+                "approval_required, message_end, error"
+            ),
+        }
+    },
+)
+async def chat_stream(
+    payload: ChatRequest,
+    request: Request,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+) -> StreamingResponse:
+    """Stream one authenticated agent turn using Server-Sent Events.
+
+    Approval decisions are still sent as a separate POST using ``resume``;
+    an ``approval_required`` event terminates the current stream.
+    """
+
+    conversation, config, graph_input = await _prepare_chat_turn(
+        payload=payload,
+        request=request,
+        db=db,
+        current_user=current_user,
+    )
+    return StreamingResponse(
+        stream_chat_events(
+            request=request,
+            graph=request.app.state.agent_graph,
+            graph_input=graph_input,
+            config=config,
+            conversation_id=conversation.id,
+            user_id=current_user.id,
+            db=db,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def _prepare_chat_turn(
+    *,
+    payload: ChatRequest,
+    request: Request,
+    db: DatabaseSession,
+    current_user: Any,
+) -> tuple[Any, dict[str, Any], Any]:
+    """Validate ownership/HITL and persist input before opening an SSE stream."""
+
+    service = ConversationService(db)
+    if payload.conversation_id is None:
+        conversation = await service.create(
+            current_user.id,
+            ConversationCreate(title=_conversation_title(payload.message or "Approval")),
+        )
+    else:
+        conversation = await service.get_for_user(
+            payload.conversation_id, current_user.id
+        )
+
+    graph = request.app.state.agent_graph
+    config = {
+        "configurable": {
+            "thread_id": str(conversation.id),
+            "db": db,
+            "llm": request.app.state.agent_llm,
+        }
+    }
+    snapshot = await graph.aget_state(config)
+    if payload.resume is None:
+        if snapshot.values.get("awaiting_approval"):
+            raise BusinessRuleError(
+                "Conversation is awaiting approval; send a resume decision"
+            )
+        graph_input: Any = {
+            "messages": [HumanMessage(content=payload.message or "")],
+            "user_id": current_user.id,
+            "user_role": current_user.role.value,
+        }
+    else:
+        approval_id = snapshot.values.get("approval_request_id")
+        if approval_id is None or not snapshot.values.get("awaiting_approval"):
+            raise BusinessRuleError("Conversation is not awaiting approval")
+        pending = await ApprovalRequestRepository(db).get_pending_by_id_for_user(
+            uuid.UUID(str(approval_id)), current_user.id
+        )
+        if pending is None:
+            raise BusinessRuleError("Pending approval request not found")
+        graph_input = Command(resume=payload.resume.model_dump())
+
+    user_content = payload.message or (
+        "Đồng ý"
+        if payload.resume and payload.resume.decision == "approve"
+        else "Từ chối"
+    )
+    await service.append_message(
+        conversation.id,
+        current_user.id,
+        ConversationMessageCreate(role=MessageRole.USER, content=user_content),
+    )
+    await db.commit()
+    return conversation, config, graph_input
+
+
 def _conversation_title(message: str) -> str:
     normalized = " ".join(message.split())
     return normalized[:100]
@@ -182,4 +298,11 @@ def _stringify(value: Any) -> str | None:
     return str(value) if value is not None else None
 
 
-__all__ = ["ChatRequest", "ChatResponse", "api_status", "chat", "router"]
+__all__ = [
+    "ChatRequest",
+    "ChatResponse",
+    "api_status",
+    "chat",
+    "chat_stream",
+    "router",
+]
