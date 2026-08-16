@@ -26,6 +26,10 @@ class Settings(BaseSettings):
         ]
     )
 
+    openai_api_key: SecretStr = Field(validation_alias="OPENAI_API_KEY")
+    openai_model: str = Field(default="gpt-4o-mini", min_length=1)
+    openai_temperature: float = Field(default=0, ge=0, le=2)
+
     database_url: str
 
     jwt_secret_key: SecretStr = Field(

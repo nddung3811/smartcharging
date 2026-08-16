@@ -1,29 +1,189 @@
-from langgraph.graph import END, StateGraph
+from langgraph.graph import END, START, StateGraph
 
-from src.agents.nodes.example_node import analyze_node, respond_node
+from src.agents.nodes import (
+    action_response_node,
+    approve_action_node,
+    ask_missing_information_node,
+    cancel_charging_request_node,
+    classify_intent_node,
+    create_approval_request_node,
+    create_charging_request_node,
+    explain_schedule_node,
+    extract_charging_request_node,
+    extract_sensitive_action_node,
+    general_response_node,
+    get_charging_schedule_node,
+    handle_error_node,
+    optimize_charging_request_node,
+    reject_action_node,
+    request_approval_node,
+    resolve_vehicle_node,
+    unknown_response_node,
+    validate_required_data_node,
+)
+from src.agents.routing import (
+    route_after_action,
+    route_after_approval_interrupt,
+    route_after_create_request,
+    route_after_extraction,
+    route_after_get_schedule,
+    route_after_intent,
+    route_after_optimization,
+    route_after_response,
+    route_after_validation,
+    route_after_vehicle_resolution,
+    route_from_next_action,
+)
 from src.agents.state import AgentState
 
 
-def should_continue(state: AgentState) -> str:
-    """Route based on whether an error occurred during analysis."""
-    if state.get("error"):
-        return END
-    return "respond"
-
-
 def build_graph() -> StateGraph:
+    """Build the complete EV-charging workflow before runtime compilation."""
+
     graph = StateGraph(AgentState)
 
-    # Add nodes
-    graph.add_node("analyze", analyze_node)
-    graph.add_node("respond", respond_node)
+    graph.add_node("classify_intent", classify_intent_node)
+    graph.add_node("extract_charging_request", extract_charging_request_node)
+    graph.add_node("resolve_vehicle", resolve_vehicle_node)
+    graph.add_node("validate_required_data", validate_required_data_node)
+    graph.add_node("ask_missing_information", ask_missing_information_node)
+    graph.add_node("create_charging_request", create_charging_request_node)
+    graph.add_node("optimize_charging_request", optimize_charging_request_node)
+    graph.add_node("get_charging_schedule", get_charging_schedule_node)
+    graph.add_node("explain_schedule", explain_schedule_node)
+    graph.add_node("cancel_charging_request", cancel_charging_request_node)
+    graph.add_node("approve_action", approve_action_node)
+    graph.add_node("reject_action", reject_action_node)
+    graph.add_node("general_response", general_response_node)
+    graph.add_node("unknown_response", unknown_response_node)
+    graph.add_node("action_response", action_response_node)
+    graph.add_node("handle_error", handle_error_node)
+    graph.add_node("extract_sensitive_action", extract_sensitive_action_node)
+    graph.add_node("create_approval_request", create_approval_request_node)
+    graph.add_node("request_approval", request_approval_node)
 
-    # Add edges
-    graph.set_entry_point("analyze")
-    graph.add_conditional_edges("analyze", should_continue)
-    graph.add_edge("respond", END)
+    graph.add_edge(START, "classify_intent")
 
-    return graph.compile()
+    graph.add_conditional_edges(
+        "classify_intent",
+        route_after_intent,
+        {
+            "extract_charging_request": "extract_charging_request",
+            "optimize_charging_request": "optimize_charging_request",
+            "get_charging_schedule": "get_charging_schedule",
+            "cancel_charging_request": "cancel_charging_request",
+            "approve_action": "approve_action",
+            "reject_action": "reject_action",
+            "extract_sensitive_action": "extract_sensitive_action",
+            "general_response": "general_response",
+            "unknown_response": "unknown_response",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "extract_charging_request",
+        route_after_extraction,
+        {
+            "resolve_vehicle": "resolve_vehicle",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "resolve_vehicle",
+        route_after_vehicle_resolution,
+        {
+            "validate_required_data": "validate_required_data",
+            "ask_missing_information": "ask_missing_information",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "validate_required_data",
+        route_after_validation,
+        {
+            "ask_missing_information": "ask_missing_information",
+            "create_charging_request": "create_charging_request",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "create_charging_request",
+        route_after_create_request,
+        {
+            "optimize_charging_request": "optimize_charging_request",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "optimize_charging_request",
+        route_after_optimization,
+        {
+            "explain_schedule": "explain_schedule",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "get_charging_schedule",
+        route_after_get_schedule,
+        {
+            "explain_schedule": "explain_schedule",
+            "handle_error": "handle_error",
+        },
+    )
+
+    action_routes = {
+        "action_response": "action_response",
+        "handle_error": "handle_error",
+    }
+    graph.add_conditional_edges(
+        "cancel_charging_request", route_after_action, action_routes
+    )
+    graph.add_conditional_edges("approve_action", route_after_action, action_routes)
+    graph.add_conditional_edges("reject_action", route_after_action, action_routes)
+
+    graph.add_conditional_edges(
+        "extract_sensitive_action",
+        route_from_next_action,
+        {
+            "create_approval_request": "create_approval_request",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "create_approval_request",
+        route_from_next_action,
+        {
+            "request_approval": "request_approval",
+            "handle_error": "handle_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "request_approval",
+        route_after_approval_interrupt,
+        {
+            "approve_action": "approve_action",
+            "reject_action": "reject_action",
+            "handle_error": "handle_error",
+        },
+    )
+
+    response_routes = {"handle_error": "handle_error", END: END}
+    graph.add_conditional_edges(
+        "ask_missing_information", route_after_response, response_routes
+    )
+    graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
+    graph.add_conditional_edges("general_response", route_after_response, response_routes)
+    graph.add_edge("unknown_response", END)
+    graph.add_edge("action_response", END)
+    graph.add_edge("handle_error", END)
+
+    return graph
 
 
-agent = build_graph()
+workflow = build_graph()
+agent = workflow.compile()
+
+# Explicit alias for application code that prefers LangGraph terminology.
+compiled_graph = agent
+
+__all__ = ["agent", "build_graph", "compiled_graph", "workflow"]

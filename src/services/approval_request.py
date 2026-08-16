@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.approval_request import (
@@ -34,6 +35,7 @@ EXECUTABLE_SESSION_ACTIONS = {
     ApprovalActionType.REDUCE_POWER,
     ApprovalActionType.PAUSE_CHARGING,
     ApprovalActionType.STOP_CHARGING,
+    ApprovalActionType.RESCHEDULE,
 }
 
 
@@ -156,6 +158,9 @@ class ApprovalRequestService:
             update = ChargingSessionUpdate(status=ChargingSessionStatus.PAUSED)
         elif approval.action_type == ApprovalActionType.STOP_CHARGING:
             update = ChargingSessionUpdate(status=ChargingSessionStatus.STOPPED)
+        elif approval.action_type == ApprovalActionType.RESCHEDULE:
+            await self._execute_reschedule(approval)
+            return
         else:
             raw_power = approval.proposed_value.get("current_power_kw")
             try:
@@ -170,6 +175,60 @@ class ApprovalRequestService:
 
         await ChargingSessionService(self.session).update(
             approval.charging_session_id, update
+        )
+        executed_at = utc_now()
+        await self.approvals.mark_executed(approval, executed_at)
+        await AuditLogService(self.session).append(
+            AuditLogCreate(
+                event_type="approval.executed",
+                entity_type="approval_request",
+                entity_id=str(approval.id),
+                actor_type="system",
+                new_value={"executed_at": executed_at.isoformat()},
+                event_metadata={"action_type": approval.action_type.value},
+            )
+        )
+
+    async def _execute_reschedule(self, approval: ApprovalRequest) -> None:
+        """Pause the live session, update its request, and produce a new schedule."""
+
+        from src.db.models.charging_request import ChargingRequestStatus
+        from src.models.schemas.charging_request import ChargingRequestUpdate
+        from src.services.charging_request import ChargingRequestService
+        from src.services.smart_charging import SmartChargingService
+
+        if approval.charging_session_id is None:
+            raise BusinessRuleError("A charging session is required for reschedule")
+        raw_departure = approval.proposed_value.get("departure_time")
+        try:
+            departure_time = TypeAdapter(datetime).validate_python(raw_departure)
+        except ValidationError as exc:
+            raise BusinessRuleError(
+                "proposed_value.departure_time is required for reschedule"
+            ) from exc
+        charging_session = await self.sessions.get_by_id(approval.charging_session_id)
+        if charging_session is None:
+            raise ResourceNotFoundError("Charging session not found")
+        await ChargingSessionService(self.session).update(
+            charging_session.id,
+            ChargingSessionUpdate(status=ChargingSessionStatus.PAUSED),
+        )
+        charging_request = await self.requests.get_by_id(charging_session.request_id)
+        if charging_request is None:
+            raise ResourceNotFoundError("Charging request not found")
+        await self.requests.update_status(charging_request, ChargingRequestStatus.WAITING)
+        await ChargingRequestService(self.session).update(
+            charging_request.id,
+            approval.user_id,
+            ChargingRequestUpdate(departure_time=departure_time),
+        )
+        actor = await self.users.get_active_by_id(approval.user_id)
+        if actor is None:
+            raise ResourceNotFoundError("Active user not found")
+        await SmartChargingService(self.session).optimize_request(
+            charging_request.id,
+            actor,
+            idempotency_key=f"approval:{approval.id}",
         )
         executed_at = utc_now()
         await self.approvals.mark_executed(approval, executed_at)
