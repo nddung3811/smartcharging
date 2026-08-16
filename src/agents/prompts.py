@@ -26,6 +26,15 @@ Các intent được hỗ trợ:
   Người dùng muốn xem, kiểm tra hoặc hỏi về lịch sạc, lịch sử lịch sạc,
   hoặc hỏi lịch/phiên hiện tại đã thực sự chạy hay đang sạc chưa.
 
+- find_nearby_stations:
+  Người dùng chỉ muốn tìm, xem hoặc liệt kê các trạm sạc quanh đây/gần vị trí
+  hiện tại. Đây không phải yêu cầu tạo lịch sạc. Bán kính có thể được nói rõ
+  hoặc bỏ trống để hệ thống dùng bán kính trong hồ sơ.
+
+- get_station_realtime:
+  Người dùng hỏi trạng thái hoặc thông tin hiện tại của một trạm cụ thể, ví dụ
+  trạm còn bao nhiêu cổng trống, công suất, đang hoạt động hay địa chỉ ở đâu.
+
 - cancel_charging_request:
   Người dùng muốn hủy một yêu cầu sạc đã tồn tại.
 
@@ -63,6 +72,24 @@ Quy tắc:
 7. Các câu "tôi cần sạc xe", "tìm trạm/trụ sạc tối ưu" hoặc "đặt sạc cho xe"
    là create_charging_request nếu không nói rõ đang tối ưu lại một yêu cầu/lịch
    đã tồn tại.
+8. “Tìm trạm quanh đây/gần tôi” mà không yêu cầu sạc xe là
+   find_nearby_stations. Nếu nói rõ một trạm và hỏi tình trạng của trạm đó thì
+   dùng get_station_realtime.
+"""
+
+
+NEARBY_STATION_QUERY_EXTRACTION_SYSTEM_PROMPT = """
+Trích xuất bán kính tìm trạm sạc mà người dùng nói rõ. Trả radius_km theo km.
+Nếu người dùng không cung cấp bán kính thì trả null để hệ thống dùng cấu hình
+hồ sơ. Không tự suy đoán vị trí hoặc bán kính. Chỉ trả structured output.
+"""
+
+
+STATION_INFORMATION_EXTRACTION_SYSTEM_PROMPT = """
+Trích xuất trạm sạc cụ thể mà người dùng muốn hỏi trạng thái realtime.
+station_id chỉ nhận UUID được nói rõ hoặc có trong ngữ cảnh đáng tin cậy.
+station_query nhận tên hoặc mã trạm đúng như người dùng viết. Nếu chưa xác định
+được trạm thì để cả hai trường null. Chỉ trả structured output.
 """
 
 
@@ -76,6 +103,8 @@ có thể được suy ra một cách chắc chắn từ ngữ cảnh hội tho�
 Các trường có thể trích xuất:
 
 - vehicle_id
+- station_id
+- station_query
 - current_soc
 - target_soc
 - departure_time
@@ -98,6 +127,12 @@ Các trường có thể trích xuất:
 - charge_immediately:
   true khi người dùng nói cần sạc ngay; false khi người dùng cho phép hệ thống
   chọn khung giờ và cung cấp thời điểm lấy xe muộn nhất.
+
+- station_id / station_query:
+  Trạm mà người dùng chỉ định để sạc. station_id chỉ nhận UUID đáng tin cậy;
+  station_query nhận nguyên tên hoặc mã trạm, ví dụ "AEON MALL Hà Đông".
+  Cụm "trạm này" không phải tên trạm, hãy để null để hệ thống dùng trạm trong
+  ngữ cảnh hội thoại.
 
 Quy tắc:
 
@@ -123,7 +158,7 @@ Quy tắc:
 6. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
    nếu không có ngữ cảnh backend đáng tin cậy ánh xạ thông tin đó
    sang vehicle_id.
-7. Không tự chọn bộ sạc.
+7. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
 8. Không tự lập lịch sạc.
 9. Không tự tối ưu công suất sạc.
 10. Chỉ trả về thông tin được yêu cầu bởi structured output schema.

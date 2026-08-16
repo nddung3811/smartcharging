@@ -19,6 +19,7 @@ class AgentState(TypedDict, total=False):
     trigger_context: Optional[dict[str, Any]]
     current_location: Optional[dict[str, Any]]
     preferred_station_id: Optional[UUID]
+    selected_station_id: Optional[UUID]
     max_search_radius_km: Optional[float]
 
     # Intent detected by the agent
@@ -42,6 +43,8 @@ class AgentState(TypedDict, total=False):
     # Results returned by backend/service tools
     tool_result: Optional[dict[str, Any]]
     optimization_result: Optional[dict[str, Any]]
+    map_station_ids: list[str]
+    map_station_focus_id: Optional[str]
 
     # Human-in-the-loop
     approval_required: bool

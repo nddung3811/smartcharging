@@ -12,6 +12,8 @@ AgentIntent = Literal[
     "update_charging_request",
     "optimize_charging_request",
     "view_charging_schedule",
+    "find_nearby_stations",
+    "get_station_realtime",
     "list_user_vehicles",
     "cancel_charging_request",
     "approve_action",
@@ -36,6 +38,8 @@ class ChargingRequestExtraction(BaseModel):
     """
 
     vehicle_id: Optional[UUID] = None
+    station_id: Optional[UUID] = None
+    station_query: Optional[str] = Field(default=None, max_length=200)
     current_soc: Optional[int] = Field(
         default=None,
         ge=0,
@@ -51,7 +55,7 @@ class ChargingRequestExtraction(BaseModel):
     departure_time: Optional[datetime] = None
     charge_immediately: Optional[bool] = None
 
-    @field_validator("vehicle_id", mode="before")
+    @field_validator("vehicle_id", "station_id", mode="before")
     @classmethod
     def ignore_vehicle_choice_as_uuid(cls, value: object) -> object:
         """Validator trước khi Pydantic cố parse value thành UUID.
@@ -105,6 +109,29 @@ class ScheduleQueryExtraction(BaseModel):
     charging_schedule_id: Optional[UUID] = None
     vehicle_id: Optional[UUID] = None
     scope: Literal["current", "history"] = "current"
+
+
+class NearbyStationQueryExtraction(BaseModel):
+    """Bán kính do người dùng nói rõ; None để dùng cấu hình hồ sơ."""
+
+    radius_km: Optional[Decimal] = Field(default=None, gt=0, le=200)
+
+
+class StationInformationExtraction(BaseModel):
+    """Tên, mã hoặc ID của trạm cần xem trạng thái realtime."""
+
+    station_id: Optional[UUID] = None
+    station_query: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("station_id", mode="before")
+    @classmethod
+    def ignore_station_name_as_uuid(cls, value: object) -> object:
+        if value is None or isinstance(value, UUID):
+            return value
+        try:
+            return UUID(str(value))
+        except (TypeError, ValueError, AttributeError):
+            return None
 
 class CancelChargingRequestExtraction(BaseModel):
     """

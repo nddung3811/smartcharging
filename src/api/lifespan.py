@@ -26,6 +26,7 @@ async def _scheduled_session_worker(graph, llm) -> None:
             async with AsyncSessionLocal() as session:
                 service = ChargingSessionService(session)
                 moment = utc_now()
+                await service.expire_missed_confirmed_schedules(moment)
                 await service.activate_due_scheduled_sessions(moment)
                 sessions = await service.sessions.list_by_statuses(
                     [ChargingSessionStatus.CHARGING]

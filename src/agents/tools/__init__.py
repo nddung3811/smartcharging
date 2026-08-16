@@ -15,6 +15,10 @@ from src.agents.tools.schedule import (
     optimize_charging_request,
 )
 from src.agents.tools.session import get_active_charging_session
+from src.agents.tools.station import (
+    find_nearby_charging_stations,
+    get_realtime_station_information,
+)
 from src.agents.tools.vehicle import get_vehicle, list_user_vehicles
 
 ALL_TOOLS = [
@@ -28,6 +32,8 @@ ALL_TOOLS = [
     get_charging_schedule,
     cancel_charging_request,
     get_active_charging_session,
+    find_nearby_charging_stations,
+    get_realtime_station_information,
     create_approval_request,
     approve_action,
     reject_action,
@@ -40,6 +46,8 @@ __all__ = [
     "create_approval_request",
     "create_charging_request",
     "get_active_charging_session",
+    "find_nearby_charging_stations",
+    "get_realtime_station_information",
     "get_charging_request",
     "list_updatable_charging_requests",
     "get_charging_schedule",

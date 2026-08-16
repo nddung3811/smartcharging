@@ -44,7 +44,7 @@ export function useChatStream({ onCompleted } = {}) {
       apiRequest(`/chat/${id}/pending-approval`),
     ]);
     setConversationId(id);
-    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id})));
+    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null})));
     setPendingApproval(pending.approval);
   }, [abort]);
 
@@ -77,7 +77,7 @@ export function useChatStream({ onCompleted } = {}) {
           setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||"Hành động cần bạn xác nhận.",status:"completed"}:message));
         }
         if(event==="message_end"){
-          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id}:message));
+          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null}:message));
           setProgress(""); onCompleted?.(data);
         }
         if(event==="error"){terminal=true;throw new Error(data.message||"Luồng phản hồi gặp lỗi");}

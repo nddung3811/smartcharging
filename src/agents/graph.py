@@ -14,8 +14,10 @@ from src.agents.nodes import (
     extract_charging_request_node,
     extract_charging_request_update_node,
     extract_sensitive_action_node,
+    find_nearby_stations_node,
     general_response_node,
     get_charging_schedule_node,
+    get_station_realtime_node,
     handle_error_node,
     list_user_vehicles_node,
     optimize_charging_request_node,
@@ -78,6 +80,8 @@ def build_graph() -> StateGraph:
     graph.add_node("update_charging_request", update_charging_request_node)
     graph.add_node("optimize_charging_request", optimize_charging_request_node)
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
+    graph.add_node("find_nearby_stations", find_nearby_stations_node)
+    graph.add_node("get_station_realtime", get_station_realtime_node)
     graph.add_node("list_user_vehicles", list_user_vehicles_node)
     graph.add_node("explain_schedule", explain_schedule_node)
     graph.add_node("cancel_charging_request", cancel_charging_request_node)
@@ -110,6 +114,8 @@ def build_graph() -> StateGraph:
             "resolve_vehicle": "resolve_vehicle",
             "optimize_charging_request": "optimize_charging_request",
             "get_charging_schedule": "get_charging_schedule",
+            "find_nearby_stations": "find_nearby_stations",
+            "get_station_realtime": "get_station_realtime",
             "list_user_vehicles": "list_user_vehicles",
             "resolve_cancel_charging_request": "resolve_cancel_charging_request",
             "approve_action": "approve_action",
@@ -262,6 +268,8 @@ def build_graph() -> StateGraph:
         response_routes,
     )
     graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
+    graph.add_conditional_edges("find_nearby_stations", route_after_response, response_routes)
+    graph.add_conditional_edges("get_station_realtime", route_after_response, response_routes)
     graph.add_conditional_edges("general_response", route_after_response, response_routes)
     graph.add_conditional_edges("list_user_vehicles", route_after_response, response_routes)
     graph.add_edge("unknown_response", END)

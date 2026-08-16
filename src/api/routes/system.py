@@ -152,6 +152,8 @@ async def chat(
                     "charging_schedule_id": _stringify(
                         result.get("charging_schedule_id")
                     ),
+                    "station_ids": result.get("map_station_ids") or [],
+                    "station_focus_id": result.get("map_station_focus_id"),
                 },
             ),
             internal=True,
@@ -168,6 +170,8 @@ async def chat(
         metadata={
             "intent": result.get("intent"),
             "thread_id": str(conversation.id),
+            "station_ids": result.get("map_station_ids") or [],
+            "station_focus_id": result.get("map_station_focus_id"),
         },
     )
 
