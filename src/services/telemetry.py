@@ -1,0 +1,109 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.models.charger import ChargerStatus
+from src.db.models.charger_telemetry import ChargerTelemetry
+from src.db.models.charging_session import ChargingSessionStatus
+from src.db.models.grid import GridTelemetry
+from src.models.schemas.charger_telemetry import ChargerTelemetryCreate
+from src.models.schemas.charging_session import SessionTickRequest
+from src.models.schemas.grid import GridTelemetryCreate
+from src.repositories.charger import ChargerRepository
+from src.repositories.charging_session import ChargingSessionRepository
+from src.repositories.station import ConnectorRepository
+from src.repositories.telemetry import (
+    ChargerTelemetryRepository,
+    GridTelemetryRepository,
+)
+from src.services.base import BusinessRuleError, ResourceNotFoundError, transaction
+from src.services.charging_session import ChargingSessionService
+
+
+class TelemetryService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.charger_telemetry = ChargerTelemetryRepository(session)
+        self.grid_telemetry = GridTelemetryRepository(session)
+        self.chargers = ChargerRepository(session)
+        self.sessions = ChargingSessionRepository(session)
+        self.connectors = ConnectorRepository(session)
+
+    async def ingest_charger(
+        self,
+        payload: ChargerTelemetryCreate,
+    ) -> ChargerTelemetry:
+        async with transaction(self.session):
+            charger = await self.chargers.get_by_id(payload.charger_id)
+            if charger is None:
+                raise ResourceNotFoundError("Charger not found")
+            if payload.power_kw is not None and payload.power_kw > charger.max_power_kw:
+                raise BusinessRuleError("Telemetry power exceeds charger limit")
+            charging_session = None
+            if payload.charging_session_id:
+                charging_session = await self.sessions.get_by_id(
+                    payload.charging_session_id
+                )
+                if charging_session is None:
+                    raise ResourceNotFoundError("Charging session not found")
+                if charging_session.charger_id != payload.charger_id:
+                    raise BusinessRuleError("Session does not belong to charger")
+                if payload.connector_id and charging_session.connector_id != payload.connector_id:
+                    raise BusinessRuleError("Session does not belong to connector")
+            telemetry = await self.charger_telemetry.create(payload.model_dump())
+            status = charger.status
+            if payload.status:
+                try:
+                    status = ChargerStatus(payload.status)
+                except ValueError:
+                    pass
+            await self.chargers.update_operational_status(
+                charger,
+                status=status,
+                current_power_kw=payload.power_kw or 0,
+                last_seen_at=payload.measured_at,
+            )
+            if (
+                charging_session is not None
+                and charging_session.status == ChargingSessionStatus.CHARGING
+            ):
+                await ChargingSessionService(self.session).tick(
+                    payload.charging_session_id,
+                    SessionTickRequest(
+                        measured_at=payload.measured_at,
+                        power_kw=payload.power_kw,
+                        meter_energy_kwh=payload.energy_kwh,
+                        measured_soc=payload.soc,
+                    ),
+                )
+            return telemetry
+
+    async def ingest_grid(self, payload: GridTelemetryCreate) -> GridTelemetry:
+        if payload.total_load_kw != payload.base_load_kw + payload.ev_load_kw:
+            raise BusinessRuleError("total_load_kw must equal base_load_kw + ev_load_kw")
+        async with transaction(self.session):
+            return await self.grid_telemetry.create(payload.model_dump())
+
+    async def latest_for_charger(
+        self, charger_id: uuid.UUID
+    ) -> ChargerTelemetry | None:
+        return await self.charger_telemetry.get_latest_for_charger(charger_id)
+
+    async def charger_history(
+        self,
+        charger_id: uuid.UUID,
+        start_time: datetime,
+        end_time: datetime,
+    ) -> list[ChargerTelemetry]:
+        return await self.charger_telemetry.list_for_charger_in_range(
+            charger_id, start_time, end_time
+        )
+
+    async def latest_grid(self) -> GridTelemetry | None:
+        return await self.grid_telemetry.get_latest()
+
+    async def grid_history(
+        self, start_time: datetime, end_time: datetime
+    ) -> list[GridTelemetry]:
+        return await self.grid_telemetry.list_in_range(start_time, end_time)

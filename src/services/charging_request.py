@@ -1,0 +1,265 @@
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
+from src.db.models.charging_schedule import ChargingScheduleStatus
+from src.db.models.charging_session import ChargingSessionStatus
+from src.db.models.station import ChargingStation, StationStatus
+from src.models.schemas.charging_request import (
+    ChargingRequestCreate,
+    ChargingRequestUpdate,
+)
+from src.repositories.charging_request import ChargingRequestRepository
+from src.repositories.charging_schedule import ChargingScheduleRepository
+from src.repositories.charging_session import ChargingSessionRepository
+from src.repositories.vehicle import VehicleRepository
+from src.services.base import (
+    BusinessRuleError,
+    ConflictError,
+    InvalidStateError,
+    ResourceNotFoundError,
+    transaction,
+    utc_now,
+)
+
+REQUEST_TRANSITIONS = {
+    ChargingRequestStatus.PENDING: {
+        ChargingRequestStatus.SCHEDULED,
+        ChargingRequestStatus.WAITING,
+        ChargingRequestStatus.CANCELLED,
+        ChargingRequestStatus.INFEASIBLE,
+    },
+    ChargingRequestStatus.SCHEDULED: {
+        ChargingRequestStatus.WAITING,
+        ChargingRequestStatus.CHARGING,
+        ChargingRequestStatus.CANCELLED,
+        ChargingRequestStatus.INFEASIBLE,
+    },
+    ChargingRequestStatus.WAITING: {
+        ChargingRequestStatus.SCHEDULED,
+        ChargingRequestStatus.CHARGING,
+        ChargingRequestStatus.CANCELLED,
+        ChargingRequestStatus.INFEASIBLE,
+    },
+    ChargingRequestStatus.CHARGING: {
+        ChargingRequestStatus.COMPLETED,
+        ChargingRequestStatus.CANCELLED,
+    },
+}
+
+
+class ChargingRequestService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.requests = ChargingRequestRepository(session)
+        self.vehicles = VehicleRepository(session)
+        self.schedules = ChargingScheduleRepository(session)
+        self.sessions = ChargingSessionRepository(session)
+
+    async def create(
+        self,
+        user_id: uuid.UUID,
+        payload: ChargingRequestCreate,
+    ) -> ChargingRequest:
+        async with transaction(self.session):
+            vehicle = await self.vehicles.get_by_id_for_user_for_update(
+                payload.vehicle_id, user_id
+            )
+            if vehicle is None or not vehicle.is_active:
+                raise ResourceNotFoundError("Active vehicle not found")
+            departure_time = payload.departure_time
+            if payload.charge_immediately and departure_time is None:
+                departure_time = utc_now() + timedelta(hours=24)
+            if departure_time is None or departure_time <= utc_now():
+                raise BusinessRuleError("departure_time must be in the future")
+            if payload.preferred_station_id is not None:
+                station = await self.session.get(
+                    ChargingStation, payload.preferred_station_id
+                )
+                if station is None or station.status != StationStatus.ACTIVE:
+                    raise ResourceNotFoundError("Preferred active station not found")
+
+            soc_delta = (payload.target_soc - payload.current_soc) / Decimal("100")
+            required_energy = (
+                soc_delta * vehicle.battery_capacity_kwh / vehicle.charging_efficiency
+            ).quantize(Decimal("0.001"))
+            values = payload.model_dump()
+            values.update(
+                user_id=user_id,
+                required_energy_kwh=required_energy,
+                departure_time=departure_time,
+            )
+            current_request = await self.requests.get_current_for_vehicle(vehicle.id)
+            if current_request is not None:
+                latest_schedule = await self.schedules.get_latest_for_request(
+                    current_request.id
+                )
+                if (
+                    current_request.status == ChargingRequestStatus.PENDING
+                    and latest_schedule is None
+                ):
+                    # Chat retries are idempotent at the vehicle level. Refresh the
+                    # still-unplanned request instead of creating duplicate queue rows.
+                    return await self.requests.update(current_request, values)
+                raise ConflictError(
+                    "Xe này đã có một yêu cầu sạc đang hoạt động. "
+                    "Hãy cập nhật hoặc hủy yêu cầu hiện tại trước khi tạo yêu cầu mới."
+                )
+            return await self.requests.create(values)
+
+    async def get_for_user(
+        self,
+        request_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> ChargingRequest:
+        request = await self.requests.get_by_id_for_user(request_id, user_id)
+        if request is None:
+            raise ResourceNotFoundError("Charging request not found")
+        return request
+
+    async def list_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[ChargingRequest]:
+        return await self.requests.list_by_user(
+            user_id, offset=offset, limit=limit
+        )
+
+    async def update(
+        self,
+        request_id: uuid.UUID,
+        user_id: uuid.UUID,
+        payload: ChargingRequestUpdate,
+        *,
+        approval_granted: bool = False,
+    ) -> ChargingRequest:
+        async with transaction(self.session):
+            request = await self.requests.get_by_id_for_user(request_id, user_id)
+            if request is None:
+                raise ResourceNotFoundError("Charging request not found")
+            editable_statuses = {
+                ChargingRequestStatus.PENDING,
+                ChargingRequestStatus.SCHEDULED,
+                ChargingRequestStatus.WAITING,
+            }
+            if approval_granted:
+                editable_statuses.add(ChargingRequestStatus.CHARGING)
+            if request.status not in editable_statuses:
+                raise InvalidStateError("Charging request can no longer be edited")
+
+            values = payload.model_dump(exclude_unset=True)
+            if not values:
+                raise BusinessRuleError("At least one request field must be updated")
+            target_soc = values.get("target_soc", request.target_soc)
+            start_time = values.get("earliest_start_time", request.earliest_start_time)
+            departure_time = values.get("departure_time", request.departure_time)
+            if target_soc <= request.current_soc:
+                raise BusinessRuleError("target_soc must exceed current_soc")
+            if departure_time <= start_time:
+                raise BusinessRuleError("Invalid charging window")
+            if departure_time <= utc_now():
+                raise BusinessRuleError("departure_time must be in the future")
+            if "target_soc" in values:
+                vehicle = await self.vehicles.get_by_id(request.vehicle_id)
+                if vehicle is None:
+                    raise ResourceNotFoundError("Vehicle not found")
+                values["required_energy_kwh"] = (
+                    (target_soc - request.current_soc)
+                    / Decimal("100")
+                    * vehicle.battery_capacity_kwh
+                    / vehicle.charging_efficiency
+                ).quantize(Decimal("0.001"))
+            latest = await self.schedules.get_latest_for_request(request.id)
+            if latest is not None and latest.status in {
+                ChargingScheduleStatus.PROPOSED,
+                ChargingScheduleStatus.CONFIRMED,
+            }:
+                active_session = await self.sessions.get_active_by_schedule(latest.id)
+                if active_session is not None and not approval_granted:
+                    raise InvalidStateError(
+                        "Confirmed request requires approval before it can be updated"
+                    )
+                await self.schedules.update_status(
+                    latest, ChargingScheduleStatus.SUPERSEDED
+                )
+            if request.status in {
+                ChargingRequestStatus.SCHEDULED,
+                ChargingRequestStatus.WAITING,
+            }:
+                values["status"] = ChargingRequestStatus.WAITING
+            return await self.requests.update(request, values)
+
+    async def transition(
+        self,
+        request_id: uuid.UUID,
+        target: ChargingRequestStatus,
+    ) -> ChargingRequest:
+        async with transaction(self.session):
+            request = await self.requests.get_by_id(request_id)
+            if request is None:
+                raise ResourceNotFoundError("Charging request not found")
+            allowed = REQUEST_TRANSITIONS.get(request.status, set())
+            if target not in allowed:
+                raise InvalidStateError(
+                    f"Cannot transition request from {request.status.value} to {target.value}"
+                )
+            return await self.requests.update_status(request, target)
+
+    async def cancel(
+        self,
+        request_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> ChargingRequest:
+        """Cancel one request and retire its non-physical reservation atomically."""
+
+        async with transaction(self.session):
+            request = await self.requests.get_by_id_for_user(request_id, user_id)
+            if request is None:
+                raise ResourceNotFoundError("Charging request not found")
+            if request.status in {
+                ChargingRequestStatus.COMPLETED,
+                ChargingRequestStatus.CANCELLED,
+                ChargingRequestStatus.INFEASIBLE,
+            }:
+                raise InvalidStateError("Charging request can no longer be cancelled")
+
+            active_session = await self.sessions.get_active_by_request(request.id)
+            if (
+                active_session is not None
+                and active_session.status != ChargingSessionStatus.STARTING
+            ):
+                raise InvalidStateError(
+                    "An active physical session requires approval before cancellation"
+                )
+
+            now = utc_now()
+            if active_session is not None:
+                await self.sessions.update(
+                    active_session,
+                    {
+                        "status": ChargingSessionStatus.UNPLUGGED,
+                        "current_power_kw": Decimal("0"),
+                        "ended_at": now,
+                        "unplugged_at": now,
+                        "unplug_event_id": f"cancel:{request.id}",
+                    },
+                )
+
+            latest = await self.schedules.get_latest_for_request(request.id)
+            if latest is not None and latest.status in {
+                ChargingScheduleStatus.PROPOSED,
+                ChargingScheduleStatus.CONFIRMED,
+                ChargingScheduleStatus.ACTIVE,
+            }:
+                await self.schedules.update_status(
+                    latest, ChargingScheduleStatus.CANCELLED
+                )
+            return await self.requests.update_status(
+                request, ChargingRequestStatus.CANCELLED
+            )

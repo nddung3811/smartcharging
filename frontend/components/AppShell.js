@@ -1,0 +1,160 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { ChatWidget } from "@/components/chat/ChatWidget";
+import { NotificationCenter } from "@/components/NotificationCenter";
+import { LogoMark, NavIcon } from "@/components/Icons";
+
+const residentNav = [
+  { href: "/dashboard", label: "Bản đồ", icon: "map" },
+  { href: "/dashboard/vehicles", label: "Xe", icon: "car" },
+  { href: "/dashboard/charging", label: "Sạc", icon: "bolt" },
+  { href: "/notifications", label: "Thông báo", icon: "bell", notification: true },
+  { href: "/profile", label: "Hồ sơ", icon: "user" },
+];
+
+const operatorNav = [
+  { href: "/operator", label: "Điều hành", icon: "dashboard" },
+  { href: "/operator/stations", label: "Trạm", icon: "map" },
+  { href: "/operator/sessions", label: "Phiên sạc", icon: "bolt" },
+  { href: "/operator/telemetry", label: "Telemetry", icon: "activity" },
+];
+
+const adminNav = [
+  { href: "/admin/users", label: "Người dùng", icon: "users" },
+  { href: "/admin/audit-logs", label: "Nhật ký", icon: "list" },
+];
+
+export function AppShell({ children, operator = false, admin = false }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, loading, signOut } = useAuth();
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatConversationId, setChatConversationId] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const operatorView = operator === true || (
+    operator === "auto" && ["operator", "admin"].includes(user?.role)
+  );
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user) router.replace("/login");
+    else if (admin && user.role !== "admin") {
+      router.replace(user.role === "operator" ? "/operator" : "/dashboard");
+    } else if (operator === true && !["operator", "admin"].includes(user.role)) {
+      router.replace("/dashboard");
+    }
+  }, [admin, loading, operator, router, user]);
+
+  const openChat = useCallback((conversationId = null) => {
+    setChatConversationId(conversationId);
+    setChatOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (operatorView) return undefined;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("chat") === "1") {
+      openChat(params.get("conversation_id"));
+    }
+    const handler = (event) => openChat(event.detail?.conversationId || null);
+    window.addEventListener("smartcharging:open-chat", handler);
+    return () => window.removeEventListener("smartcharging:open-chat", handler);
+  }, [openChat, operatorView, pathname]);
+
+  useEffect(() => {
+    if (operatorView || !user?.id || !navigator.geolocation) return undefined;
+    navigator.geolocation.getCurrentPosition(
+      ({ coords, timestamp }) => {
+        const location = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracy_m: coords.accuracy,
+          observed_at: new Date(timestamp).toISOString(),
+        };
+        localStorage.setItem("smartcharging:last-location", JSON.stringify(location));
+        window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: location }));
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 12_000 },
+    );
+    return undefined;
+  }, [operatorView, user?.id]);
+
+  const nav = useMemo(
+    () => operatorView
+      ? [...operatorNav, ...(user?.role === "admin" ? adminNav : [])]
+      : residentNav,
+    [operatorView, user?.role],
+  );
+
+  if (loading || !user) {
+    return <div className="page-loader"><span className="spinner" />Đang tải…</div>;
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
+          <LogoMark /><span>SmartCharging</span>
+        </Link>
+        <div className="side-label">{operatorView ? "VẬN HÀNH HỆ THỐNG" : "DÀNH CHO CƯ DÂN"}</div>
+        <nav aria-label="Điều hướng chính">
+          {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} />)}
+        </nav>
+        <div className="sidebar-bottom">
+          {operatorView && <Link className="switch-space" href="/dashboard">Chuyển sang giao diện cư dân</Link>}
+          {!operatorView && ["operator", "admin"].includes(user.role) && <Link className="switch-space" href="/operator">Mở trung tâm điều hành</Link>}
+          <div className="user-card">
+            <span className="avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
+            <span><strong>{user.full_name || "Người dùng"}</strong><small>{user.role}</small></span>
+            <button className="icon-button" onClick={signOut} title="Đăng xuất" aria-label="Đăng xuất"><NavIcon name="logout" /></button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="app-main">
+        <header className="mobile-header">
+          <Link href={operatorView ? "/operator" : "/dashboard"} className="brand"><LogoMark /><span>SmartCharging</span></Link>
+          <span className="mobile-avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
+        </header>
+        <main>{children}</main>
+      </div>
+
+      <nav className="mobile-bottom-nav" aria-label="Điều hướng di động">
+        {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} mobile />)}
+      </nav>
+
+      {!operatorView && (
+        <>
+          <button type="button" className={`chat-fab${chatOpen ? " is-open" : ""}`} onClick={() => {
+            if (chatOpen) {
+              localStorage.removeItem("smartcharging:agent-stations");
+              window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: { stationIds: [], focusId: null } }));
+            }
+            setChatOpen((value) => !value);
+          }} aria-label={chatOpen ? "Thu nhỏ trợ lý" : "Mở trợ lý sạc"}>
+            <NavIcon name={chatOpen ? "close" : "chat"} />
+          </button>
+          <ChatWidget open={chatOpen} conversationId={chatConversationId} onClose={() => setChatOpen(false)} />
+          <NotificationCenter onUnreadChange={setUnreadCount} onOpenChat={openChat} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function NavLink({ item, pathname, unreadCount, mobile = false }) {
+  const active = item.href === pathname || (
+    !["/dashboard", "/operator"].includes(item.href) && pathname.startsWith(item.href)
+  );
+  return (
+    <Link href={item.href} className={`nav-link${active ? " active" : ""}${mobile ? " mobile-nav-link" : ""}`}>
+      <span className="nav-icon-wrap"><NavIcon name={item.icon} />{item.notification && unreadCount > 0 && <i className="notification-dot" />}</span>
+      <span>{item.label}</span>
+    </Link>
+  );
+}

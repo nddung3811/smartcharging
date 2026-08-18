@@ -1,0 +1,30 @@
+{
+  "name": "smart-city-ev-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "mapbox-gl": "^3.25.0",
+    "next": "15.5.23",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "6.6.3",
+    "@testing-library/react": "16.1.0",
+    "eslint": "8.57.1",
+    "eslint-config-next": "15.5.23",
+    "jsdom": "25.0.1",
+    "vitest": "2.1.9"
+  },
+  "overrides": {
+    "postcss": "8.5.26",
+    "sharp": "0.35.3"
+  }
+}

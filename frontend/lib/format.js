@@ -1,0 +1,51 @@
+export function formatDateTime(value) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+}
+
+export function localDateTimeToIso(value) {
+  if (!value) return null;
+  // datetime-local has no offset; product inputs are explicitly Vietnam time.
+  const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}:00+07:00`;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) throw new Error("Thời gian không hợp lệ");
+  return parsed.toISOString();
+}
+
+export function formatNumber(value, suffix = "") {
+  if (value === null || value === undefined) return "—";
+  return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value)}${suffix}`;
+}
+
+export const STATUS_LABELS = {
+  pending: "Đang chờ",
+  proposed: "Đề xuất",
+  confirmed: "Đã xác nhận",
+  scheduled: "Đã lập lịch",
+  waiting: "Đang đợi",
+  charging: "Đang sạc",
+  starting: "Chờ giờ sạc",
+  active: "Hoạt động",
+  completed: "Hoàn tất",
+  charge_finished: "Đã sạc xong · chờ rút",
+  unplugged: "Đã rút sạc",
+  occupied: "Đang có xe cắm",
+  draft: "Bản nháp",
+  inactive: "Tạm ngưng",
+  maintenance: "Bảo trì",
+  cancelled: "Đã hủy",
+  infeasible: "Không khả thi",
+  approved: "Đã đồng ý",
+  rejected: "Đã từ chối",
+  expired: "Hết hạn",
+  paused: "Tạm dừng",
+  stopped: "Đã dừng",
+  failed: "Thất bại",
+  available: "Sẵn sàng",
+  offline: "Ngoại tuyến",
+  faulted: "Có lỗi",
+};
