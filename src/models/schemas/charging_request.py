@@ -24,7 +24,7 @@ class ChargingRequestBase(BaseModel):
     location_accuracy_m: Decimal | None = Field(default=None, ge=0)
     location_observed_at: datetime | None = None
     preferred_station_id: uuid.UUID | None = None
-    max_search_radius_km: Decimal = Field(default=Decimal("20"), gt=0, le=200)
+    max_search_radius_km: Decimal = Field(default=Decimal("10"), gt=0, le=10)
 
     @model_validator(mode="after")
     def validate_request(self) -> "ChargingRequestBase":

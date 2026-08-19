@@ -13,6 +13,7 @@ from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation, StationStatus
 from src.models.schemas.charging_schedule import ChargingScheduleCreate
 from src.models.schemas.schedule_slot import ScheduleSlotCreate
+from src.optimization.energy import battery_energy_kwh, required_grid_energy_kwh
 from src.optimization.exceptions import OptimizationError
 from src.optimization.models import (
     ChargerCandidate,
@@ -30,7 +31,7 @@ from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.schedule_slot import ScheduleSlotRepository
 from src.services.base import ResourceNotFoundError, transaction, utc_now
 from src.services.charging_schedule import ChargingScheduleService
-from src.services.routing import RoutingService, haversine_km
+from src.services.routing import RoutingService
 
 POWER_QUANTUM = Decimal("0.01")
 ENERGY_QUANTUM = Decimal("0.001")
@@ -38,6 +39,19 @@ SOC_QUANTUM = Decimal("0.01")
 PRICE_QUANTUM = Decimal("0.0001")
 COST_QUANTUM = Decimal("0.01")
 OPTIMIZATION_LOCK_KEY = 360036
+
+
+def _station_ids_within_radius(
+    route_by_station: dict[uuid.UUID, object],
+    max_radius_km: Decimal,
+) -> set[uuid.UUID]:
+    """Apply the resident radius to routed distance, not straight-line distance."""
+
+    return {
+        station_id
+        for station_id, route in route_by_station.items()
+        if Decimal(str(route.distance_km)) <= max_radius_km
+    }
 
 
 @dataclass(frozen=True)
@@ -90,20 +104,37 @@ class PostgreSQLOptimizationAdapter:
             optimization_request = await self.build_optimization_request(
                 request_id, station_id=station_id,
             )
-            result = self.optimizer.optimize(optimization_request)
             recommendations = self._recommendations(optimization_request)
+            if not recommendations:
+                # Preserve the optimizer's domain-specific error when no port
+                # can provide even a partial charge.
+                self.optimizer.optimize(optimization_request)
+                raise OptimizationError("No charging recommendation is available")
+            result = recommendations[0]
+            connector_models = await self._connector_models()
             station_names = {
-                item.id: item.name
-                for item in (
-                    candidate.charger.station
-                    for candidate in await self._connector_models()
-                )
+                item.charger.station.id: item.charger.station.name
+                for item in connector_models
+            }
+            connector_metadata = {
+                item.id: {
+                    "charger_name": item.charger.name or item.charger.code,
+                    "charger_code": item.charger.code,
+                    "charger_max_power_kw": item.charger.max_power_kw,
+                    "connector_number": item.connector_number,
+                    "connector_max_power_kw": item.max_power_kw,
+                }
+                for item in connector_models
             }
             payload = optimization_result_to_schedule_create(
                 result,
                 recommendations=recommendations,
                 station_names=station_names,
+                connector_metadata=connector_metadata,
                 charge_immediately=optimization_request.charge_immediately,
+                deadline_urgent=optimization_request.deadline_urgent,
+                radius_fallback_used=optimization_request.radius_fallback_used,
+                requested_target_soc=optimization_request.target_soc,
             )
             payload.idempotency_key = idempotency_key
             schedule = await ChargingScheduleService(self.session).create(payload)
@@ -126,28 +157,85 @@ class PostgreSQLOptimizationAdapter:
             ]
         stations = {item.charger.station_id: item.charger.station for item in connector_models}
         route_by_station: dict[uuid.UUID, object] = {}
+        radius_fallback_used = False
+        nearby_station_ids: set[uuid.UUID] | None = None
         if (
             charging_request.origin_latitude is not None
             and charging_request.origin_longitude is not None
         ):
             origin = (charging_request.origin_latitude, charging_request.origin_longitude)
-            eligible_stations = [
-                station
-                for station in stations.values()
-                if haversine_km(
-                    origin[0], origin[1], station.latitude, station.longitude
-                ) <= charging_request.max_search_radius_km
-            ]
+            all_stations = list(stations.values())
             routes = await RoutingService().matrix(
-                origin, [(item.latitude, item.longitude) for item in eligible_stations]
+                origin, [(item.latitude, item.longitude) for item in all_stations]
             )
             route_by_station = {
                 station.id: route
-                for station, route in zip(eligible_stations, routes, strict=True)
+                for station, route in zip(all_stations, routes, strict=True)
             }
-            connector_models = [
-                item for item in connector_models if item.charger.station_id in route_by_station
-            ]
+            if station_id is None:
+                nearby_station_ids = _station_ids_within_radius(
+                    route_by_station,
+                    charging_request.max_search_radius_km,
+                )
+                # The resident's configured radius is a hard boundary for
+                # automatic recommendations. An explicitly selected station
+                # is handled by the station-specific confirmation path.
+                connector_models = [
+                    item
+                    for item in connector_models
+                    if item.charger.station_id in nearby_station_ids
+                ]
+        vehicle = charging_request.vehicle
+        available_connector_models = [
+            item
+            for item in connector_models
+            if item.connector_type == vehicle.connector_type
+            and item.status == ConnectorStatus.AVAILABLE
+            and item.charger.status
+            in {ChargerStatus.AVAILABLE, ChargerStatus.RESERVED}
+        ]
+        deadline_urgent = charging_request.charge_immediately
+        if available_connector_models:
+            fastest_power = max(
+                min(vehicle.max_charging_power_kw, item.max_power_kw)
+                for item in available_connector_models
+            )
+            required_energy = required_grid_energy_kwh(
+                battery_energy_kwh(
+                    vehicle.battery_capacity_kwh,
+                    charging_request.current_soc,
+                    charging_request.target_soc,
+                ),
+                vehicle.charging_efficiency,
+            )
+            usable_hours = max(
+                Decimal(
+                    str(
+                        max(
+                            0.0,
+                            (
+                                charging_request.departure_time
+                                - (
+                                    planning_start
+                                    + timedelta(
+                                        minutes=float(
+                                            route_by_station[item.charger.station_id].duration_minutes
+                                        )
+                                    )
+                                    if item.charger.station_id in route_by_station
+                                    and not charging_request.charge_immediately
+                                    else planning_start
+                                )
+                            ).total_seconds()
+                            / 3600,
+                        )
+                    )
+                )
+                for item in available_connector_models
+            )
+            minimum_hours = required_energy / fastest_power
+            deadline_urgent = deadline_urgent or usable_hours <= minimum_hours * Decimal("1.25")
+
         charger_candidates: list[ChargerCandidate] = []
         for connector in connector_models:
             charger = connector.charger
@@ -222,7 +310,6 @@ class PostgreSQLOptimizationAdapter:
             default=Decimal("1"),
         )
 
-        vehicle = charging_request.vehicle
         return OptimizationRequest(
             request_id=charging_request.id,
             battery_capacity_kwh=vehicle.battery_capacity_kwh,
@@ -244,6 +331,9 @@ class PostgreSQLOptimizationAdapter:
             ),
             default_price_per_kwh=None,
             charge_immediately=charging_request.charge_immediately,
+            deadline_urgent=deadline_urgent,
+            allow_partial_fulfillment=True,
+            radius_fallback_used=radius_fallback_used,
         )
 
     async def _connector_models(self) -> list[ChargerConnector]:
@@ -280,28 +370,76 @@ class PostgreSQLOptimizationAdapter:
                 results.append(self.optimizer.optimize(station_request))
             except OptimizationError:
                 continue
-        ordered = sorted(
-            results,
+        if not results:
+            return []
+
+        if request.deadline_urgent:
+            candidate_by_connector = {
+                candidate.id: candidate for candidate in request.chargers
+            }
+            highest_feasible_power = max(
+                min(
+                    request.vehicle_max_power_kw,
+                    candidate_by_connector[item.connector_id].max_power_kw,
+                )
+                for item in results
+            )
+            results = [
+                item
+                for item in results
+                if min(
+                    request.vehicle_max_power_kw,
+                    candidate_by_connector[item.connector_id].max_power_kw,
+                )
+                == highest_feasible_power
+            ]
+
+        max_duration = max(
+            (item.route_duration_minutes or Decimal("0") for item in results),
+            default=Decimal("1"),
+        ) or Decimal("1")
+        max_distance = max(
+            (item.route_distance_km or Decimal("0") for item in results),
+            default=Decimal("1"),
+        ) or Decimal("1")
+        max_cost = max((item.expected_cost for item in results), default=Decimal("1")) or Decimal("1")
+        max_power = max(
+            (max(slot.planned_power_kw for slot in item.slots) for item in results),
+            default=Decimal("1"),
+        ) or Decimal("1")
+        scored: list[OptimizationResult] = []
+        for item in results:
+            fulfillment = min(
+                Decimal("1"), item.expected_final_soc / request.target_soc
+            )
+            duration = item.route_duration_minutes or max_duration
+            distance = item.route_distance_km or max_distance
+            operator_cost = item.expected_cost
+            planned_power = max(slot.planned_power_kw for slot in item.slots)
+            score = fulfillment * Decimal("55")
+            score += (Decimal("1") - duration / max_duration) * Decimal("12")
+            score += (Decimal("1") - distance / max_distance) * Decimal("8")
+            score += (Decimal("1") - operator_cost / max_cost) * Decimal("12")
+            if request.deadline_urgent:
+                score += planned_power / max_power * Decimal("13")
+            else:
+                # Flexible requests receive a small resource-efficiency bonus
+                # for meeting the deadline on a lower-power charger.
+                score += (Decimal("1") - planned_power / max_power) * Decimal("8")
+            if item.station_id in preferred_station_ids:
+                score += Decimal("7")
+            scored.append(
+                replace(item, suitability_score=score.quantize(Decimal("0.01")))
+            )
+        return sorted(
+            scored,
             key=lambda item: (
-                0 if item.station_id in preferred_station_ids else 1,
-                item.route_duration_minutes
-                if item.route_duration_minutes is not None
-                else Decimal("Infinity"),
-                item.route_distance_km
-                if item.route_distance_km is not None
-                else Decimal("Infinity"),
-                item.planned_end_time,
-                item.expected_cost,
-                -max(slot.planned_power_kw for slot in item.slots),
+                item.is_partial_fulfillment,
+                -(item.suitability_score or Decimal("0")),
+                item.route_duration_minutes or Decimal("Infinity"),
+                str(item.connector_id),
             ),
         )
-        # A station explicitly selected in chat or saved as the resident's
-        # preference is the only recommendation when it can satisfy the
-        # request. Fall back to alternatives only when it is not feasible.
-        preferred_results = [
-            item for item in ordered if item.station_id in preferred_station_ids
-        ]
-        return preferred_results or ordered
 
     async def _acquire_transaction_lock(self) -> None:
         await self.session.execute(
@@ -315,7 +453,11 @@ def optimization_result_to_schedule_create(
     *,
     recommendations: list[OptimizationResult] | None = None,
     station_names: dict[uuid.UUID, str] | None = None,
+    connector_metadata: dict[uuid.UUID, dict[str, object]] | None = None,
     charge_immediately: bool = False,
+    deadline_urgent: bool = False,
+    radius_fallback_used: bool = False,
+    requested_target_soc: Decimal | None = None,
 ) -> ChargingScheduleCreate:
     ordered_slots = sorted(result.slots, key=lambda slot: slot.start)
     slots = [
@@ -371,13 +513,38 @@ def optimization_result_to_schedule_create(
                     result.allocated_grid_energy_kwh * PEAK_RATE - result.expected_cost
                 ).quantize(COST_QUANTUM)
             ),
-            "tariff_strategy": "immediate" if charge_immediately else "cheapest_feasible_slots",
+            "is_partial_fulfillment": result.is_partial_fulfillment,
+            "requested_target_soc": str(
+                requested_target_soc
+                if requested_target_soc is not None
+                else result.expected_final_soc
+            ),
+            "deadline_urgent": deadline_urgent,
+            "radius_fallback_used": radius_fallback_used,
+            "suitability_score": (
+                str(result.suitability_score)
+                if result.suitability_score is not None
+                else None
+            ),
+            "tariff_strategy": (
+                "immediate"
+                if charge_immediately
+                else "urgent_earliest"
+                if deadline_urgent
+                else "cheapest_feasible_slots"
+            ),
             "station_recommendations": [
                 {
                     "suitability_rank": rank,
                     "station_id": str(item.station_id),
                     "station_name": (station_names or {}).get(item.station_id, "Trạm sạc"),
                     "connector_id": str(item.connector_id),
+                    "charger_id": str(item.charger_id),
+                    "charger_name": (connector_metadata or {}).get(item.connector_id, {}).get("charger_name", "Trụ sạc"),
+                    "charger_code": (connector_metadata or {}).get(item.connector_id, {}).get("charger_code"),
+                    "charger_max_power_kw": str((connector_metadata or {}).get(item.connector_id, {}).get("charger_max_power_kw", "")),
+                    "connector_number": (connector_metadata or {}).get(item.connector_id, {}).get("connector_number"),
+                    "connector_max_power_kw": str((connector_metadata or {}).get(item.connector_id, {}).get("connector_max_power_kw", "")),
                     "route_distance_km": str(item.route_distance_km) if item.route_distance_km is not None else None,
                     "route_duration_minutes": str(item.route_duration_minutes) if item.route_duration_minutes is not None else None,
                     "planned_start_time": item.planned_start_time.isoformat(),
@@ -385,6 +552,13 @@ def optimization_result_to_schedule_create(
                     "operator_energy_cost": str(item.expected_cost.quantize(COST_QUANTUM)),
                     "max_planned_power_kw": str(
                         max(slot.planned_power_kw for slot in item.slots).quantize(POWER_QUANTUM)
+                    ),
+                    "expected_final_soc": str(item.expected_final_soc.quantize(SOC_QUANTUM)),
+                    "is_partial_fulfillment": item.is_partial_fulfillment,
+                    "suitability_score": (
+                        str(item.suitability_score)
+                        if item.suitability_score is not None
+                        else None
                     ),
                     "user_energy_fee": str(
                         (item.allocated_grid_energy_kwh * USER_ENERGY_RATE).quantize(COST_QUANTUM)

@@ -39,6 +39,8 @@ class AgentState(TypedDict, total=False):
     # Structured information extracted from conversation
     extracted_data: dict[str, Any]
     missing_fields: list[str]
+    vehicle_options: list[dict[str, Any]]
+    validation_message: Optional[str]
 
     # Results returned by backend/service tools
     tool_result: Optional[dict[str, Any]]

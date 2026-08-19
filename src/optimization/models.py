@@ -77,12 +77,14 @@ class OptimizationRequest:
     charger_load_windows: tuple[ChargerLoadWindow, ...] = ()
     tariff_windows: tuple[TariffWindow, ...] = ()
     default_price_per_kwh: Decimal | None = None
-    slot_minutes: int = 30
     charge_immediately: bool = False
+    deadline_urgent: bool = False
+    allow_partial_fulfillment: bool = True
+    radius_fallback_used: bool = False
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateSlot:
+class CandidateInterval:
     start: datetime
     end: datetime
     available_grid_power_kw: Decimal
@@ -115,4 +117,6 @@ class OptimizationResult:
     route_distance_km: Decimal | None = None
     route_duration_minutes: Decimal | None = None
     route_source: str | None = None
+    is_partial_fulfillment: bool = False
+    suitability_score: Decimal | None = None
     method: str = "heuristic_cheapest_first"
