@@ -205,6 +205,50 @@ class OfferIdentity:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingOffer:
+    """Typed reference to one offer published by a previous verified result."""
+
+    identity: OfferIdentity
+    snapshot_minute: int
+    source_sequence_or_version: str
+    evidence_ref: EvidenceRef
+
+    def __post_init__(self) -> None:
+        if self.snapshot_minute < 0 or not self.source_sequence_or_version:
+            raise AgentFoundationError("pending offer snapshot and source version are required")
+        if self.evidence_ref.evidence_kind is not EvidenceKind.VERIFIED_OPTIMIZER:
+            raise AgentFoundationError("pending offer requires verified optimizer evidence")
+        if self.evidence_ref.source_sequence_or_version != self.source_sequence_or_version:
+            raise AgentFoundationError("pending offer evidence must match its exact source version")
+        if self.evidence_ref.evidence_id != f"offer:{self.identity.station_id}":
+            raise AgentFoundationError("pending offer evidence must name its exact station offer")
+
+
+@dataclass(frozen=True, slots=True)
+class PendingApproval:
+    """Exact identity of one proposed constraint relaxation awaiting approval."""
+
+    approval_id: str
+    request_id: str
+    constraint_name: str
+    old_value: str | int | float | bool | tuple[str, ...]
+    proposed_value: str | int | float | bool | tuple[str, ...]
+    evidence_refs: tuple[EvidenceRef, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.approval_id or not self.request_id or not self.constraint_name:
+            raise AgentFoundationError("pending approval identity must not be empty")
+        if not isinstance(self.old_value, (str, int, float, bool, tuple)):
+            raise AgentFoundationError("pending approval old value is not typed")
+        if not isinstance(self.proposed_value, (str, int, float, bool, tuple)):
+            raise AgentFoundationError("pending approval proposed value is not typed")
+        _validate_constraint_value(self.old_value, "pending approval old value")
+        _validate_constraint_value(self.proposed_value, "pending approval proposed value")
+        if self.old_value == self.proposed_value:
+            raise AgentFoundationError("pending approval must describe an actual change")
+
+
+@dataclass(frozen=True, slots=True)
 class VerifiedAllocation:
     assignments: tuple[SessionAssignment, ...]
     charging_slices: tuple[ChargingSlice, ...]
@@ -263,6 +307,10 @@ class ActionProposal:
             EvidenceKind.VERIFIED_OPTIMIZER,
             "ActionProposal",
         )
+        if any(
+            reference.source_sequence_or_version != self.source_sequence_or_version for reference in self.evidence_refs
+        ):
+            raise AgentFoundationError("ActionProposal evidence must come from its exact source version")
         _validate_allocation_identity(self.exact_verified_allocation, self.offer_identity)
         if not any(
             record.reference in self.evidence_refs
@@ -299,7 +347,23 @@ class AgentWorkingState:
     grounded_constraints: tuple[GroundedConstraint, ...]
     pending_clarification: str | None
     latest_referenced_result: EvidenceRef | None
-    pending_approval: str | None
+    pending_approval: PendingApproval | None
+    trusted_request_id: str | None = None
+    pending_offers: tuple[PendingOffer, ...] = ()
+    latest_action_proposal: ActionProposal | None = None
+    pending_approvals: tuple[PendingApproval, ...] = ()
+
+    @property
+    def pending_offer(self) -> PendingOffer | None:
+        """Convenience view for the only pending offer, when it is unambiguous."""
+        return self.pending_offers[0] if len(self.pending_offers) == 1 else None
+
+    @property
+    def all_pending_approvals(self) -> tuple[PendingApproval, ...]:
+        """Return every approval identity without allowing implicit carry-forward."""
+        if self.pending_approvals:
+            return self.pending_approvals
+        return () if self.pending_approval is None else (self.pending_approval,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,6 +463,13 @@ def _require_unique_names(items: tuple[object, ...], label: str) -> None:
     names = [getattr(item, "name") for item in items]
     if len(names) != len(set(names)):
         raise AgentFoundationError(f"{label} must have unique names")
+
+
+def _validate_constraint_value(value: object, label: str) -> None:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise AgentFoundationError(f"{label} must be finite")
+    if isinstance(value, tuple) and any(not isinstance(item, str) or not item for item in value):
+        raise AgentFoundationError(f"{label} tuple must contain non-empty text identities")
 
 
 def _validate_evidence_support(

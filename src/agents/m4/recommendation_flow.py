@@ -15,7 +15,10 @@ from src.agents.m4.authoritative_state import AuthoritativeNetworkState, Authori
 from src.agents.m4.contracts import (
     AgentFoundationError,
     AgentWorkingState,
+    EvidenceKind,
     EvidenceRef,
+    OfferIdentity,
+    PendingOffer,
     ToolArgument,
     ToolCallProposal,
     WorkflowStage,
@@ -166,7 +169,12 @@ class RecommendationAgent:
             RecommendationOutcomeKind.GROUNDED_RECOMMENDATION,
             RecommendationStage.DONE,
             trace.stages,
-            _working_state(outcome, turn.utterance, reply.grounded_message.evidence_refs[0]),
+            _working_state(
+                outcome,
+                turn.utterance,
+                reply.grounded_message.evidence_refs[0],
+                tool_result,
+            ),
             None,
             reply,
             None,
@@ -278,6 +286,7 @@ def _working_state(
     outcome: GroundingOutcome | None,
     utterance: str,
     latest_result: EvidenceRef | None,
+    tool_result: RecommendationToolResult | None = None,
 ) -> AgentWorkingState:
     """Build short-term workflow context; it never carries authoritative runtime payload."""
     if outcome is None:
@@ -286,4 +295,20 @@ def _working_state(
     goal = f"{outcome.intent_kind.value}:{request_id}" if request_id else outcome.intent_kind.value
     constraints = outcome.intent.all_constraints if outcome.intent is not None else ()
     pending = outcome.clarification.question if outcome.clarification is not None else None
-    return AgentWorkingState(goal, constraints, pending, latest_result, None)
+    pending_offers: tuple[PendingOffer, ...] = ()
+    trusted_request_id = outcome.request_id
+    if tool_result is not None:
+        pending_offers = tuple(
+            PendingOffer(
+                OfferIdentity(outcome.request_id, offer.station_id, f"{outcome.request_id}:{offer.station_id}"),
+                tool_result.state.current_minute,
+                tool_result.state.source_sequence_or_version,
+                EvidenceRef(
+                    f"offer:{offer.station_id}",
+                    EvidenceKind.VERIFIED_OPTIMIZER,
+                    tool_result.state.source_sequence_or_version,
+                ),
+            )
+            for offer in tool_result.result.offers
+        )
+    return AgentWorkingState(goal, constraints, pending, latest_result, None, trusted_request_id, pending_offers)
