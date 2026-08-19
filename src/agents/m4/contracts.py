@@ -487,9 +487,13 @@ def _validate_evidence_support(
 def _render_grounded_message(
     evidence_kind: EvidenceKind, factual_fields: tuple[FactualField, ...], numerical_fields: tuple[NumericalField, ...]
 ) -> str:
-    ordered = [f"{item.name}={item.value}" for item in factual_fields]
+    template = next((item.value for item in factual_fields if item.name == "notification_template"), None)
+    ordered = [f"{item.name}={item.value}" for item in factual_fields if item.name != "notification_template"]
     ordered.extend(f"{item.name}={item.value}" for item in numerical_fields)
-    rendered = "; ".join(ordered) or "grounded evidence available"
+    context = "; ".join(ordered)
+    rendered = str(template) if isinstance(template, str) else "grounded evidence available"
+    if context:
+        rendered = f"{rendered} | {context}" if isinstance(template, str) else context
     return f"COUNTERFACTUAL: {rendered}" if evidence_kind is EvidenceKind.COUNTERFACTUAL else rendered
 
 

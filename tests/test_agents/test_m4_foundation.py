@@ -32,12 +32,17 @@ from src.agents.m4.contracts import (
     create_action_proposal,
 )
 from src.agents.m4.notifications import (
+    DeliveryOutcomeKind,
     InMemoryNotificationAdapter,
+    NotificationChannel,
     NotificationDispatcher,
     NotificationPolicy,
+    NotificationRoute,
     NotificationRule,
     NotificationSeverity,
+    NotificationStatus,
     NotificationType,
+    ProactiveNotificationService,
 )
 from src.agents.m4.policy import ToolDefinition, ToolPolicy
 from src.agents.m4.provider import AgentPrompt, AgentResponse, ScriptedLLM
@@ -372,24 +377,14 @@ def test_direct_action_proposal_enforces_currency_and_later_staleness() -> None:
 
 def test_duplicate_event_notification_is_delivered_once_per_process() -> None:
     event = _event()
-    message = _runtime_message()
     adapter = InMemoryNotificationAdapter()
-    dispatcher = NotificationDispatcher(adapter)
-    policy = NotificationPolicy(
-        (
-            NotificationRule(
-                OperationsEventType.RUNTIME_TRANSITION_RESULT,
-                "ATTENTION",
-                NotificationType.OPERATIONS_ATTENTION,
-                NotificationSeverity.WARNING,
-                True,
-            ),
-        )
-    )
-    notification = policy.create(event, "ATTENTION", "operator-1", "console", message)
+    service = ProactiveNotificationService(NotificationPolicy.mvp(), NotificationDispatcher(adapter))
+    route = NotificationRoute("operator-1", NotificationChannel.IN_MEMORY)
+    first = service.handle(event, route)
+    duplicate = service.handle(event, route)
 
-    assert dispatcher.dispatch(notification)
-    assert not dispatcher.dispatch(notification)
+    assert first.kind is DeliveryOutcomeKind.DELIVERED
+    assert duplicate.kind is DeliveryOutcomeKind.DUPLICATE_SUPPRESSED
     assert len(adapter.delivered) == 1
 
 
@@ -399,18 +394,16 @@ def test_llm_cannot_override_notification_severity() -> None:
         (
             NotificationRule(
                 OperationsEventType.RUNTIME_TRANSITION_RESULT,
-                "ATTENTION",
+                NotificationStatus.RUNTIME_APPLIED.value,
                 NotificationType.OPERATIONS_ATTENTION,
                 NotificationSeverity.CRITICAL,
                 True,
             ),
         )
     )
-
-    notification = policy.create(event, "ATTENTION", "operator-1", "console", _runtime_message())
-
-    assert notification.severity is NotificationSeverity.CRITICAL
-    assert notification.requires_user_action
+    decision = policy.decide(event)
+    assert decision.severity is NotificationSeverity.CRITICAL
+    assert decision.requires_user_action
 
 
 def test_notification_has_no_runtime_mutation_input_or_effect() -> None:
@@ -428,21 +421,8 @@ def test_notification_has_no_runtime_mutation_input_or_effect() -> None:
     )
     before = deepcopy(snapshot)
     adapter = InMemoryNotificationAdapter()
-    policy = NotificationPolicy(
-        (
-            NotificationRule(
-                OperationsEventType.RUNTIME_TRANSITION_RESULT,
-                "ATTENTION",
-                NotificationType.OPERATIONS_ATTENTION,
-                NotificationSeverity.INFO,
-                False,
-            ),
-        )
-    )
-
-    NotificationDispatcher(adapter).dispatch(
-        policy.create(event, "ATTENTION", "operator-1", "console", _runtime_message())
-    )
+    service = ProactiveNotificationService(NotificationPolicy.mvp(), NotificationDispatcher(adapter))
+    service.handle(event, NotificationRoute("operator-1", NotificationChannel.IN_MEMORY))
 
     assert snapshot == before
     assert len(adapter.delivered) == 1
