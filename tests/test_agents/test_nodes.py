@@ -48,6 +48,214 @@ async def test_explicit_schedule_intent_clears_pending_request_state(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_explicit_new_charge_clears_pending_charge_vehicle_and_soc(
+    monkeypatch,
+) -> None:
+    old_vehicle_id = uuid.uuid4()
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="create_charging_request"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "intent": "create_charging_request",
+            "messages": [nodes.HumanMessage(content="sạc xe ngay")],
+            "vehicle_id": old_vehicle_id,
+            "vehicle_options": [{"id": str(old_vehicle_id)}],
+            "extracted_data": {
+                "vehicle_id": old_vehicle_id,
+                "current_soc": 80,
+            },
+            "missing_fields": ["target_soc"],
+            "next_action": "wait_for_user",
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert result["vehicle_id"] is None
+    assert result["vehicle_options"] == []
+    assert result["extracted_data"] == {}
+    assert result["missing_fields"] == []
+
+
+@pytest.mark.asyncio
+async def test_charge_extraction_reads_only_latest_user_message(monkeypatch) -> None:
+    structured = AsyncMock(
+        return_value=nodes.ChargingRequestExtraction(
+            current_soc=50,
+            target_soc=70,
+        )
+    )
+    monkeypatch.setattr(nodes, "_structured", structured)
+
+    result = await nodes.extract_charging_request_node(
+        {
+            "messages": [
+                nodes.HumanMessage(content="sạc từ 80 lên 90"),
+                nodes.AIMessage(content="Bạn muốn tạo yêu cầu khác không?"),
+                nodes.HumanMessage(content="sạc từ 50-70"),
+            ],
+            "extracted_data": {"charge_immediately": True},
+        }
+    )
+
+    extraction_state = structured.await_args.args[0]
+    assert len(extraction_state["messages"]) == 1
+    assert extraction_state["messages"][0].content == "sạc từ 50-70"
+    assert result["extracted_data"] == {
+        "charge_immediately": True,
+        "current_soc": 50,
+        "target_soc": 70,
+    }
+
+
+@pytest.mark.asyncio
+async def test_explicit_soc_range_overrides_stale_or_incomplete_extraction(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.ChargingRequestExtraction(target_soc=70)
+        ),
+    )
+
+    result = await nodes.extract_charging_request_node(
+        {
+            "messages": [nodes.HumanMessage(content="sạc từ 50-70")],
+            "extracted_data": {"current_soc": 80},
+        }
+    )
+
+    assert result["extracted_data"]["current_soc"] == 50
+    assert result["extracted_data"]["target_soc"] == 70
+
+
+@pytest.mark.asyncio
+async def test_soc_pair_preserves_pending_create_intent(monkeypatch) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="update_charging_request"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "intent": "create_charging_request",
+            "messages": [nodes.HumanMessage(content="sạc từ 80 lên 50")],
+            "vehicle_id": uuid.uuid4(),
+            "extracted_data": {"charge_immediately": True},
+            "missing_fields": ["current_soc", "target_soc"],
+            "next_action": "wait_for_user",
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert "extracted_data" not in result
+    assert "vehicle_id" not in result
+
+
+@pytest.mark.asyncio
+async def test_target_phrase_preserves_pending_create_intent(monkeypatch) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="update_charging_request"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "intent": "create_charging_request",
+            "messages": [nodes.HumanMessage(content="sạc lên 50")],
+            "vehicle_id": uuid.uuid4(),
+            "extracted_data": {"current_soc": 90},
+            "missing_fields": ["target_soc", "charging_preference"],
+            "next_action": "wait_for_user",
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert "extracted_data" not in result
+    assert "vehicle_id" not in result
+
+
+@pytest.mark.asyncio
+async def test_plain_soc_pair_does_not_imply_immediate_charging(monkeypatch) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.ChargingRequestExtraction(
+                current_soc=10,
+                target_soc=100,
+                charge_immediately=True,
+            )
+        ),
+    )
+
+    extracted_result = await nodes.extract_charging_request_node(
+        {
+            "messages": [nodes.HumanMessage(content="sạc từ 10 lên 100")],
+            "missing_fields": [
+                "current_soc",
+                "target_soc",
+                "charging_preference",
+            ],
+            "extracted_data": {},
+        }
+    )
+    validated_result = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "extracted_data": extracted_result["extracted_data"],
+        }
+    )
+
+    assert "charge_immediately" not in extracted_result["extracted_data"]
+    assert "charging_preference" in validated_result["missing_fields"]
+    assert validated_result["next_action"] == "ask_missing_information"
+
+
+@pytest.mark.asyncio
+async def test_single_soc_answer_fills_only_the_field_currently_missing(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.ChargingRequestExtraction(current_soc=50)
+        ),
+    )
+
+    result = await nodes.extract_charging_request_node(
+        {
+            "messages": [nodes.HumanMessage(content="50")],
+            "missing_fields": ["target_soc", "charging_preference"],
+            "extracted_data": {"current_soc": 90},
+        }
+    )
+
+    assert result["extracted_data"]["current_soc"] == 90
+    assert result["extracted_data"]["target_soc"] == 50
+
+
+@pytest.mark.asyncio
 async def test_soc_answer_cannot_be_misrouted_as_sensitive_action(monkeypatch) -> None:
     monkeypatch.setattr(
         nodes,
@@ -263,6 +471,25 @@ async def test_validation_accepts_immediate_charging_without_deadline() -> None:
 
     assert result["missing_fields"] == []
     assert result["next_action"] == "create_charging_request"
+
+
+@pytest.mark.asyncio
+async def test_validation_rejects_target_not_above_current_soc() -> None:
+    result = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "extracted_data": {
+                "current_soc": 90,
+                "target_soc": 80,
+                "charge_immediately": True,
+            },
+        }
+    )
+
+    assert result["missing_fields"] == ["target_soc"]
+    assert "target_soc" not in result["extracted_data"]
+    assert "lớn hơn mức pin hiện tại 90%" in result["validation_message"]
+    assert result["next_action"] == "ask_missing_information"
 
 
 @pytest.mark.asyncio
@@ -639,6 +866,38 @@ async def test_explain_schedule_reports_backend_total_without_hourly_breakdown()
 
 
 @pytest.mark.asyncio
+async def test_explain_urgent_schedule_tells_resident_to_leave_now(monkeypatch) -> None:
+    llm = SimpleNamespace(
+        ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất."))
+    )
+    monkeypatch.setattr(nodes, "_llm", lambda config: llm)
+
+    result = await nodes.explain_schedule_node(
+        {
+            "messages": [nodes.HumanMessage(content="Sạc từ 10 lên 100, 19:30 lấy")],
+            "optimization_result": {
+                "ok": True,
+                "data": {
+                    "route_duration_minutes": "1.15",
+                    "expected_final_soc": "85.32",
+                    "optimization_reason": {
+                        "deadline_urgent": True,
+                        "is_partial_fulfillment": True,
+                        "requested_target_soc": "100",
+                        "station_recommendations": [],
+                    },
+                },
+            },
+        }
+    )
+
+    answer = result["messages"][0].content
+    assert "dự kiến đạt tối đa 85.32%" in answer
+    assert "xác nhận lịch và di chuyển tới trạm ngay" in answer
+    assert "khoảng 1.15 phút" in answer
+
+
+@pytest.mark.asyncio
 async def test_list_user_vehicles_uses_authenticated_tool_data(monkeypatch) -> None:
     tool = AsyncMock(
         return_value={
@@ -688,6 +947,33 @@ async def test_resolve_vehicle_matches_follow_up_name(monkeypatch) -> None:
     assert result["vehicle_id"] == selected_id
     assert result["missing_fields"] == []
     assert result["next_action"] == "validate_required_data"
+    assert tool.await_args.args[0]["available_for_new_request"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_vehicle_number_uses_the_options_already_shown(monkeypatch) -> None:
+    first_id = uuid.uuid4()
+    second_id = uuid.uuid4()
+    tool = AsyncMock(side_effect=AssertionError("vehicle list must not be queried again"))
+    monkeypatch.setattr(nodes, "list_user_vehicles", SimpleNamespace(ainvoke=tool))
+
+    result = await nodes.resolve_vehicle_node(
+        {
+            "user_id": uuid.uuid4(),
+            "messages": [nodes.HumanMessage(content="2")],
+            "missing_fields": ["vehicle_id"],
+            "vehicle_options": [
+                {"id": str(first_id), "name": "VF 9 Plus", "license_plate": "30A-123.45"},
+                {"id": str(second_id), "name": "Nerio Green", "license_plate": "36A-036.63"},
+            ],
+            "extracted_data": {},
+        },
+        {"configurable": {"db": object()}},
+    )
+
+    assert result["vehicle_id"] == second_id
+    assert result["extracted_data"]["vehicle_id"] == second_id
+    tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -722,6 +1008,38 @@ async def test_resolve_vehicle_recognizes_model_in_initial_sentence(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_resolve_vehicle_matches_compact_vf6_model_in_full_request(monkeypatch) -> None:
+    vf6_id = uuid.uuid4()
+    monkeypatch.setattr(
+        nodes,
+        "list_user_vehicles",
+        SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={
+                    "ok": True,
+                    "data": [
+                        {"id": str(vf6_id), "name": "VinFast VF 6", "license_plate": "36X-366.66"},
+                        {"id": str(uuid.uuid4()), "name": "VinFast VF 8 Plus", "license_plate": "36A-036.36"},
+                    ],
+                }
+            )
+        ),
+    )
+
+    result = await nodes.resolve_vehicle_node(
+        {
+            "user_id": uuid.uuid4(),
+            "messages": [nodes.HumanMessage(content="sạc xe VF 6")],
+            "extracted_data": {},
+        },
+        {"configurable": {"db": object()}},
+    )
+
+    assert result["vehicle_id"] == vf6_id
+    assert result["next_action"] == "validate_required_data"
+
+
+@pytest.mark.asyncio
 async def test_vehicle_question_lists_trusted_options_without_requesting_ids() -> None:
     result = await nodes.ask_missing_information_node(
         {
@@ -738,6 +1056,46 @@ async def test_vehicle_question_lists_trusted_options_without_requesting_ids() -
     content = result["messages"][0].content
     assert "VinFast VF9" in content and "Maybach S680" in content
     assert "ID" not in content
+
+
+@pytest.mark.asyncio
+async def test_new_charge_with_multiple_available_vehicles_requires_selection(
+    monkeypatch,
+) -> None:
+    vehicles = [
+        {
+            "id": str(uuid.uuid4()),
+            "name": "VF 9 Plus",
+            "license_plate": "30A-123.45",
+        },
+        {
+            "id": str(uuid.uuid4()),
+            "name": "Nerio Green",
+            "license_plate": "36A-036.63",
+        },
+    ]
+    monkeypatch.setattr(
+        nodes,
+        "list_user_vehicles",
+        SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={"ok": True, "data": vehicles}
+            )
+        ),
+    )
+
+    result = await nodes.resolve_vehicle_node(
+        {
+            "user_id": uuid.uuid4(),
+            "messages": [nodes.HumanMessage(content="sạc xe ngay")],
+            "extracted_data": {"charge_immediately": True},
+        },
+        {"configurable": {"db": object()}},
+    )
+
+    assert result["missing_fields"] == ["vehicle_id"]
+    assert result["vehicle_options"] == vehicles
+    assert result["next_action"] == "ask_missing_information"
 
 
 @pytest.mark.asyncio
@@ -812,6 +1170,46 @@ async def test_resolve_update_matches_compact_vehicle_model(monkeypatch) -> None
     )
 
     assert result["charging_request_id"] == selected_id
+
+
+@pytest.mark.asyncio
+async def test_update_validation_uses_user_provided_request_soc(
+    monkeypatch,
+) -> None:
+    request_id = uuid.uuid4()
+    active_tool = AsyncMock(
+        return_value={
+            "ok": True,
+            "data": [
+                {
+                    "request_id": str(request_id),
+                    "current_soc": "90.00",
+                    "status": "charging",
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        nodes,
+        "get_active_charging_session",
+        SimpleNamespace(ainvoke=active_tool),
+    )
+
+    result = await nodes.validate_charging_request_update_node(
+        {
+            "user_id": uuid.uuid4(),
+            "charging_request_id": request_id,
+            "extracted_data": {"target_soc": 80},
+            "tool_result": {"ok": True, "data": {"current_soc": "10.00"}},
+        },
+        {"configurable": {"db": object()}},
+    )
+
+    assert result["missing_fields"] == []
+    assert result["extracted_data"]["target_soc"] == 80
+    assert result["validation_message"] is None
+    assert result["next_action"] == "update_charging_request"
+    active_tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -901,6 +1299,7 @@ async def test_update_confirmed_request_routes_through_approval(monkeypatch) -> 
                             "id": str(session_id),
                             "request_id": str(request_id),
                             "status": "starting",
+                            "current_soc": "90.00",
                             "current_power_kw": "0",
                         }
                     ],
@@ -913,14 +1312,14 @@ async def test_update_confirmed_request_routes_through_approval(monkeypatch) -> 
         {
             "user_id": uuid.uuid4(),
             "charging_request_id": request_id,
-            "extracted_data": {"target_soc": 95},
+            "extracted_data": {"target_soc": 80},
         },
         {"configurable": {"db": object()}},
     )
 
     assert result["next_action"] == "create_approval_request"
     assert result["pending_action"]["action_type"] == "reschedule"
-    assert result["pending_action"]["proposed_value"]["target_soc"] == "95"
+    assert result["pending_action"]["proposed_value"]["target_soc"] == "80"
 
 
 @pytest.mark.asyncio

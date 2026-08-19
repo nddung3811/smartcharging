@@ -1,13 +1,16 @@
 import uuid
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import src.services.approval_request as approval_module
+import src.services.charging_request as charging_request_module
 from src.db.models.approval_request import ApprovalActionType, ApprovalStatus
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingScheduleStatus
+from src.db.models.charging_session import ChargingSessionStatus
 from src.models.schemas.approval_request import ApprovalRequestCreate
 from src.services.approval_request import ApprovalRequestService
 
@@ -29,19 +32,21 @@ async def test_approval_notification_links_to_originating_conversation(
         trigger_reason=None,
         trigger_context=None,
     )
-    service.users.get_active_by_id = AsyncMock(return_value=SimpleNamespace(id=user_id))
+    service.users.get_active_by_id = AsyncMock(
+        return_value=SimpleNamespace(id=user_id)
+    )
     service.approvals.create = AsyncMock(return_value=approval)
     notification_create = AsyncMock()
     audit_append = AsyncMock()
     monkeypatch.setattr(
         approval_module,
         "NotificationService",
-        lambda _: SimpleNamespace(create=notification_create),
+        lambda session: SimpleNamespace(create=notification_create),
     )
     monkeypatch.setattr(
         approval_module,
         "AuditLogService",
-        lambda _: SimpleNamespace(append=audit_append),
+        lambda session: SimpleNamespace(append=audit_append),
     )
 
     await service.create(
@@ -86,19 +91,20 @@ async def test_approved_stop_with_cancel_flag_cancels_request_and_schedule(
     )
     charging_request = SimpleNamespace(id=request_id)
     schedule = SimpleNamespace(
-        id=schedule_id, status=ChargingScheduleStatus.ACTIVE
+        id=schedule_id,
+        status=ChargingScheduleStatus.ACTIVE,
     )
     session_update = AsyncMock()
     audit_append = AsyncMock()
     monkeypatch.setattr(
         approval_module,
         "ChargingSessionService",
-        lambda _: SimpleNamespace(update=session_update),
+        lambda session: SimpleNamespace(update=session_update),
     )
     monkeypatch.setattr(
         approval_module,
         "AuditLogService",
-        lambda _: SimpleNamespace(append=audit_append),
+        lambda session: SimpleNamespace(append=audit_append),
     )
     service.sessions.get_by_id = AsyncMock(return_value=charging_session)
     service.requests.get_by_id = AsyncMock(return_value=charging_request)
@@ -110,8 +116,62 @@ async def test_approved_stop_with_cancel_flag_cancels_request_and_schedule(
     await service._execute_session_action(approval)
 
     service.requests.update_status.assert_awaited_once_with(
-        charging_request, ChargingRequestStatus.CANCELLED
+        charging_request,
+        ChargingRequestStatus.CANCELLED,
     )
     service.schedules.update_status.assert_awaited_once_with(
-        schedule, ChargingScheduleStatus.CANCELLED
+        schedule,
+        ChargingScheduleStatus.CANCELLED,
     )
+
+
+@pytest.mark.asyncio
+async def test_reschedule_target_is_compared_with_user_provided_request_soc(
+    monkeypatch,
+) -> None:
+    service = ApprovalRequestService(MagicMock())
+    request_id = uuid.uuid4()
+    session_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    charging_session = SimpleNamespace(
+        id=session_id,
+        request_id=request_id,
+        status=ChargingSessionStatus.CHARGING,
+        current_soc=Decimal("90"),
+    )
+    charging_request = SimpleNamespace(
+        id=request_id,
+        current_soc=Decimal("10"),
+    )
+    approval = SimpleNamespace(
+        id=uuid.uuid4(),
+        charging_session_id=session_id,
+        proposed_value={"target_soc": "80"},
+        user_id=user_id,
+        action_type=ApprovalActionType.RESCHEDULE,
+    )
+    charging_request_service = SimpleNamespace(update=AsyncMock())
+    audit_service = SimpleNamespace(append=AsyncMock())
+    service.sessions.get_by_id = AsyncMock(return_value=charging_session)
+    service.sessions.update = AsyncMock(return_value=charging_session)
+    service.requests.get_by_id = AsyncMock(return_value=charging_request)
+    service.approvals.mark_executed = AsyncMock()
+    monkeypatch.setattr(
+        charging_request_module,
+        "ChargingRequestService",
+        lambda session: charging_request_service,
+    )
+    monkeypatch.setattr(
+        approval_module,
+        "AuditLogService",
+        lambda session: audit_service,
+    )
+
+    await service._execute_reschedule(approval)
+
+    update_call = charging_request_service.update.await_args
+    assert update_call.args[:2] == (request_id, user_id)
+    assert update_call.args[2].target_soc == Decimal("80")
+    assert update_call.kwargs["approval_granted"] is True
+    session_values = service.sessions.update.await_args.args[1]
+    assert session_values["target_soc"] == Decimal("80")
