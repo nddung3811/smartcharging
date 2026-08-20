@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/domain";
+import { resolveSessionEquipment } from "@/lib/charging-session";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LoadingBlock } from "@/components/AsyncState";
@@ -15,10 +16,10 @@ export default function ChargingPage() {
 
   const load = useCallback(async () => {
     try {
-      const [sessions, requests, schedules, vehicles] = await Promise.all([
-        api.mySessions(), api.requests(), api.mySchedules(), api.vehicles(),
+      const [sessions, requests, schedules, vehicles, stations] = await Promise.all([
+        api.mySessions(), api.requests(), api.mySchedules(), api.vehicles(), api.stations(),
       ]);
-      setData({ sessions, requests, schedules, vehicles });
+      setData({ sessions, requests, schedules, vehicles, stations });
       const resolved = await Promise.all(
         sessions.map(async (session) => {
           try { return [session.id, await api.sessionSummary(session.id)]; }
@@ -70,6 +71,7 @@ export default function ChargingPage() {
           key={session.id}
           session={session}
           vehicle={vehicleById[session.vehicle_id]}
+          equipment={resolveSessionEquipment(session, data.stations)}
           summary={summaries[session.id]}
           busy={busy}
           onPlug={plugSession}
@@ -87,7 +89,7 @@ export default function ChargingPage() {
   </>;
 }
 
-function SessionCard({ session, vehicle, summary, busy, onPlug, onUnplug }) {
+function SessionCard({ session, vehicle, equipment, summary, busy, onPlug, onUnplug }) {
   const waiting = session.status === "starting";
   const plugged = Boolean(session.plugged_at);
   const full = session.status === "charge_finished";
@@ -100,7 +102,7 @@ function SessionCard({ session, vehicle, summary, busy, onPlug, onUnplug }) {
         : reached ? "Đã đạt mức yêu cầu · tiếp tục sạc đến 100%"
           : "Đang sạc tự động";
   return <section className="card live-charge-card">
-    <div className="card-header"><div><span className="overline">{vehicle?.vehicle_model?.display_name || "XE ĐIỆN"}</span><h2>{title}</h2><small>{vehicle?.license_plate || "Chưa có biển số"} · Session {session.id.slice(0, 8)}</small></div><StatusBadge status={session.status} /></div>
+    <div className="card-header"><div><span className="overline">{vehicle?.vehicle_model?.display_name || "XE ĐIỆN"}</span><h2>{title}</h2><small>{vehicle?.license_plate || "Chưa có biển số"} · {equipment.stationName}</small><small>{equipment.chargerName}{equipment.chargerPowerKw == null ? "" : ` · công suất tối đa ${formatNumber(equipment.chargerPowerKw, " kW")}`} · Session {session.id.slice(0, 8)}</small></div><StatusBadge status={session.status} /></div>
     <div className="dashboard-grid"><Metric label="SoC hiện tại" value={formatNumber(session.current_soc, "%")} /><Metric label="Công suất" value={formatNumber(session.current_power_kw, " kW")} /><Metric label="Đã nạp" value={formatNumber(session.delivered_energy_kwh, " kWh")} /><Metric label="Tổng tạm tính" value={formatNumber(summary?.estimated_current_total, " đ")} /></div>
     <div className="power-bar"><i style={{ width: `${Math.min(Number(session.current_soc || 0), 100)}%` }} /></div>
     <p>{waiting

@@ -35,9 +35,15 @@ export function AppShell({ children, operator = false, admin = false }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatConversationId, setChatConversationId] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const operatorView = operator === true || (
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
+  const mapMode = !operatorView && pathname === "/dashboard";
+
+  useEffect(() => {
+    setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
+  }, []);
 
   useEffect(() => {
     if (loading) return;
@@ -96,11 +102,24 @@ export function AppShell({ children, operator = false, admin = false }) {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}`}>
       <aside className="sidebar">
         <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
           <LogoMark /><span>SmartCharging</span>
         </Link>
+        <button
+          type="button"
+          className="sidebar-collapse-button"
+          aria-label={sidebarCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+          title={sidebarCollapsed ? "Mở rộng" : "Thu gọn"}
+          onClick={() => setSidebarCollapsed((current) => {
+            const next = !current;
+            localStorage.setItem("smartcharging:sidebar-collapsed", next ? "1" : "0");
+            return next;
+          })}
+        >
+          <NavIcon name="list" />
+        </button>
         <div className="side-label">{operatorView ? "VẬN HÀNH HỆ THỐNG" : "DÀNH CHO CƯ DÂN"}</div>
         <nav aria-label="Điều hướng chính">
           {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} />)}

@@ -24,6 +24,11 @@ export function ScheduleCard({ schedule, busy = false }) {
         <div className="summary-item"><small>SoC dự kiến</small><strong>{formatNumber(schedule.expected_final_soc, "%")}</strong></div>
         <div className="summary-item"><small>Tổng tiền điện dự kiến</small><strong>{schedule.expected_cost == null ? "Chưa xác định" : formatNumber(schedule.expected_cost, " đ")}</strong></div>
       </div>
+      {schedule.optimization_reason?.is_partial_fulfillment && (
+        <div className="alert alert-warning">
+          Deadline hiện tại không đủ để đạt {schedule.optimization_reason.requested_target_soc}%. Hệ thống đã chọn trụ nhanh nhất khả dụng và dự kiến đạt tối đa {formatNumber(schedule.expected_final_soc, "%")}.
+        </div>
+      )}
       {schedule.status === "proposed" && recommendations.length > 0 && (
         <div className="station-recommendations">
           <div className="card-header"><h2>Chọn trạm phù hợp</h2><small>{recommendations.length} đề xuất</small></div>
@@ -35,7 +40,7 @@ export function ScheduleCard({ schedule, busy = false }) {
               disabled={busy}
               onClick={() => showOnMap(item.station_id)}
             >
-              <span><strong>{index + 1}. {item.station_name}</strong><small>{item.route_distance_km == null ? "Chưa có dữ liệu tuyến đường" : `${formatNumber(item.route_distance_km, " km")} · ${formatNumber(item.route_duration_minutes, " phút")}`}</small></span>
+              <span><strong>{index + 1}. {item.station_name}</strong><small>{item.charger_name || item.charger_code || "Trụ sạc"} · {formatNumber(item.charger_max_power_kw || item.max_planned_power_kw, " kW")}</small><small>{item.route_distance_km == null ? "Chưa có dữ liệu tuyến đường" : `${formatNumber(item.route_distance_km, " km")} · ${formatNumber(item.route_duration_minutes, " phút")}`}</small></span>
               <span><small>Bắt đầu · công suất</small><strong>{formatDateTime(item.planned_start_time)} · {formatNumber(item.max_planned_power_kw, " kW")}</strong></span>
               <span><small>Giá người dùng</small><strong>{formatNumber(item.user_energy_fee, " đ")}</strong></span>
             </button>

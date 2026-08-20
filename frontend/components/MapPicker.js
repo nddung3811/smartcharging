@@ -105,7 +105,26 @@ export function MapPicker({
         .setLngLat([Number(station.longitude), Number(station.latitude)])
         .addTo(map);
     });
-    if (!validCoordinate(latitude, longitude) && stations.length) {
+    if (highlighted.size) {
+      const bounds = new mapboxgl.LngLatBounds();
+      stations
+        .filter((station) => highlighted.has(String(station.id)))
+        .forEach((station) => {
+          const lat = Number(station.latitude);
+          const lon = Number(station.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) bounds.extend([lon, lat]);
+        });
+      if (!bounds.isEmpty()) {
+        const mobile = containerRef.current?.clientWidth < 620;
+        map.fitBounds(bounds, {
+          padding: mobile
+            ? { top: 80, right: 35, bottom: 260, left: 35 }
+            : { top: 80, right: 430, bottom: 80, left: 80 },
+          maxZoom: 14,
+          duration: 550,
+        });
+      }
+    } else if (!validCoordinate(latitude, longitude) && stations.length) {
       const bounds = new mapboxgl.LngLatBounds();
       stations.forEach((station) => {
         const lat = Number(station.latitude);

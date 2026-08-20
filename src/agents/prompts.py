@@ -136,16 +136,19 @@ Các trường có thể trích xuất:
 
 Quy tắc:
 
-1. Không tự tạo hoặc suy đoán các giá trị còn thiếu.
-2. Nếu một giá trị không được cung cấp hoặc không thể xác định chắc chắn,
+1. Chỉ xét tin nhắn người dùng mới nhất được cung cấp cho lần trích xuất này.
+   Không lấy xe hoặc SoC từ yêu cầu sạc trước đó trong cùng conversation.
+2. Không tự tạo hoặc suy đoán các giá trị còn thiếu.
+3. Nếu một giá trị không được cung cấp hoặc không thể xác định chắc chắn,
    hãy trả về null cho trường đó.
-3. current_soc và target_soc là phần trăm pin và phải nằm trong khoảng
+4. current_soc và target_soc là phần trăm pin và phải nằm trong khoảng
    từ 0 đến 100.
-4. departure_time là thời điểm người dùng cần xe sẵn sàng,
+5. departure_time là thời điểm người dùng cần xe sẵn sàng,
    không nhất thiết là thời điểm quá trình sạc phải bắt đầu.
    Nếu người dùng cung cấp deadline thì charge_immediately=false. Nếu người
-   dùng nói rõ "sạc ngay" thì charge_immediately=true và departure_time có thể null.
-5. Với các biểu thức thời gian tương đối như:
+   dùng nói rõ "sạc ngay" thì charge_immediately=true và departure_time có thể
+   null. Không được suy ra charge_immediately=true chỉ vì câu có động từ "sạc".
+6. Với các biểu thức thời gian tương đối như:
    - "sáng mai"
    - "7 giờ sáng mai"
    - "tối nay"
@@ -155,13 +158,13 @@ Quy tắc:
    Các cụm "trong vòng", "nhiều nhất N tiếng nữa", "chậm nhất N tiếng nữa"
    đều có nghĩa departure_time là thời điểm hiện tại cộng N giờ. Cụm "ít nhất
    N tiếng nữa" nghĩa là xe không cần sẵn sàng trước thời điểm hiện tại cộng N giờ.
-6. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
+7. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
    nếu không có ngữ cảnh backend đáng tin cậy ánh xạ thông tin đó
    sang vehicle_id.
-7. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
-8. Không tự lập lịch sạc.
-9. Không tự tối ưu công suất sạc.
-10. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
+8. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
+9. Không tự lập lịch sạc.
+10. Không tự tối ưu công suất sạc.
+11. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
 """
 
 

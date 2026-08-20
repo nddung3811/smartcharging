@@ -24,17 +24,38 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const [cancelledScheduleIds, setCancelledScheduleIds] = useState([]);
   const [cancellingScheduleId, setCancellingScheduleId] = useState(null);
   const [proposalError, setProposalError] = useState("");
+  const [scheduleById, setScheduleById] = useState({});
   const lastStationFocusRef = useRef(null);
   const bottomRef = useRef(null);
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), []);
+  const refreshSchedules = useCallback(async () => {
+    const items = await api.mySchedules().catch(() => []);
+    setScheduleById(Object.fromEntries(items.map((item) => [item.id, item])));
+    return items;
+  }, []);
   const chat = useChatStream({
-    onCompleted: (data) => {
+    onCompleted: async (data) => {
       refresh();
       window.dispatchEvent(new Event("smartcharging:notifications-refresh"));
-      if (data.station_ids?.length) {
+      let openedMapResult = false;
+      if (data.charging_schedule_id) {
+        const schedules = await refreshSchedules();
+        const schedule = schedules.find((item) => item.id === data.charging_schedule_id);
+        if (schedule?.status === "proposed" && new Date(schedule.planned_end_time) > new Date()) {
+          localStorage.setItem("smartcharging:selected-schedule", JSON.stringify(schedule));
+          localStorage.removeItem("smartcharging:agent-stations");
+          window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule } }));
+          openedMapResult = true;
+        }
+      } else if (data.station_ids?.length) {
         lastStationFocusRef.current = data.station_focus_id || null;
         if (data.station_focus_id) setPreferredStationId(data.station_focus_id);
         highlightStations(data.station_ids, data.station_focus_id);
+        openedMapResult = true;
+      }
+      if (openedMapResult) {
+        onClose();
+        router.push("/dashboard");
       }
     },
   });
@@ -46,8 +67,9 @@ export function ChatWidget({ open, conversationId, onClose }) {
   useEffect(() => {
     if (!open) return;
     refresh();
+    refreshSchedules();
     if (conversationId && conversationId !== chat.conversationId) selectConversation(conversationId).catch(() => {});
-  }, [chat.conversationId, conversationId, open, refresh, selectConversation]);
+  }, [chat.conversationId, conversationId, open, refresh, refreshSchedules, selectConversation]);
 
   useEffect(() => {
     setPreferredStationId(user?.preferred_station_id || "");
@@ -77,15 +99,19 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
   async function showOnMap(scheduleId) {
     try {
-      const schedules = await api.mySchedules();
+      const schedules = await refreshSchedules();
       const schedule = schedules.find((item) => item.id === scheduleId);
-      if (schedule) {
+      if (schedule?.status === "proposed" && new Date(schedule.planned_end_time) > new Date()) {
         localStorage.setItem("smartcharging:selected-schedule", JSON.stringify(schedule));
         window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule } }));
+      } else {
+        throw new Error("Đề xuất này đã được xác nhận hoặc đã quá hạn.");
       }
-    } finally {
+      setProposalError("");
       onClose();
       router.push(`/dashboard?proposal=${encodeURIComponent(scheduleId)}`);
+    } catch (actionError) {
+      setProposalError(actionError.message || "Không thể mở đề xuất này.");
     }
   }
 
@@ -98,6 +124,10 @@ export function ChatWidget({ open, conversationId, onClose }) {
       if (!schedule?.request_id) throw new Error("Không tìm thấy đề xuất cần hủy.");
       await api.cancelRequest(schedule.request_id);
       setCancelledScheduleIds((current) => [...current, scheduleId]);
+      setScheduleById((current) => ({
+        ...current,
+        [scheduleId]: { ...current[scheduleId], status: "cancelled" },
+      }));
       localStorage.removeItem("smartcharging:selected-schedule");
       window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule: null } }));
       window.dispatchEvent(new Event("smartcharging:notifications-refresh"));
@@ -126,6 +156,12 @@ export function ChatWidget({ open, conversationId, onClose }) {
     onClose();
   }
 
+  function isActionableProposal(scheduleId) {
+    const schedule = scheduleById[scheduleId];
+    return schedule?.status === "proposed"
+      && new Date(schedule.planned_end_time) > new Date();
+  }
+
   if (!open) return null;
   return (
     <section className="chat-widget" aria-label="Trợ lý sạc SmartCharging">
@@ -146,7 +182,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
-        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.chargingScheduleId && !cancelledScheduleIds.includes(message.chargingScheduleId) && <div className="proposal-chat-actions"><button className="map-proposal-button" type="button" onClick={() => showOnMap(message.chargingScheduleId)}>Xem đề xuất trên bản đồ</button><button className="map-proposal-button danger" type="button" disabled={cancellingScheduleId === message.chargingScheduleId} onClick={() => cancelProposal(message.chargingScheduleId)}>{cancellingScheduleId === message.chargingScheduleId ? "Đang hủy…" : "Hủy đề xuất"}</button></div>}{message.chargingScheduleId && cancelledScheduleIds.includes(message.chargingScheduleId) && <small className="message-success">Đề xuất đã được hủy.</small>}{message.stationIds?.length > 0 && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true)}>Xem trạm trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
+        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.chargingScheduleId && isActionableProposal(message.chargingScheduleId) && !cancelledScheduleIds.includes(message.chargingScheduleId) && <div className="proposal-chat-actions"><button className="map-proposal-button" type="button" onClick={() => showOnMap(message.chargingScheduleId)}>Xem đề xuất trên bản đồ</button><button className="map-proposal-button danger" type="button" disabled={cancellingScheduleId === message.chargingScheduleId} onClick={() => cancelProposal(message.chargingScheduleId)}>{cancellingScheduleId === message.chargingScheduleId ? "Đang hủy…" : "Hủy đề xuất"}</button></div>}{message.chargingScheduleId && cancelledScheduleIds.includes(message.chargingScheduleId) && <small className="message-success">Đề xuất đã được hủy.</small>}{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true)}>Xem trạm trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
         {proposalError && <div className="alert alert-error">{proposalError}</div>}

@@ -22,7 +22,7 @@ from src.optimization.exceptions import (
 )
 from src.optimization.heuristic import HeuristicScheduler
 from src.optimization.models import (
-    CandidateSlot,
+    CandidateInterval,
     ChargerCandidate,
     GridLoadWindow,
     OptimizationRequest,
@@ -34,7 +34,7 @@ from src.optimization.models import (
 from src.optimization.optimizer import SchedulingAlgorithm, SmartChargingOptimizer
 
 __all__ = [
-    "CandidateSlot",
+    "CandidateInterval",
     "ChargerCandidate",
     "ConstraintViolationError",
     "GridLoadWindow",

@@ -116,6 +116,27 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
             .limit(1)
         )
 
+    async def list_unavailable_vehicle_ids_for_new_request(
+        self, user_id: uuid.UUID
+    ) -> set[uuid.UUID]:
+        """Return vehicles that already have a schedule or charging session."""
+
+        result = await self.session.scalars(
+            select(ChargingRequest.vehicle_id)
+            .where(
+                ChargingRequest.user_id == user_id,
+                ChargingRequest.status.in_(
+                    [
+                        ChargingRequestStatus.SCHEDULED,
+                        ChargingRequestStatus.WAITING,
+                        ChargingRequestStatus.CHARGING,
+                    ]
+                ),
+            )
+            .distinct()
+        )
+        return set(result.all())
+
     async def update_status(
         self,
         request: ChargingRequest,
