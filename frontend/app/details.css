@@ -1,0 +1,119 @@
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.summary-item {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  min-width: 0;
+}
+
+.summary-item strong {
+  font-size: 15px;
+}
+
+.summary-item small {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.power-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.power-values {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.power-values strong {
+  font-size: 24px;
+}
+
+.power-values span {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.meter-track {
+  height: 8px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.workflow-steps {
+  display: grid;
+  gap: 0;
+}
+
+.workflow-step {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+  font-size: 12px;
+}
+
+.workflow-step:first-child {
+  border-top: 0;
+}
+
+.workflow-step span {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: .08em;
+}
+
+.workflow-current strong,
+.workflow-completed strong {
+  color: var(--accent);
+}
+
+.workflow-next strong {
+  color: var(--warning);
+}
+
+.authority-list .data-row:first-child {
+  border-top: 0;
+}
+
+.status-available {
+  color: var(--verified);
+}
+
+.status-not-available {
+  color: var(--muted);
+}
+
+@media (max-width: 620px) {
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .power-values {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .workflow-step {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}

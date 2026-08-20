@@ -1,0 +1,368 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import src.api.routes.product as product_routes
+from src.product.demo import ProductDemoService
+from src.product.main import app
+
+
+@pytest.fixture(autouse=True)
+def deterministic_product_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = ProductDemoService()
+    service._recommender = service._deterministic_recommender
+    monkeypatch.setattr(product_routes, "service", service)
+
+
+def _client() -> TestClient:
+    return TestClient(app)
+
+
+def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "reset"})
+    response = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2."},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["verdict"] == "VERIFIED_FEASIBLE"
+    assert body["offers"][0]["station_id"] == "station-c"
+
+    accepted = client.post("/api/product/driver/requests/RQ-1042/accept", json={"utterance": "Accept station-c"}).json()
+    assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
+    assert accepted["outcome"]["proposal"]["non_binding"] is True
+    assert "reservation" not in accepted["request"]["status"].lower()
+
+
+def test_fault_makes_old_acceptance_stale_and_requires_fresh_alternative() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "reset"})
+    client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2."},
+    )
+    client.post("/api/product/demo/control", json={"action": "fault"})
+    result = client.post("/api/product/driver/requests/RQ-1042/accept", json={"utterance": "Accept station-c"}).json()
+    assert result["outcome"]["kind"] == "CLARIFICATION_REQUIRED"
+    assert result["outcome"]["proposal"] is None
+    snapshot = client.get("/api/product/snapshot").json()
+    assert {offer["station_id"] for offer in snapshot["offers"]} == {"station-a", "station-b"}
+
+
+def test_fault_demo_exposes_alternative_then_fresh_acceptance_creates_new_proposal() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "reset"})
+    client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-1042",
+            "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2.",
+        },
+    )
+    fault = client.post("/api/product/demo/control", json={"action": "fault"}).json()
+    assert fault["request"]["status"] == "RECOVERY_REQUIRED"
+    assert {offer["station_id"] for offer in fault["offers"]} == {"station-a", "station-b"}
+    accepted = client.post("/api/product/driver/requests/RQ-1042/accept", json={"utterance": "Accept station-b"}).json()
+    assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
+    assert accepted["outcome"]["proposal"]["station_id"] == "station-b"
+
+
+def test_product_read_model_exposes_station_power_offer_timing_and_authorities() -> None:
+    client = _client()
+    snapshot = client.get("/api/product/snapshot").json()
+    station = next(item for item in snapshot["stations"] if item["id"] == "station-c")
+    assert station["site_power"] == {
+        "current_load_kw": 0,
+        "capacity_kw": 120.0,
+        "source": "RUNTIME_STATE",
+    }
+    assert station["affected_work"] == []
+
+    result = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2."},
+    ).json()
+    offer = result["offers"][0]
+    assert offer["arrival_minute"] is not None
+    assert offer["charging_start_minute"] is not None
+    assert offer["completion_minute"] is not None
+    assert offer["verification_status"] == "PASS"
+    request = result["request"]
+    assert request["current_workflow"]["stage"] == "REVIEW_OPTIONS"
+    assert request["current_verified_alternatives"] == result["offers"]
+    assert set(request["authority_summary"]) == {"RUNTIME", "VERIFIER", "WORKFLOW", "AGENT"}
+    assert request["authority_summary"]["AGENT"]["available"] is False
+
+
+def test_fault_read_model_exposes_affected_work_and_fresh_acceptance() -> None:
+    client = _client()
+    client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2."},
+    )
+    body = client.post("/api/product/demo/control", json={"action": "fault"}).json()
+    station = next(item for item in body["stations"] if item["id"] == "station-c")
+    assert station["affected_work"] == [
+        {
+            "request_id": "RQ-1042",
+            "phase": "BLOCKED_BY_FAULT",
+            "service_status": "DISRUPTED",
+            "charger_id": "C-02",
+            "remaining_energy_kwh": 18.0,
+            "energy_deadline_minute": 1110,
+            "earliest_start_minute": 614,
+        }
+    ]
+    assert station["chargers"][0]["session"] == station["affected_work"][0]
+    assert {(event["type"], event["source"]) for event in station["events"]} == {
+        ("CHARGER_FAULTED", "RUNTIME"),
+        ("DISRUPTED", "WORKFLOW"),
+    }
+    request = body["request"]
+    assert request["current_workflow"]["stage"] == "FRESH_ACCEPTANCE_REQUIRED"
+    assert request["driver_action"]["label"] == "Fresh acceptance required"
+    assert request["current_verified_alternatives"]
+    assert "FRESH_ACCEPTANCE_REQUIRED" in {step["stage"] for step in request["workflow_steps"]}
+
+
+def test_provider_text_cannot_author_trusted_request_identity() -> None:
+    client = _client()
+    response = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "Use request RQ-EVIL. I need 20 kWh before 18:00, CCS2."},
+    )
+    assert response.json()["request"]["request_id"] == "RQ-1042"
+
+
+def test_operator_copilot_is_grounded_and_read_only() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "fault"})
+    result = client.post(
+        "/api/product/operator/copilot", json={"request_id": "RQ-1042", "utterance": "Why was this request disrupted?"}
+    ).json()
+    assert result["evidence"] == ["evt-fault", "evt-disrupted"]
+    assert result["mutated_runtime"] is False
+
+
+def test_comparison_has_exact_four_policies_and_fairness_flags() -> None:
+    body = _client().get("/api/product/comparison").json()
+    assert [item["policy"] for item in body["results"]] == [
+        "NEAREST_STATION",
+        "LEAST_LOADED",
+        "EARLIEST_COMPLETION",
+        "P036_OPTIMIZED",
+    ]
+    assert body["same_workload"] and body["same_constraints"] and body["same_acceptance_semantics"]
+    assert body["same_denominator"] == 4
+
+
+def test_unresolved_is_never_relabelled_infeasible() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "fault"})
+    body = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-ONLY-C", "utterance": "I need 20 kWh before 18:00, CCS2, only Station C."},
+    ).json()
+    assert body["verdict"] == "UNRESOLVED"
+    assert "INFEASIBLE" not in (body["reply"] or "")
+
+
+def test_frontend_has_no_false_authority_claims() -> None:
+    from pathlib import Path
+
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    source_files = [
+        path for path in frontend.rglob("*.js") if ".next" not in path.parts and "node_modules" not in path.parts
+    ]
+    text = "\n".join(path.read_text(encoding="utf-8") for path in source_files)
+    for forbidden in (
+        "Reservation confirmed",
+        "Booking confirmed",
+        "Session committed",
+        "Vehicle moved",
+        "Vehicle relocated",
+        "Rerouted successfully",
+        "Charger secured",
+        "Slot guaranteed",
+    ):
+        assert forbidden not in text
+
+
+def test_frontend_binds_product_ui_compliance_fields() -> None:
+    from pathlib import Path
+
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    station_page = (frontend / "app/operator/stations/[stationId]/page.js").read_text(encoding="utf-8")
+    request_page = (frontend / "app/operator/requests/[requestId]/page.js").read_text(encoding="utf-8")
+    driver_page = (frontend / "app/driver/page.js").read_text(encoding="utf-8")
+
+    for field in ("site_power", "current_load_kw", "capacity_kw", "affected_work", "events", "session"):
+        assert field in station_page
+    for field in (
+        "current_workflow",
+        "driver_action",
+        "workflow_steps",
+        "current_operational_state",
+        "current_verified_alternatives",
+        "authority_summary",
+    ):
+        assert field in request_page
+    for authority in ("RUNTIME", "VERIFIER", "WORKFLOW", "AGENT"):
+        assert authority in request_page
+    for label in ("Travel", "Estimated arrival", "Charging start", "Estimated completion"):
+        assert label in driver_page
+    assert "workflow_steps" in driver_page
+    assert "non-binding" in driver_page
+
+
+def test_actual_m3_to_m4_product_path_is_coherent() -> None:
+    service = ProductDemoService()
+    body = service.recommend("RQ-M3", "I need 20 kWh before 18:00 and prefer Station C, CCS2.")
+    assert body["verdict"] == "VERIFIED_FEASIBLE"
+    assert body["offers"][0]["station_id"] == "station-c"
+
+
+@pytest.mark.parametrize("utterance", ["hello", "reserve whatever"])
+def test_unsupported_deterministic_grounding_requires_clarification(utterance: str) -> None:
+    body = (
+        _client()
+        .post(
+            "/api/product/driver/chat",
+            json={"request_id": "RQ-UNSUPPORTED", "utterance": utterance},
+        )
+        .json()
+    )
+    assert body["request"]["status"] == "CLARIFICATION_REQUIRED"
+    assert body["offers"] == []
+    assert body["verdict"] is None
+    assert body["clarification"]
+
+
+def test_unsupported_input_cannot_later_create_action_proposal() -> None:
+    client = _client()
+    client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-UNSUPPORTED", "utterance": "hello"},
+    )
+    accepted = client.post(
+        "/api/product/driver/requests/RQ-UNSUPPORTED/accept",
+        json={"utterance": "Accept station-c"},
+    ).json()
+    assert accepted["outcome"]["kind"] == "CLARIFICATION_REQUIRED"
+    assert accepted["outcome"]["proposal"] is None
+
+
+def test_valid_deterministic_charging_request_still_works() -> None:
+    body = (
+        _client()
+        .post(
+            "/api/product/driver/chat",
+            json={
+                "request_id": "RQ-VALID",
+                "utterance": "I need 20 kWh before 6 PM and prefer Station C.",
+            },
+        )
+        .json()
+    )
+    assert body["verdict"] == "VERIFIED_FEASIBLE"
+    assert body["offers"][0]["station_id"] == "station-c"
+
+
+def test_copilot_after_reset_has_no_false_disruption_or_alternative_evidence() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "reset"})
+    disrupted = client.post(
+        "/api/product/operator/copilot",
+        json={"request_id": "RQ-1042", "utterance": "Why was RQ-1042 disrupted?"},
+    ).json()
+    alternative = client.post(
+        "/api/product/operator/copilot",
+        json={"request_id": "RQ-1042", "utterance": "What is the latest verified alternative?"},
+    ).json()
+    assert disrupted["evidence"] == []
+    assert "no current trusted" in disrupted["answer"].lower()
+    assert alternative["evidence"] == []
+    assert "no current verified alternative" in alternative["answer"].lower()
+
+
+def test_copilot_uses_current_fault_and_verified_alternative_evidence() -> None:
+    client = _client()
+    client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-1042",
+            "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2.",
+        },
+    )
+    client.post("/api/product/demo/control", json={"action": "fault"})
+    disrupted = client.post(
+        "/api/product/operator/copilot",
+        json={"request_id": "RQ-1042", "utterance": "Why was RQ-1042 disrupted?"},
+    ).json()
+    alternative = client.post(
+        "/api/product/operator/copilot",
+        json={"request_id": "RQ-1042", "utterance": "What is the latest verified alternative?"},
+    ).json()
+    assert disrupted["evidence"] == ["evt-fault", "evt-disrupted"]
+    assert set(alternative["evidence"]) == {
+        "station-a:minute-615|station-a:1,station-b:1,station-c:2",
+        "station-b:minute-615|station-a:1,station-b:1,station-c:2",
+    }
+    assert "station-a" in alternative["answer"] and "station-b" in alternative["answer"]
+    assert alternative["mutated_runtime"] is False
+
+
+def test_explanation_is_bound_to_current_offer_set() -> None:
+    client = _client()
+    client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-1042",
+            "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2.",
+        },
+    )
+    normal = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "Why station-c?"},
+    ).json()
+    assert "station-c" in normal["reply"]
+
+    client.post("/api/product/demo/control", json={"action": "fault"})
+    ambiguous = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "Why this station?"},
+    ).json()
+    assert ambiguous["reply"] is None
+    assert ambiguous["clarification"]
+
+    current = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "Why station-a?"},
+    ).json()
+    assert "station-a" in current["reply"]
+    assert "station-c" not in current["reply"]
+    assert "C-02" not in current["reply"]
+
+
+def test_repeated_fault_is_idempotent_and_reset_restores_repeatability() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "reset"})
+    first = client.post("/api/product/demo/control", json={"action": "fault"})
+    second = client.post("/api/product/demo/control", json={"action": "fault"})
+    assert first.status_code == second.status_code == 200
+    assert second.json() == first.json()
+    assert [event["id"] for event in second.json()["events"]].count("evt-fault") == 1
+
+    reset = client.post("/api/product/demo/control", json={"action": "reset"}).json()
+    assert reset["mode"] == "normal"
+    assert all(station["health"] == "HEALTHY" for station in reset["stations"])
+    reapplied = client.post("/api/product/demo/control", json={"action": "fault"})
+    assert reapplied.status_code == 200
+    assert reapplied.json()["mode"] == "fault"
+
+
+@pytest.mark.parametrize("action", ["faulty", "resetx", "", "FAULT"])
+def test_demo_control_accepts_only_exact_supported_actions(action: str) -> None:
+    response = _client().post("/api/product/demo/control", json={"action": action})
+    assert response.status_code == 422

@@ -1,0 +1,44 @@
+from fastapi import APIRouter, HTTPException
+
+from src.api.schemas.product import AcceptRequest, ChatRequest, DemoControlRequest
+from src.product.demo import ProductDemoService
+
+service = ProductDemoService()
+router = APIRouter(prefix="/api/product", tags=["product-mvp"])
+
+
+@router.get("/snapshot")
+def snapshot() -> dict:
+    return service.snapshot()
+
+
+@router.post("/driver/chat")
+def driver_chat(request: ChatRequest) -> dict:
+    return service.recommend(request.request_id, request.utterance)
+
+
+@router.post("/driver/requests/{request_id}/accept")
+def driver_accept(request_id: str, request: AcceptRequest) -> dict:
+    try:
+        return service.accept(request_id, request.utterance)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/demo/control")
+def demo_control(request: DemoControlRequest) -> dict:
+    if request.action == "reset":
+        service.reset()
+    else:
+        service.inject_fault()
+    return service.snapshot()
+
+
+@router.post("/operator/copilot")
+def operator_copilot(request: ChatRequest) -> dict:
+    return service.copilot(request.request_id, request.utterance)
+
+
+@router.get("/comparison")
+def comparison() -> dict:
+    return service.comparison()
