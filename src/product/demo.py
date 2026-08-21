@@ -223,13 +223,18 @@ class ProductDemoService:
         state_provider = DemoStateProvider(self)
         return RecommendationAgent(provider, state_provider, RecommendationSettings(3, 5.0), self._product_recommender)
 
-    def _normal_flow(self) -> NormalE2EFlow:
+    def _normal_flow(self, recommender: NetworkRecommender | None = None) -> NormalE2EFlow:
         provider: GroundingProvider = DeterministicGroundingProvider()
         if os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
             provider = OpenAIGroundingProvider.from_langchain(
                 os.getenv("OPENAI_API_KEY", ""), os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
             )
-        return NormalE2EFlow.compose(provider, self._owner, RecommendationSettings(3, 5.0), self._recommender)
+        return NormalE2EFlow.compose(
+            provider,
+            self._owner,
+            RecommendationSettings(3, 5.0),
+            recommender or self._recommender,
+        )
 
     def _product_recommender(
         self, snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
@@ -344,7 +349,18 @@ class ProductDemoService:
             marker in lowered for marker in ("accept", "choose", "chọn", "chấp nhận", "ok")
         ):
             return self.accept(request_id, utterance)
-        result = self._normal_flow().recommend(RecommendationTurnInput(request_id, utterance))
+        captured_result: NetworkRecommendationResult | None = None
+        captured_request: InitialNetworkRequest | None = None
+
+        def capture_recommendation(
+            snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
+        ) -> NetworkRecommendationResult:
+            nonlocal captured_request, captured_result
+            captured_request = request
+            captured_result = self._recommender(snapshot, request, k)
+            return captured_result
+
+        result = self._normal_flow(capture_recommendation).recommend(RecommendationTurnInput(request_id, utterance))
         item = self.requests.setdefault(request_id, ProductRequest(request_id, utterance))
         item.working_state = result.working_state
         item.utterance = utterance
@@ -353,7 +369,20 @@ class ProductDemoService:
             if result.reply
             else ("CLARIFICATION_REQUIRED" if result.clarification else "SAFE_FAILURE")
         )
-        offers = self._offers_from_state(result.working_state) if result.reply else []
+        if result.reply and (captured_request is None or captured_result is None or result.observed_state is None):
+            raise RuntimeError("grounded recommendation must retain its canonical M3 result and source state")
+        offers = (
+            self._offers_from_result(
+                captured_result,
+                result.observed_state,
+                preferred_station_id=captured_request.preferred_station_id,
+            )
+            if result.reply
+            and captured_request is not None
+            and captured_result is not None
+            and result.observed_state is not None
+            else []
+        )
         item.last_offers = tuple(offers)
         item.last_reply = result.reply.rendered_text if result.reply else None
         item.reroute_offers = None
@@ -1046,9 +1075,15 @@ class ProductDemoService:
         return payload
 
     def _offers_from_result(
-        self, result: NetworkRecommendationResult, state: AuthoritativeNetworkState
+        self,
+        result: NetworkRecommendationResult,
+        state: AuthoritativeNetworkState,
+        *,
+        preferred_station_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        return self._economicize_offers([self._offer_payload(offer, state) for offer in result.offers])
+        return self._economicize_offers(
+            [self._offer_payload(offer, state, preferred_station_id=preferred_station_id) for offer in result.offers]
+        )
 
     def _economicize_offers(self, offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Attach M5.1 evidence; preserve canonical order when comparison fails."""

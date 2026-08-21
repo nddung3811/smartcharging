@@ -38,6 +38,23 @@ def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None
     assert "reservation" not in accepted["request"]["status"].lower()
 
 
+def test_fresh_product_recommendation_invokes_network_recommender_once() -> None:
+    service = ProductDemoService()
+    original = service._deterministic_recommender
+    calls = 0
+
+    def counting_recommender(*args: object) -> object:
+        nonlocal calls
+        calls += 1
+        return original(*args)  # type: ignore[arg-type]
+
+    service._recommender = counting_recommender  # type: ignore[assignment]
+    body = service.recommend("RQ-ONE-SOLVE", "I need 20 kWh before 18:00 and prefer Station C, CCS2.")
+
+    assert calls == 1
+    assert [offer["station_id"] for offer in body["offers"]] == ["station-b", "station-c", "station-a"]
+
+
 def test_fault_makes_old_acceptance_stale_and_requires_fresh_alternative() -> None:
     client = _client()
     client.post("/api/product/demo/control", json={"action": "reset"})
