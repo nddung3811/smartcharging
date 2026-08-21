@@ -132,6 +132,13 @@ full mypy baseline review và `git diff --check` đã được ghi nhận trong
 [M3 parent closeout](../plans/M3.md). MVP completion, Agent/M4 và final MVP
 acceptance vẫn là công việc về sau.
 
+M4 v1.1 Solver-Grounded Operations Agent: `READY`, theo
+[M4 Agent Contract](M4_AGENT_CONTRACT.md) và [M4 plan](../plans/M4.md). M4 là
+solver-grounded operations layer phía trên M3; không thay thế authority của
+optimizer, verifier hoặc runtime state machine. M4 MVP chưa có runtime write
+authority; notification qua deterministic adapter là side effect duy nhất.
+M4 là milestone bắt buộc trước final MVP acceptance/closeout.
+
 ## 8. Tài liệu liên quan
 
 - [Kế hoạch M1](../plans/M1.md)

@@ -1,0 +1,1104 @@
+from __future__ import annotations
+
+import math
+import os
+import re
+from dataclasses import dataclass, replace
+from typing import Any
+
+from src.agents.m4.authoritative_state import AuthoritativeNetworkState
+from src.agents.m4.contracts import AgentWorkingState
+from src.agents.m4.conversation import ConversationTurnInput
+from src.agents.m4.grounding import GroundingProposal, ProposedConstraint, ProposedStationMention
+from src.agents.m4.notifications import (
+    InMemoryNotificationAdapter,
+    NotificationChannel,
+    NotificationDispatcher,
+    NotificationPolicy,
+    NotificationRoute,
+    ProactiveNotificationService,
+)
+from src.agents.m4.provider import GroundingProvider, GroundingRequest
+from src.agents.m4.providers.openai_grounding import OpenAIGroundingProvider
+from src.agents.m4.recommendation import NetworkRecommender, RecommendationSettings
+from src.agents.m4.recommendation_flow import RecommendationAgent, RecommendationTurnInput
+from src.agents.m4.reply_notes import ReplyNote
+from src.application.e2e import (
+    NormalE2EFlow,
+    RerouteAcceptanceInput,
+    RerouteAcceptanceKind,
+    RerouteE2EFlow,
+    RerouteTurnInput,
+    process_fault_and_notify,
+)
+from src.application.e2e_comparison import compare_scenario
+from src.application.e2e_state import InMemoryAuthoritativeNetworkState
+from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
+from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
+from src.network_offers.contracts import (
+    InitialNetworkRequest,
+    NetworkPolicy,
+    NetworkRecommendationResult,
+    NetworkSnapshotInput,
+    OfferProofStage,
+    OfferSolverMetadata,
+    OfferStatus,
+    RerouteNetworkRequest,
+    StationDiagnostic,
+    StationOffer,
+)
+from src.network_offers.coordinator import recommend_disrupted_session_reroute, recommend_initial_network
+from src.optimization.contracts import ChargingSlice, OptimizationStatus, SessionAssignment, VerificationStatus
+from src.runtime.models import (
+    GuaranteeStatus,
+    PlanSource,
+    ReferencePlan,
+    RollingOptimizationConfig,
+    RuntimeObservation,
+    RuntimePhase,
+    RuntimeSession,
+    ServiceStatus,
+    StationRuntimeState,
+)
+from src.runtime.transitions import ChargerFaulted
+
+
+class DeterministicGroundingProvider(GroundingProvider):
+    """Small provider-independent parser used for demos and tests."""
+
+    def propose_grounding(self, request: GroundingRequest) -> GroundingProposal:
+        text = request.utterance.lower()
+        energy_match = re.search(r"(\d+(?:\.\d+)?)\s*kwh", text)
+        deadline_match = re.search(r"(?:before|by|deadline|trước)\s*(\d{1,2})(?::(\d{2}))?", text)
+        if energy_match is None or deadline_match is None:
+            missing = tuple(
+                field
+                for field, present in (
+                    ("required_energy_kwh", energy_match is not None),
+                    ("energy_deadline_minute", deadline_match is not None),
+                )
+                if not present
+            )
+            return GroundingProposal(
+                "NETWORK_RECOMMENDATION",
+                (),
+                None,
+                missing,
+                ReplyNote.EVIDENCE_ONLY.value,
+                (),
+            )
+        if deadline_match:
+            hour = int(deadline_match.group(1))
+            minute = int(deadline_match.group(2) or 0)
+            if "pm" in text and hour < 12:
+                hour += 12
+            deadline = hour * 60 + minute
+        else:
+            deadline = 18 * 60
+        connector = "CHADEMO" if "chademo" in text else "CCS2"
+        station_id = None
+        for letter in ("a", "b", "c"):
+            if re.search(rf"station\s*{letter}\b|trạm\s*{letter}\b", text):
+                station_id = f"station-{letter}"
+                break
+        strength = "HARD" if re.search(r"\bonly\b|\bonly\s+station|chỉ", text) else "PREFERENCE"
+        constraints = (
+            ProposedConstraint("origin_id", "origin-campus", "HARD"),
+            ProposedConstraint("connector_type", connector, "HARD"),
+            ProposedConstraint("required_energy_kwh", float(energy_match.group(1)) if energy_match else 20.0, "HARD"),
+            ProposedConstraint("max_power_kw", 60.0, "HARD"),
+            ProposedConstraint("energy_deadline_minute", deadline, "HARD"),
+        )
+        mention = ProposedStationMention(station_id, strength) if station_id else None
+        return GroundingProposal(
+            "NETWORK_RECOMMENDATION",
+            constraints,
+            mention,
+            (),
+            ReplyNote.EVIDENCE_ONLY.value,
+            (),
+        )
+
+
+@dataclass
+class ProductRequest:
+    request_id: str
+    utterance: str
+    working_state: AgentWorkingState | None = None
+    status: str = "REQUESTED"
+    accepted_station_id: str | None = None
+    proposal: Any | None = None
+    last_reply: str | None = None
+    last_offers: tuple[dict[str, Any], ...] = ()
+    reroute_offers: Any | None = None
+    agent_evidence: tuple[str, ...] = ()
+    agent_summary: str | None = None
+
+
+class DemoStateProvider:
+    def __init__(self, service: ProductDemoService) -> None:
+        self.service = service
+
+    def latest_network_state(self, origin_id: str) -> AuthoritativeNetworkState:
+        if origin_id != "origin-campus":
+            raise ValueError("unknown origin")
+        return self.service.authoritative_state()
+
+
+class ProductDemoService:
+    def __init__(self, recommender: NetworkRecommender = recommend_initial_network) -> None:
+        self._recommender = recommender
+        self.reset()
+
+    def reset(self) -> None:
+        self.mode = "normal"
+        self.requests: dict[str, ProductRequest] = {}
+        self.events: list[dict[str, Any]] = [
+            {
+                "id": "evt-100",
+                "minute": 614,
+                "source": "RUNTIME",
+                "type": "REQUEST_SUBMITTED",
+                "request_id": "RQ-1042",
+                "message": "Charging request submitted.",
+            },
+        ]
+        self.notifications: list[dict[str, Any]] = []
+        self._owner = self._build_owner()
+        self._notification_service = ProactiveNotificationService(
+            NotificationPolicy.mvp(), NotificationDispatcher(InMemoryNotificationAdapter())
+        )
+
+    def _build_owner(self) -> InMemoryAuthoritativeNetworkState:
+        states = self._stations()
+        station_ids = tuple(state.station.id for state in states)
+        travel = {
+            "origin-campus": {"station-a": 12, "station-b": 5, "station-c": 8},
+            **{source: {target: 0 if source == target else 5 for target in station_ids} for source in station_ids},
+        }
+        return InMemoryAuthoritativeNetworkState(states, travel)
+
+    def _stations(self) -> tuple[StationRuntimeState, ...]:
+        stations = (
+            ("station-a", 60.0),
+            ("station-b", 120.0),
+            ("station-c", 120.0),
+        )
+        result: list[StationRuntimeState] = []
+        for station_id, cap in stations:
+            charger_id = "C-02" if station_id == "station-c" else f"{station_id[-1].upper()}-01"
+            chargers = [Charger(charger_id, ConnectorType.CCS2, 60.0, ChargerStatus.AVAILABLE)]
+            station = Station(station_id, cap, chargers)
+            state = StationRuntimeState(
+                614,
+                station,
+                (),
+                ReferencePlan.empty(),
+                PlanSource.NONE,
+                GuaranteeStatus.NONE,
+                (),
+                1,
+                RollingOptimizationConfig(15, 600),
+            )
+            state.validate()
+            result.append(state)
+        return tuple(result)
+
+    def authoritative_state(self) -> AuthoritativeNetworkState:
+        return self._owner.latest_network_state("origin-campus")
+
+    def _agent(self) -> RecommendationAgent:
+        provider: GroundingProvider = DeterministicGroundingProvider()
+        if os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
+            provider = OpenAIGroundingProvider.from_langchain(
+                os.getenv("OPENAI_API_KEY", ""), os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
+            )
+        state_provider = DemoStateProvider(self)
+        return RecommendationAgent(provider, state_provider, RecommendationSettings(3, 5.0), self._product_recommender)
+
+    def _normal_flow(self) -> NormalE2EFlow:
+        provider: GroundingProvider = DeterministicGroundingProvider()
+        if os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
+            provider = OpenAIGroundingProvider.from_langchain(
+                os.getenv("OPENAI_API_KEY", ""), os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
+            )
+        return NormalE2EFlow.compose(provider, self._owner, RecommendationSettings(3, 5.0), self._recommender)
+
+    def _product_recommender(
+        self, snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
+    ) -> NetworkRecommendationResult:
+        if self.mode != "fault" or self._recommender is not recommend_initial_network:
+            return self._recommender(snapshot, request, k)
+        reroute = RerouteNetworkRequest(
+            request.request_id,
+            "station-c",
+            None,
+            None,
+            NetworkPolicy.EARLIEST_COMPLETION,
+            request.travel_times,
+            request.per_station_solve_limit_seconds,
+        )
+        return recommend_disrupted_session_reroute(snapshot, reroute, k)
+
+    def _deterministic_recommender(
+        self, snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
+    ) -> NetworkRecommendationResult:
+        """Canonical typed fixture boundary for repeatable offline product demos."""
+        travel = {item.station_id: item.travel_minutes for item in request.travel_times}
+        allowed = set(request.allowed_station_ids or tuple(state.station.id for state in snapshot.stations))
+        offers: list[StationOffer] = []
+        diagnostics: list[StationDiagnostic] = []
+        for state in snapshot.stations:
+            station_id = state.station.id
+            if station_id not in allowed:
+                continue
+            charger = next(
+                (
+                    item
+                    for item in state.station.chargers
+                    if item.connector_type is request.connector_type and item.status is ChargerStatus.AVAILABLE
+                ),
+                None,
+            )
+            if charger is None:
+                continue
+            arrival = snapshot.current_minute + travel[station_id]
+            duration = max(
+                5, math.ceil(request.required_energy_kwh / min(request.max_power_kw, charger.max_power_kw) * 60 / 5) * 5
+            )
+            completion = arrival + duration
+            assignment = SessionAssignment(request.request_id, station_id, charger.id, arrival)
+            slices = (
+                ChargingSlice(
+                    request.request_id,
+                    station_id,
+                    charger.id,
+                    arrival,
+                    completion,
+                    min(request.max_power_kw, charger.max_power_kw),
+                ),
+            )
+            metadata = OfferSolverMetadata(
+                "deterministic_product_fixture",
+                OfferProofStage.CANONICAL_SOLUTION,
+                1,
+                request.per_station_solve_limit_seconds,
+            )
+            offer = StationOffer(
+                station_id,
+                OfferStatus.VERIFIED_FEASIBLE,
+                None,
+                travel[station_id],
+                arrival,
+                assignment,
+                slices,
+                charger.id,
+                arrival,
+                completion,
+                OptimizationStatus.OPTIMAL,
+                VerificationStatus.PASS,
+                OfferProofStage.CANONICAL_SOLUTION,
+                metadata,
+            )
+            offers.append(offer)
+            diagnostics.append(
+                StationDiagnostic(
+                    station_id,
+                    OfferStatus.VERIFIED_FEASIBLE,
+                    None,
+                    OptimizationStatus.OPTIMAL,
+                    VerificationStatus.PASS,
+                    OfferProofStage.CANONICAL_SOLUTION,
+                )
+            )
+        offers.sort(
+            key=lambda item: (
+                0 if item.station_id == request.preferred_station_id else 1,
+                item.completion_minute or 10**9,
+                item.travel_minutes,
+                item.station_id,
+            )
+        )
+        return NetworkRecommendationResult(tuple(offers[:k]), tuple(diagnostics), None)
+
+    def recommend(self, request_id: str, utterance: str) -> dict[str, Any]:
+        existing = self.requests.get(request_id)
+        lowered = utterance.lower()
+        if existing is not None and ("why" in lowered or "tại sao" in lowered):
+            reply, clarification = self._current_offer_explanation(existing, utterance)
+            return {
+                "request": self.request_payload(existing),
+                "offers": list(existing.last_offers),
+                "reply": reply,
+                "clarification": clarification,
+                "verdict": "VERIFIED_FEASIBLE" if existing.last_offers else "UNRESOLVED",
+            }
+        if existing is not None and any(
+            marker in lowered for marker in ("accept", "choose", "chọn", "chấp nhận", "ok")
+        ):
+            return self.accept(request_id, utterance)
+        result = self._normal_flow().recommend(RecommendationTurnInput(request_id, utterance))
+        item = self.requests.setdefault(request_id, ProductRequest(request_id, utterance))
+        item.working_state = result.working_state
+        item.utterance = utterance
+        item.status = (
+            "OPTIONS_AVAILABLE"
+            if result.reply
+            else ("CLARIFICATION_REQUIRED" if result.clarification else "SAFE_FAILURE")
+        )
+        offers = self._offers_from_state(result.working_state) if result.reply else []
+        item.last_offers = tuple(offers)
+        item.last_reply = result.reply.rendered_text if result.reply else None
+        item.reroute_offers = None
+        self.events.append(
+            {
+                "id": f"evt-{len(self.events) + 100}",
+                "minute": 614,
+                "source": "VERIFIER",
+                "type": "VERIFIED_OPTIONS" if result.reply else "CLARIFICATION_REQUIRED",
+                "request_id": request_id,
+                "message": result.reply.grounded_message.rendered_message
+                if result.reply
+                else (result.clarification.question if result.clarification else result.failure_reason),
+            }
+        )
+        return self._recommendation_payload(item, result, offers)
+
+    def accept(self, request_id: str, utterance: str = "Accept this option") -> dict[str, Any]:
+        item = self.requests.get(request_id)
+        if item is None or item.working_state is None:
+            raise ValueError("no pending offer")
+        if item.reroute_offers is not None:
+            station_id = _station_from_utterance(utterance)
+            pending = next(
+                (
+                    offer
+                    for offer in item.reroute_offers.working_state.pending_offers
+                    if offer.identity.station_id == station_id
+                ),
+                None,
+            )
+            if pending is None:
+                return {
+                    "request": self.request_payload(item),
+                    "outcome": {
+                        "kind": "CLARIFICATION_REQUIRED",
+                        "reply": None,
+                        "verdict": None,
+                        "recovery_offers": [],
+                        "proposal": None,
+                    },
+                }
+            reroute_result = RerouteE2EFlow(self._owner, RecommendationSettings(3, 5.0)).accept(
+                RerouteAcceptanceInput(request_id, pending.identity), item.reroute_offers
+            )
+            item.working_state = reroute_result.working_state
+            item.proposal = reroute_result.action_proposal
+            item.accepted_station_id = station_id
+            item.status = (
+                "ACTION_PROPOSAL_READY"
+                if reroute_result.kind is RerouteAcceptanceKind.ACTION_PROPOSAL_CREATED
+                else reroute_result.kind.value
+            )
+            if reroute_result.action_proposal is not None:
+                self.events.extend(
+                    [
+                        {
+                            "id": f"evt-{len(self.events) + 100}",
+                            "minute": max(state.current_minute for state in self._owner.station_states),
+                            "source": "WORKFLOW",
+                            "type": "EXPLICIT_ACCEPTANCE",
+                            "request_id": request_id,
+                            "message": "Driver explicitly accepted the exact new verified alternative.",
+                        },
+                        {
+                            "id": f"evt-{len(self.events) + 101}",
+                            "minute": max(state.current_minute for state in self._owner.station_states),
+                            "source": "VERIFIER",
+                            "type": "LATEST_STATE_REVALIDATED",
+                            "request_id": request_id,
+                            "message": "Fresh verification passed after reroute acceptance.",
+                        },
+                        {
+                            "id": f"evt-{len(self.events) + 102}",
+                            "minute": max(state.current_minute for state in self._owner.station_states),
+                            "source": "WORKFLOW",
+                            "type": "ACTION_PROPOSAL_READY",
+                            "request_id": request_id,
+                            "message": "ActionProposal is ready; it remains non-binding.",
+                        },
+                    ]
+                )
+            return {"request": self.request_payload(item), "outcome": self._reroute_payload(reroute_result)}
+        result = self._normal_flow().respond(ConversationTurnInput(request_id, utterance, item.working_state))
+        if result.action_proposal is not None:
+            item.proposal = result.action_proposal
+            item.accepted_station_id = result.action_proposal.offer_identity.station_id
+            item.status = "ACTION_PROPOSAL_READY"
+            self.events.extend(
+                [
+                    {
+                        "id": f"evt-{len(self.events) + 100}",
+                        "minute": 615,
+                        "source": "WORKFLOW",
+                        "type": "EXPLICIT_ACCEPTANCE",
+                        "request_id": request_id,
+                        "message": "Driver explicitly accepted the exact verified option.",
+                    },
+                    {
+                        "id": f"evt-{len(self.events) + 101}",
+                        "minute": 615,
+                        "source": "VERIFIER",
+                        "type": "LATEST_STATE_REVALIDATED",
+                        "request_id": request_id,
+                        "message": "Fresh verification passed against the latest authoritative state.",
+                    },
+                    {
+                        "id": f"evt-{len(self.events) + 102}",
+                        "minute": 615,
+                        "source": "WORKFLOW",
+                        "type": "ACTION_PROPOSAL_READY",
+                        "request_id": request_id,
+                        "message": "ActionProposal is ready; it remains non-binding.",
+                    },
+                ]
+            )
+        else:
+            item.status = "RECOVERY_REQUIRED" if result.recovery_offers else result.kind.value
+            if result.recovery_offers:
+                item.working_state = result.working_state
+                item.last_offers = tuple(self._offers_from_state(result.working_state))
+        return {"request": self.request_payload(item), "outcome": self._conversation_payload(result)}
+
+    def inject_fault(self) -> dict[str, Any]:
+        current = self._owner.station_state("station-c")
+        if current.station.chargers[0].status is ChargerStatus.FAULTED:
+            self.mode = "fault"
+            return self.snapshot()
+        self.mode = "fault"
+        session = RuntimeSession(
+            "RQ-1042",
+            "station-c",
+            ConnectorType.CCS2,
+            current.current_minute,
+            1110,
+            1140,
+            18.0,
+            60.0,
+            RuntimePhase.CONNECTED_CHARGING,
+            ServiceStatus.PROTECTED,
+            current.station.chargers[0].id,
+        )
+        states = tuple(
+            replace(state, sessions=(session,) if state.station.id == "station-c" else ())
+            for state in self._owner.station_states
+        )
+        self._owner = InMemoryAuthoritativeNetworkState(
+            states,
+            {
+                "origin-campus": {"station-a": 12, "station-b": 5, "station-c": 8},
+                "station-c": {"station-a": 12, "station-b": 5, "station-c": 0},
+            },
+        )
+        current = self._owner.station_state("station-c")
+        fault = process_fault_and_notify(
+            self._owner,
+            ChargerFaulted(
+                current.current_minute + 1,
+                current.last_event_sequence + 1,
+                RuntimeObservation(current.current_minute + 1, {"RQ-1042": 18.0}),
+                "station-c",
+                current.station.chargers[0].id,
+            ),
+            self._notification_service,
+            NotificationRoute("driver-RQ-1042", NotificationChannel.IN_MEMORY),
+            event_id="evt-fault",
+            request_id="RQ-1042",
+        )
+        notification = fault.delivery.notification
+        self.notifications = [
+            {
+                "id": "note-1",
+                "severity": notification.severity.value if notification else "warning",
+                "requires_user_action": notification.requires_user_action if notification else True,
+                "type": "CHARGER_FAULT",
+                "message": "Station C C-02 faulted; RQ-1042 is disrupted. Fresh acceptance is required for any alternative.",
+            }
+        ]
+        self.events.extend(
+            [
+                {
+                    "id": "evt-fault",
+                    "minute": 623,
+                    "source": "RUNTIME",
+                    "type": "CHARGER_FAULTED",
+                    "request_id": "RQ-1042",
+                    "station_id": "station-c",
+                    "message": "Station C C-02 entered BLOCKED_BY_FAULT.",
+                },
+                {
+                    "id": "evt-disrupted",
+                    "minute": 623,
+                    "source": "WORKFLOW",
+                    "type": "DISRUPTED",
+                    "request_id": "RQ-1042",
+                    "station_id": "station-c",
+                    "message": "Charging workflow is disrupted; no vehicle movement was performed.",
+                },
+            ]
+        )
+        for item in self.requests.values():
+            if item.working_state is None:
+                continue
+            reroute = RerouteE2EFlow(self._owner, RecommendationSettings(3, 5.0)).recommend(
+                RerouteTurnInput(item.request_id, "station-c")
+            )
+            if reroute.working_state.pending_offers:
+                item.working_state = reroute.working_state
+                item.reroute_offers = reroute
+                item.status = "RECOVERY_REQUIRED"
+                item.proposal = None
+                item.last_offers = tuple(self._offers_from_result(reroute.result, reroute.state))
+                item.last_reply = None
+                self.events.extend(
+                    [
+                        {
+                            "id": "evt-verified-alternative",
+                            "minute": current.current_minute + 1,
+                            "source": "VERIFIER",
+                            "type": "VERIFIED_ALTERNATIVE",
+                            "request_id": item.request_id,
+                            "station_id": item.last_offers[0]["station_id"],
+                            "message": "A new verified alternative is available.",
+                        },
+                        {
+                            "id": "evt-fresh-acceptance",
+                            "minute": current.current_minute + 1,
+                            "source": "WORKFLOW",
+                            "type": "FRESH_ACCEPTANCE_REQUIRED",
+                            "request_id": item.request_id,
+                            "message": "Fresh driver acceptance is required before revalidation.",
+                        },
+                    ]
+                )
+        return self.snapshot()
+
+    def snapshot(self) -> dict[str, Any]:
+        stations = []
+        for state in self._owner.station_states:
+            station_events = [event for event in self.events if event.get("station_id") == state.station.id]
+            active_load_kw = round(
+                sum(
+                    charging_slice.allocated_power_kw
+                    for charging_slice in state.reference_plan.charging_slices
+                    if charging_slice.start_minute <= state.current_minute < charging_slice.end_minute
+                ),
+                3,
+            )
+            chargers = []
+            for charger in state.station.chargers:
+                session = next((item for item in state.sessions if item.charger_id == charger.id), None)
+                chargers.append(
+                    {
+                        "id": charger.id,
+                        "connector": charger.connector_type.value,
+                        "status": charger.status.value,
+                        "power_kw": charger.max_power_kw,
+                        "session": self._session_payload(session),
+                    }
+                )
+            affected_work = [self._session_payload(session) for session in state.sessions]
+            stations.append(
+                {
+                    "id": state.station.id,
+                    "name": state.station.id.replace("station-", "Station ").title(),
+                    "health": "FAULT" if any(c["status"] == "FAULTED" for c in chargers) else "HEALTHY",
+                    "current_minute": state.current_minute,
+                    "site_power": {
+                        "current_load_kw": active_load_kw,
+                        "capacity_kw": state.station.site_power_cap_kw,
+                        "source": "REFERENCE_PLAN" if state.reference_plan.charging_slices else "RUNTIME_STATE",
+                    },
+                    "chargers": chargers,
+                    "sessions": affected_work,
+                    "affected_work": affected_work,
+                    "events": list(reversed(station_events)),
+                }
+            )
+        active = next(iter(self.requests.values()), None)
+        return {
+            "mode": self.mode,
+            "stations": stations,
+            "requests": [self.request_payload(r) for r in self.requests.values()],
+            "events": list(reversed(self.events)),
+            "notifications": list(self.notifications),
+            "request": self.request_payload(active) if active else None,
+            "offers": list(active.last_offers) if active else [],
+            "provenance": "PURE_SYNTHETIC demo fixture",
+        }
+
+    def copilot(self, request_id: str, utterance: str) -> dict[str, Any]:
+        """Build a read-only answer from the current Product evidence."""
+        text = utterance.lower()
+        request = self.requests.get(request_id)
+        events = [event for event in self.events if event.get("request_id") in (None, request_id)]
+        if "disrupt" in text or "fault" in text:
+            relevant = [event for event in events if event.get("type") in {"CHARGER_FAULTED", "DISRUPTED"}]
+            if not relevant:
+                return {
+                    "answer": "No current trusted runtime or workflow evidence supports a disruption for this request.",
+                    "evidence": [],
+                    "mutated_runtime": False,
+                }
+            answer = " ".join(str(event["message"]) for event in relevant)
+            self._record_agent_evidence(request, answer, [str(event["id"]) for event in relevant])
+            return {
+                "answer": answer,
+                "evidence": [str(event["id"]) for event in relevant],
+                "mutated_runtime": False,
+            }
+        if "alternative" in text or "reroute" in text or "latest" in text:
+            offers = list(request.last_offers) if request is not None else []
+            if not offers:
+                return {
+                    "answer": "No current verified alternative is available for this request.",
+                    "evidence": [],
+                    "mutated_runtime": False,
+                }
+            answer = (
+                "Current verified alternatives are "
+                + ", ".join(str(offer["station_id"]) for offer in offers)
+                + ". Fresh acceptance is required; no runtime movement was performed."
+            )
+            evidence = [str(offer["offer_id"]) for offer in offers]
+            self._record_agent_evidence(request, answer, evidence)
+            return {
+                "answer": answer,
+                "evidence": evidence,
+                "mutated_runtime": False,
+            }
+        if "attention" in text:
+            return {
+                "answer": f"There are {len(self.notifications)} current action-required notification(s).",
+                "evidence": [str(notification["id"]) for notification in self.notifications],
+                "mutated_runtime": False,
+            }
+        return {
+            "answer": "I can explain current trusted runtime events, verifier results, workflow state and safe next steps.",
+            "evidence": [],
+            "mutated_runtime": False,
+        }
+
+    def _record_agent_evidence(
+        self,
+        request: ProductRequest | None,
+        answer: str,
+        evidence: list[str],
+    ) -> None:
+        if request is None or not evidence:
+            return
+        request.agent_summary = answer
+        request.agent_evidence = tuple(evidence)
+        self.events.append(
+            {
+                "id": f"evt-agent-{len(self.events) + 100}",
+                "minute": max(state.current_minute for state in self._owner.station_states),
+                "source": "AGENT",
+                "type": "GROUNDED_EXPLANATION",
+                "request_id": request.request_id,
+                "message": answer,
+                "evidence": evidence,
+            }
+        )
+
+    def comparison(self) -> dict[str, Any]:
+        """Expose the canonical four-policy comparison for the demo workload."""
+        stations = tuple(
+            Station(
+                station_id,
+                120.0,
+                [Charger(f"{station_id}-c1", ConnectorType.CCS2, 60.0, ChargerStatus.AVAILABLE)],
+            )
+            for station_id in ("station-a",)
+        )
+        workload = tuple(
+            EVRequest(
+                f"CMP-{index}",
+                "origin-campus",
+                ConnectorType.CCS2,
+                energy,
+                60.0,
+                arrival,
+                deadline,
+                max_wait,
+            )
+            for index, (energy, arrival, deadline, max_wait) in enumerate(
+                (
+                    (20.0, 614, 1080, 60),
+                    (30.0, 614, 1080, 60),
+                    (15.0, 619, 1080, 45),
+                    (25.0, 624, 1080, 45),
+                ),
+                start=1,
+            )
+        )
+        config = ScenarioConfig(
+            ScenarioKind.UNEVEN_DEMAND,
+            36036,
+            stations,
+            TravelTimeMatrix(
+                {
+                    "origin-campus": {"station-a": 5},
+                }
+            ),
+            workload,
+        )
+        report = compare_scenario(
+            config,
+            k=1,
+            acceptance_probability=0.5,
+            recommendation_settings=RecommendationSettings(1, 1.0),
+            rolling_config=RollingOptimizationConfig(15, 120),
+        )
+        return {
+            "scenario": "CONGESTION_DEMO",
+            "provenance": "PURE_SYNTHETIC",
+            "same_workload": True,
+            "same_constraints": True,
+            "same_acceptance_semantics": True,
+            "same_denominator": report.results[0].evidence.denominator,
+            "results": [
+                {
+                    "policy": result.policy.value,
+                    "average_wait_minutes": result.metrics.average_wait_minutes,
+                    "unserved_rate": result.metrics.unserved_rejected_rate,
+                    "hard_constraint_violations": result.metrics.hard_constraint_violations,
+                    "request_statuses": list(result.request_statuses),
+                    "wait_minutes_by_request": list(result.wait_minutes_by_request),
+                    "evidence": {
+                        "scenario_identity": result.evidence.scenario_identity,
+                        "seed": result.evidence.seed,
+                        "request_ids": list(result.evidence.request_ids),
+                        "denominator": result.evidence.denominator,
+                        "source": result.evidence.source,
+                        "acceptance_by_request": list(result.evidence.acceptance_by_request),
+                    },
+                }
+                for result in report.results
+            ],
+        }
+
+    def request_payload(self, item: ProductRequest) -> dict[str, Any]:
+        offers = list(item.last_offers)
+        current_workflow = self._workflow_payload(item, offers)
+        return {
+            "request_id": item.request_id,
+            "utterance": item.utterance,
+            "status": item.status,
+            "accepted_station_id": item.accepted_station_id,
+            "proposal": self._proposal_payload(item.proposal),
+            "current_workflow": current_workflow,
+            "current_operational_state": self._operational_state_payload(item),
+            "current_verified_alternatives": offers,
+            "driver_action": self._driver_action_payload(item),
+            "workflow_steps": self._workflow_steps(item),
+            "authority_summary": self._authority_summary(item),
+        }
+
+    def _session_payload(self, session: RuntimeSession | None) -> dict[str, Any] | None:
+        if session is None:
+            return None
+        return {
+            "request_id": session.request_id,
+            "phase": session.phase.value,
+            "service_status": session.service_status.value,
+            "charger_id": session.charger_id,
+            "remaining_energy_kwh": session.remaining_energy_kwh,
+            "energy_deadline_minute": session.energy_deadline_minute,
+            "earliest_start_minute": session.earliest_start_minute,
+        }
+
+    def _operational_state_payload(self, item: ProductRequest) -> dict[str, Any] | None:
+        station_id = None
+        if item.reroute_offers is not None:
+            station_id = "station-c"
+        elif item.proposal is not None:
+            station_id = item.proposal.offer_identity.station_id
+        elif item.accepted_station_id:
+            station_id = item.accepted_station_id
+        for station in self._owner.station_states:
+            session = next((session for session in station.sessions if session.request_id == item.request_id), None)
+            if session is not None:
+                station_id = station.station.id
+                return {
+                    "station_id": station.station.id,
+                    "charger_id": session.charger_id,
+                    "phase": session.phase.value,
+                    "service_status": session.service_status.value,
+                }
+        if station_id is None:
+            return None
+        state = self._owner.station_state(station_id)
+        charger_id = next(
+            (
+                offer["charger_id"]
+                for offer in item.last_offers
+                if offer["station_id"] == station_id and offer.get("charger_id")
+            ),
+            None,
+        )
+        charger_id = next(
+            (charger.id for charger in state.station.chargers if charger.status is ChargerStatus.FAULTED), charger_id
+        )
+        return {
+            "station_id": station_id,
+            "charger_id": charger_id,
+            "phase": None,
+            "service_status": "DISRUPTED" if item.status == "RECOVERY_REQUIRED" else None,
+        }
+
+    def _workflow_payload(self, item: ProductRequest, offers: list[dict[str, Any]]) -> dict[str, Any]:
+        if item.status == "ACTION_PROPOSAL_READY":
+            return {"stage": "ACTION_PROPOSAL_READY", "label": "ActionProposal ready"}
+        if item.status == "RECOVERY_REQUIRED":
+            return {
+                "stage": "FRESH_ACCEPTANCE_REQUIRED",
+                "label": "New verified alternative; fresh acceptance required",
+            }
+        if item.status in {"OPTIONS_AVAILABLE", "REQUESTED"} and offers:
+            return {"stage": "REVIEW_OPTIONS", "label": "Options available for review"}
+        if item.status == "CLARIFICATION_REQUIRED":
+            return {"stage": "REVIEW_REQUIRED", "label": "Review request details"}
+        return {"stage": item.status, "label": item.status.replace("_", " ").title()}
+
+    def _driver_action_payload(self, item: ProductRequest) -> dict[str, Any]:
+        if item.status == "RECOVERY_REQUIRED":
+            return {
+                "required": True,
+                "label": "Fresh acceptance required",
+                "detail": "Revalidation can start only after accepting a new exact alternative.",
+            }
+        if item.status == "ACTION_PROPOSAL_READY":
+            return {
+                "required": False,
+                "label": "No further runtime action",
+                "detail": "ActionProposal is non-binding; it is not a reservation, booking, commit or vehicle movement.",
+            }
+        if item.last_offers:
+            return {
+                "required": True,
+                "label": "Review and explicitly accept an option",
+                "detail": "Acceptance starts a fresh latest-state revalidation.",
+            }
+        return {
+            "required": False,
+            "label": "Submit a charging request",
+            "detail": "No verified option is currently available.",
+        }
+
+    def _workflow_steps(self, item: ProductRequest) -> list[dict[str, str]]:
+        if item.status == "ACTION_PROPOSAL_READY":
+            return [
+                {"stage": "REVIEW_OPTIONS", "status": "completed"},
+                {"stage": "EXPLICIT_ACCEPTANCE", "status": "completed"},
+                {"stage": "CHECKING_LATEST_STATE", "status": "completed"},
+                {"stage": "VERIFIED_AFTER_REVALIDATION", "status": "completed"},
+                {"stage": "ACTION_PROPOSAL_READY", "status": "current"},
+            ]
+        if item.status == "RECOVERY_REQUIRED":
+            return [
+                {"stage": "DISRUPTED", "status": "completed"},
+                {"stage": "NEW_VERIFIED_ALTERNATIVE", "status": "current"},
+                {"stage": "FRESH_ACCEPTANCE_REQUIRED", "status": "next"},
+                {"stage": "REVALIDATING", "status": "upcoming"},
+                {"stage": "ACTION_PROPOSAL_READY", "status": "upcoming"},
+            ]
+        return [
+            {"stage": "REVIEW_OPTIONS", "status": "current" if item.last_offers else "next"},
+            {"stage": "EXPLICIT_ACCEPTANCE", "status": "next"},
+            {"stage": "CHECKING_LATEST_STATE", "status": "upcoming"},
+            {"stage": "ACTION_PROPOSAL_READY", "status": "upcoming"},
+        ]
+
+    def _authority_summary(self, item: ProductRequest) -> dict[str, dict[str, Any]]:
+        request_events = [event for event in self.events if event.get("request_id") == item.request_id]
+        return {
+            "RUNTIME": {
+                "available": any(event["source"] == "RUNTIME" for event in request_events),
+                "label": "Physical/runtime evidence",
+            },
+            "VERIFIER": {
+                "available": bool(item.last_offers) or any(event["source"] == "VERIFIER" for event in request_events),
+                "label": "Verified feasibility evidence",
+            },
+            "WORKFLOW": {
+                "available": any(event["source"] == "WORKFLOW" for event in request_events),
+                "label": "Acceptance and revalidation state",
+            },
+            "AGENT": {
+                "available": bool(item.agent_evidence),
+                "label": item.agent_summary or "No bounded Agent evidence recorded for this request.",
+            },
+        }
+
+    def _proposal_payload(self, proposal: Any | None) -> dict[str, Any] | None:
+        if proposal is None:
+            return None
+        return {
+            "proposal_id": proposal.proposal_id,
+            "request_id": proposal.request_id,
+            "station_id": proposal.offer_identity.station_id,
+            "offer_id": proposal.offer_identity.offer_id,
+            "snapshot_minute": proposal.snapshot_minute,
+            "validated_at_minute": proposal.validated_at_minute,
+            "expires_at_minute": proposal.expires_at_minute,
+            "source_version": proposal.source_sequence_or_version,
+            "non_binding": True,
+        }
+
+    def _offers_from_state(self, working_state: AgentWorkingState) -> list[dict[str, Any]]:
+        values = {item.name: item.value for item in working_state.grounded_constraints}
+        state = self.authoritative_state()
+        allowed = values.get("allowed_station_ids")
+        preferred = values.get("preferred_station_id")
+        request = InitialNetworkRequest(
+            working_state.trusted_request_id or "unknown",
+            state.current_minute,
+            str(values["origin_id"]),
+            ConnectorType(str(values["connector_type"])),
+            _numeric_value(values["required_energy_kwh"]),
+            _numeric_value(values["max_power_kw"]),
+            _minute_value(values["energy_deadline_minute"]),
+            allowed if isinstance(allowed, tuple) else None,
+            preferred if isinstance(preferred, str) else None,
+            NetworkPolicy.PREFERRED_STATION if preferred else NetworkPolicy.EARLIEST_COMPLETION,
+            state.travel_times,
+            5.0,
+        )
+        result = self._product_recommender(state.snapshot, request, 3)
+        return [
+            self._offer_payload(
+                offer,
+                state,
+                preferred_station_id=preferred if isinstance(preferred, str) else None,
+            )
+            for offer in result.offers
+        ]
+
+    def _offer_payload(
+        self,
+        offer: StationOffer,
+        state: AuthoritativeNetworkState,
+        *,
+        preferred_station_id: str | None = None,
+    ) -> dict[str, Any]:
+        charger = next(
+            (
+                item
+                for station in state.snapshot.stations
+                if station.station.id == offer.station_id
+                for item in station.station.chargers
+                if item.id == offer.planned_charger_id
+            ),
+            None,
+        )
+        return {
+            "offer_id": f"{offer.station_id}:{state.source_sequence_or_version}",
+            "station_id": offer.station_id,
+            "status": offer.status.value,
+            "travel_minutes": offer.travel_minutes,
+            "arrival_minute": offer.arrival_minute,
+            "charger_id": offer.planned_charger_id,
+            "connector": charger.connector_type.value if charger else None,
+            "charger_power_kw": charger.max_power_kw if charger else None,
+            "charging_start_minute": offer.charging_start_minute,
+            "completion_minute": offer.completion_minute,
+            "reason": offer.reason_code.value if offer.reason_code else None,
+            "optimization_status": offer.optimization_status.value,
+            "verification_status": offer.verification_status.value,
+            "highest_proven_stage": offer.highest_proven_stage.value if offer.highest_proven_stage else None,
+            "preference": "PREFERRED" if offer.station_id == preferred_station_id else "ALTERNATIVE",
+            "source_version": state.source_sequence_or_version,
+        }
+
+    def _offers_from_result(
+        self, result: NetworkRecommendationResult, state: AuthoritativeNetworkState
+    ) -> list[dict[str, Any]]:
+        return [self._offer_payload(offer, state) for offer in result.offers]
+
+    def _current_offer_explanation(self, item: ProductRequest, utterance: str) -> tuple[str | None, str | None]:
+        if not item.last_offers:
+            return None, "No current verified offer is available to explain."
+        station_id = _station_from_utterance(utterance)
+        if station_id is None and len(item.last_offers) > 1:
+            return None, "Please identify the exact current station you want explained."
+        selected = next(
+            (offer for offer in item.last_offers if station_id is None or offer["station_id"] == station_id),
+            None,
+        )
+        if selected is None:
+            return None, "That station is not part of the current verified offer set."
+        reply = (
+            f"{selected['station_id']} is currently VERIFIED_FEASIBLE with {selected['travel_minutes']} minutes travel "
+            f"on charger {selected['charger_id']} and completion at minute {selected['completion_minute']}. "
+            "This explanation is bound to the currently displayed verified offer."
+        )
+        return reply, None
+
+    def _reroute_payload(self, result: Any) -> dict[str, Any]:
+        return {
+            "kind": result.kind.value,
+            "reply": result.reply.rendered_text if result.reply else None,
+            "verdict": result.reply.verdict.value if result.reply else None,
+            "recovery_offers": [
+                {"station_id": offer.identity.station_id, "offer_id": offer.identity.offer_id}
+                for offer in result.recovery_offers
+            ],
+            "proposal": self._proposal_payload(result.action_proposal),
+        }
+
+    def _recommendation_payload(
+        self, item: ProductRequest, result: Any, offers: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return {
+            "request": self.request_payload(item),
+            "offers": offers,
+            "reply": result.reply.grounded_message.rendered_message if result.reply else None,
+            "clarification": result.clarification.question if result.clarification else None,
+            "verdict": result.reply.verdict.value if result.reply else None,
+        }
+
+    def _conversation_payload(self, result: Any) -> dict[str, Any]:
+        return {
+            "kind": result.kind.value,
+            "reply": result.reply.rendered_text if result.reply else None,
+            "verdict": result.reply.verdict.value if result.reply else None,
+            "recovery_offers": [
+                {"station_id": offer.identity.station_id, "offer_id": offer.identity.offer_id}
+                for offer in result.recovery_offers
+            ],
+            "proposal": self._proposal_payload(result.action_proposal),
+        }
+
+
+def _numeric_value(value: str | int | float | tuple[str, ...]) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError("expected numeric grounded constraint")
+    return float(value)
+
+
+def _minute_value(value: str | int | float | tuple[str, ...]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("expected integer minute grounded constraint")
+    return value
+
+
+def _station_from_utterance(utterance: str) -> str | None:
+    text = utterance.lower()
+    for letter in ("a", "b", "c"):
+        if f"station-{letter}" in text or f"station {letter}" in text:
+            return f"station-{letter}"
+    for letter in ("a", "b", "c"):
+        if re.search(rf"station\s*{letter}\b|trạm\s*{letter}\b", text):
+            return f"station-{letter}"
+    return None
