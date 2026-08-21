@@ -2,7 +2,7 @@
 
 Status: `DRAFT — D01–D13 APPROVED`
 
-Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3.1 DESIGN APPROVED / M5.3.2 IMPLEMENTED — PENDING TARGETED REVIEW / M5.3.3 IMPLEMENTED — PENDING CLOSEOUT / M5.3.4 DEFERRED / M5.4 NOT STARTED`
+Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3.1 DESIGN APPROVED / M5.3.2 IMPLEMENTED — PENDING TARGETED REVIEW / M5.3.3 IMPLEMENTED — PENDING CLOSEOUT / M5.3.4 IMPLEMENTED — PENDING NARROW REVIEW / M5.4 NOT STARTED`
 
 Date: 2026-08-20
 
@@ -237,7 +237,11 @@ M5.3.2 contract và public-contract boundary được ghi trong
   wrapper does not replace its station solver with M5.3.2 because their state
   contracts differ. Missing/incomparable tariffs preserve canonical order with
   explicit M5.2 evidence.
-- M5.3.4: runtime/M3.2 reoptimization integration; deferred.
+- M5.3.4: additive M5-owned future-plan wrapper over the existing M3.2 rolling
+  model. It never invokes Transaction A/B or installs a plan; M3.2 transition
+  authority remains unchanged. The wrapper returns M5.1 evidence and fails
+  closed for missing coverage/input. It does not claim `PROVEN_OPTIMAL` until
+  the rolling backend exposes the M5.3.2 raw-incumbent certificate data.
 - Product/M4/E2E/API/UI exposure cần phase và approval riêng.
 
 D09 giữ nguyên canonical grid. TOU tariff được compile từ exact Decimal thành

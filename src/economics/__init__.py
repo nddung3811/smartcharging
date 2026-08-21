@@ -29,12 +29,14 @@ from src.economics.models import (
 )
 from src.economics.network import CostAwareNetworkRecommendationResult, recommend_initial_network_cost_aware
 from src.economics.ranking import EconomicRankingInputError, rank_verified_offers_by_cost
+from src.economics.runtime import CostAwareRuntimeReoptimizationResult, reoptimize_runtime_cost_aware
 from src.economics.station_solver import optimize_station_cost_aware
 
 __all__ = [
     "CostComponentStatus",
     "CostAwareStationOptimizationInput",
     "CostAwareStationOptimizationResult",
+    "CostAwareRuntimeReoptimizationResult",
     "CostAwareNetworkRecommendationResult",
     "CostUnavailableReason",
     "DemandChargeInput",
@@ -61,5 +63,6 @@ __all__ = [
     "evaluate_operating_cost",
     "rank_verified_offers_by_cost",
     "optimize_station_cost_aware",
+    "reoptimize_runtime_cost_aware",
     "recommend_initial_network_cost_aware",
 ]
