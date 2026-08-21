@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from src.network_offers.contracts import StationOffer
+    from src.optimization.contracts import StationOptimizationInput, StationOptimizationResult
 
 
 class ScheduledPowerSlice(Protocol):
@@ -79,6 +80,17 @@ class EconomicRankingUnavailableReason(StrEnum):
     ENERGY_COST_UNAVAILABLE = "ENERGY_COST_UNAVAILABLE"
 
 
+class EconomicProofStatus(StrEnum):
+    """M5-only proof state; it never changes M3 optimization statuses."""
+
+    NOT_RUN = "NOT_RUN"
+    UNPROVEN = "UNPROVEN"
+    PROVEN_OPTIMAL = "PROVEN_OPTIMAL"
+    INVALID_INPUT = "INVALID_INPUT"
+    UNSUPPORTED_ECONOMIC_CONTEXT = "UNSUPPORTED_ECONOMIC_CONTEXT"
+    RECONCILIATION_FAILED = "RECONCILIATION_FAILED"
+
+
 @dataclass(frozen=True, slots=True)
 class TariffWindow:
     """One absolute simulation-time price window with half-open semantics."""
@@ -108,6 +120,41 @@ class TariffSchedule:
         ordered = sorted(self.windows, key=lambda item: (item.start_minute, item.end_minute))
         if any(left.end_minute > right.start_minute for left, right in zip(ordered, ordered[1:])):
             raise ValueError("tariff windows must not overlap")
+
+
+@dataclass(frozen=True, slots=True)
+class CostAwareStationOptimizationInput:
+    """Explicit opt-in M5.3.2 request over one unchanged M3.1 input."""
+
+    station_input: StationOptimizationInput
+    tariff_schedule: TariffSchedule | None
+    expected_currency: str
+
+    def __post_init__(self) -> None:
+        _require_non_empty(self.expected_currency, "expected currency")
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectiveOrderCertificate:
+    """Auditable admission facts for the exact-rational integer objective."""
+
+    coefficients_by_slot: tuple[tuple[int, int, int], ...]
+    common_denominator: int
+    gcd_reduction: int
+    reduced_coefficients_by_slot: tuple[tuple[int, int], ...]
+    backend_no_scaling: bool
+    zero_mip_gaps: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CostAwareStationOptimizationResult:
+    """M5 evidence plus a physically verified canonical M3.1 allocation."""
+
+    station_result: StationOptimizationResult
+    economic_proof_status: EconomicProofStatus
+    economic_evaluation: OperatingCostEvaluation | None
+    certificate: ObjectiveOrderCertificate | None
+    reason: str | None
 
 
 @dataclass(frozen=True, slots=True)

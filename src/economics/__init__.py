@@ -2,6 +2,8 @@
 
 from src.economics.evaluator import evaluate_operating_cost
 from src.economics.models import (
+    CostAwareStationOptimizationInput,
+    CostAwareStationOptimizationResult,
     CostComponentStatus,
     CostUnavailableReason,
     DemandChargeInput,
@@ -11,11 +13,13 @@ from src.economics.models import (
     EconomicInputProvenance,
     EconomicOfferComparisonStatus,
     EconomicOfferEvidence,
+    EconomicProofStatus,
     EconomicRankingResult,
     EconomicRankingStatus,
     EconomicRankingUnavailableReason,
     EnergyCostContribution,
     EnergyCostEvaluation,
+    ObjectiveOrderCertificate,
     OperatingCostEvaluation,
     PeakPowerContribution,
     PeakPowerEvaluation,
@@ -24,14 +28,18 @@ from src.economics.models import (
     TariffWindow,
 )
 from src.economics.ranking import EconomicRankingInputError, rank_verified_offers_by_cost
+from src.economics.station_solver import optimize_station_cost_aware
 
 __all__ = [
     "CostComponentStatus",
+    "CostAwareStationOptimizationInput",
+    "CostAwareStationOptimizationResult",
     "CostUnavailableReason",
     "DemandChargeInput",
     "EconomicComparisonContext",
     "EconomicComparisonScope",
     "EconomicInputProvenance",
+    "EconomicProofStatus",
     "EconomicOfferComparisonStatus",
     "EconomicOfferEvidence",
     "EconomicRankingInputError",
@@ -42,6 +50,7 @@ __all__ = [
     "EnergyCostContribution",
     "EnergyCostEvaluation",
     "OperatingCostEvaluation",
+    "ObjectiveOrderCertificate",
     "PeakPowerContribution",
     "PeakPowerEvaluation",
     "ScheduledPowerSlice",
@@ -49,4 +58,5 @@ __all__ = [
     "TariffWindow",
     "evaluate_operating_cost",
     "rank_verified_offers_by_cost",
+    "optimize_station_cost_aware",
 ]
