@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import src.api.routes.product as product_routes
+import src.product.demo as product_demo
 from src.product.demo import ProductDemoService
 from src.product.main import app
 
@@ -27,7 +28,9 @@ def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None
     assert response.status_code == 200
     body = response.json()
     assert body["verdict"] == "VERIFIED_FEASIBLE"
-    assert body["offers"][0]["station_id"] == "station-c"
+    assert body["offers"][0]["station_id"] == "station-b"
+    assert body["offers"][0]["economic"]["ranking_applied"] is True
+    assert body["offers"][0]["recommendation_label"] == "Tiết kiệm nhất"
 
     accepted = client.post("/api/product/driver/requests/RQ-1042/accept", json={"utterance": "Accept station-c"}).json()
     assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
@@ -216,11 +219,41 @@ def test_frontend_binds_product_ui_compliance_fields() -> None:
     assert "non-binding" in driver_page
 
 
-def test_actual_m3_to_m4_product_path_is_coherent() -> None:
+def test_actual_m3_to_m4_product_path_is_coherent(monkeypatch: pytest.MonkeyPatch) -> None:
     service = ProductDemoService()
+    canonical_slices: dict[str, tuple[tuple[int, int, float], ...]] = {}
+    original_evaluator = product_demo.evaluate_operating_cost
+
+    def capture_canonical_slices(slices: object, **kwargs: object) -> object:
+        exact_slices = tuple(slices)  # type: ignore[arg-type]
+        canonical_slices[exact_slices[0].station_id] = tuple(
+            (item.start_minute, item.end_minute, item.allocated_power_kw) for item in exact_slices
+        )
+        return original_evaluator(exact_slices, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(product_demo, "evaluate_operating_cost", capture_canonical_slices)
     body = service.recommend("RQ-M3", "I need 20 kWh before 18:00 and prefer Station C, CCS2.")
     assert body["verdict"] == "VERIFIED_FEASIBLE"
-    assert body["offers"][0]["station_id"] == "station-c"
+    assert [offer["station_id"] for offer in body["offers"]] == ["station-b", "station-c", "station-a"]
+    assert all(offer["status"] == "VERIFIED_FEASIBLE" for offer in body["offers"])
+    assert body["offers"][0]["economic"] == {
+        "availability": "EVALUATED",
+        "estimated_procurement_cost": "2.000",
+        "currency": "TEST_CURRENCY",
+        "provenance": "PURE_SYNTHETIC",
+        "proof_state": "EVIDENCE_ONLY",
+        "reason": None,
+        "ranking_applied": True,
+        "economic_rank": 1,
+    }
+    assert body["offers"][1]["station_id"] == "station-c"
+    assert body["offers"][1]["preference"] == "PREFERRED"
+    assert body["offers"][1]["economic"]["estimated_procurement_cost"] == "4.000"
+    assert body["offers"][2]["economic"]["estimated_procurement_cost"] == "6.000"
+    assert canonical_slices["station-b"] == ((619, 629, 59.999999), (629, 644, 40.000001))
+    assert sum(power * (end - start) / 60 for start, end, power in canonical_slices["station-b"]) == pytest.approx(
+        20.0, abs=1e-6
+    )
 
 
 @pytest.mark.parametrize("utterance", ["hello", "reserve whatever"])
@@ -266,7 +299,11 @@ def test_valid_deterministic_charging_request_still_works() -> None:
         .json()
     )
     assert body["verdict"] == "VERIFIED_FEASIBLE"
-    assert body["offers"][0]["station_id"] == "station-c"
+    assert body["offers"][0]["station_id"] == "station-b"
+    assert body["offers"][0]["economic"]["estimated_procurement_cost"] == "2.000"
+    assert any(
+        offer["station_id"] == "station-c" and offer["status"] == "VERIFIED_FEASIBLE" for offer in body["offers"]
+    )
 
 
 def test_copilot_after_reset_has_no_false_disruption_or_alternative_evidence() -> None:

@@ -193,6 +193,10 @@ export default function DriverPage() {
                         <span aria-label={"Thời gian hoàn tất dự kiến " + formatMinute(offer.completion_minute)}>Thời gian hoàn tất dự kiến {formatMinute(offer.completion_minute)}</span>
                       </div>
                       <div className="offer-note">
+                        {offer.recommendation_label && <strong>{offer.recommendation_label} · </strong>}
+                        {offer.economic?.availability === "EVALUATED"
+                          ? `Chi phí điện ước tính: ${offer.economic.estimated_procurement_cost} ${offer.economic.currency} · Nguồn ${offer.economic.provenance}. `
+                          : "Chi phí điện: chưa có dữ liệu so sánh. "}
                         VERIFIER: {statusLabel(offer.verification_status)} · Quan hệ ưu tiên: {preferenceLabel(offer.preference)} · Nguồn {offer.source_version || unavailable}.{" "}
                         {data?.mode === "fault"
                           ? "Phương án thay thế này cần được xác nhận lại và không làm phương tiện di chuyển."

@@ -4,6 +4,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Any
 
 from src.agents.m4.authoritative_state import AuthoritativeNetworkState
@@ -35,6 +36,7 @@ from src.application.e2e_comparison import compare_scenario
 from src.application.e2e_state import InMemoryAuthoritativeNetworkState
 from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
+from src.economics import EconomicInputProvenance, TariffSchedule, TariffWindow, evaluate_operating_cost
 from src.network_offers.contracts import (
     InitialNetworkRequest,
     NetworkPolicy,
@@ -61,6 +63,11 @@ from src.runtime.models import (
     StationRuntimeState,
 )
 from src.runtime.transitions import ChargerFaulted
+
+
+def _format_procurement_cost(cost: Decimal) -> str:
+    """Format Decimal economic evidence at the Product presentation boundary."""
+    return format(cost.quantize(Decimal("0.001")), ".3f")
 
 
 class DeterministicGroundingProvider(GroundingProvider):
@@ -976,14 +983,16 @@ class ProductDemoService:
             5.0,
         )
         result = self._product_recommender(state.snapshot, request, 3)
-        return [
-            self._offer_payload(
-                offer,
-                state,
-                preferred_station_id=preferred if isinstance(preferred, str) else None,
-            )
-            for offer in result.offers
-        ]
+        return self._economicize_offers(
+            [
+                self._offer_payload(
+                    offer,
+                    state,
+                    preferred_station_id=preferred if isinstance(preferred, str) else None,
+                )
+                for offer in result.offers
+            ]
+        )
 
     def _offer_payload(
         self,
@@ -1002,7 +1011,9 @@ class ProductDemoService:
             ),
             None,
         )
-        return {
+        tariff = self._tariff_for_station(offer.station_id)
+        evaluation = evaluate_operating_cost(offer.candidate_charging_slices, tariff=tariff)
+        payload: dict[str, Any] = {
             "offer_id": f"{offer.station_id}:{state.source_sequence_or_version}",
             "station_id": offer.station_id,
             "status": offer.status.value,
@@ -1019,12 +1030,59 @@ class ProductDemoService:
             "highest_proven_stage": offer.highest_proven_stage.value if offer.highest_proven_stage else None,
             "preference": "PREFERRED" if offer.station_id == preferred_station_id else "ALTERNATIVE",
             "source_version": state.source_sequence_or_version,
+            "economic": {
+                "availability": evaluation.status.value,
+                "estimated_procurement_cost": (
+                    _format_procurement_cost(evaluation.total_cost) if evaluation.total_cost is not None else None
+                ),
+                "currency": evaluation.currency,
+                "provenance": tariff.provenance.value,
+                "proof_state": "EVIDENCE_ONLY",
+                "reason": evaluation.unavailable_reason.value if evaluation.unavailable_reason else None,
+            },
         }
+        if evaluation.total_cost is not None:
+            payload["_economic_sort_cost"] = evaluation.total_cost
+        return payload
 
     def _offers_from_result(
         self, result: NetworkRecommendationResult, state: AuthoritativeNetworkState
     ) -> list[dict[str, Any]]:
-        return [self._offer_payload(offer, state) for offer in result.offers]
+        return self._economicize_offers([self._offer_payload(offer, state) for offer in result.offers])
+
+    def _economicize_offers(self, offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Attach M5.1 evidence; preserve canonical order when comparison fails."""
+        enriched: list[dict[str, Any]] = []
+        for offer in offers:
+            enriched.append(dict(offer))
+        if all(item["economic"]["availability"] == "EVALUATED" and "_economic_sort_cost" in item for item in enriched):
+            enriched.sort(key=lambda item: item["_economic_sort_cost"])
+            for rank, item in enumerate(enriched):
+                item["economic"]["ranking_applied"] = True
+                item["economic"]["economic_rank"] = rank + 1
+                item["recommendation_label"] = (
+                    "Tiết kiệm nhất"
+                    if rank == 0
+                    else (
+                        "Gần hơn"
+                        if item["travel_minutes"] == min(v["travel_minutes"] for v in enriched)
+                        else "Chờ ít hơn"
+                    )
+                )
+        else:
+            for item in enriched:
+                item["economic"]["ranking_applied"] = False
+                item["economic"]["economic_rank"] = None
+                item["recommendation_label"] = None
+        for item in enriched:
+            item.pop("_economic_sort_cost", None)
+        return enriched
+
+    def _tariff_for_station(self, station_id: str) -> TariffSchedule:
+        prices = {"station-a": Decimal("0.30"), "station-b": Decimal("0.10"), "station-c": Decimal("0.20")}
+        return TariffSchedule(
+            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices[station_id]),), EconomicInputProvenance.PURE_SYNTHETIC
+        )
 
     def _current_offer_explanation(self, item: ProductRequest, utterance: str) -> tuple[str | None, str | None]:
         if not item.last_offers:
@@ -1041,7 +1099,13 @@ class ProductDemoService:
         reply = (
             f"{selected['station_id']} is currently VERIFIED_FEASIBLE with {selected['travel_minutes']} minutes travel "
             f"on charger {selected['charger_id']} and completion at minute {selected['completion_minute']}. "
-            "This explanation is bound to the currently displayed verified offer."
+            + (
+                f"Estimated electricity procurement cost is {selected['economic']['estimated_procurement_cost']} "
+                f"{selected['economic']['currency']} from {selected['economic']['provenance']} evidence. "
+                if selected.get("economic", {}).get("availability") == "EVALUATED"
+                else "Economic comparison is currently unavailable; no cost was invented. "
+            )
+            + "This explanation is bound to the currently displayed verified offer."
         )
         return reply, None
 
