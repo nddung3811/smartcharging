@@ -3,15 +3,33 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Shell, Section, Status } from "../../../../components/Shell";
+import {
+  authorityDescription,
+  driverAction,
+  eventMessage,
+  preferenceLabel,
+  stationName,
+  unavailable,
+  workflowLabel,
+  workflowStatusLabel,
+} from "../../../../lib/copy";
 import { productApi } from "../../../../lib/api";
 
 function formatMinute(minute) {
-  if (minute === null || minute === undefined) return "Not available";
+  if (minute === null || minute === undefined) return unavailable;
   return Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0");
 }
 
-function stationName(stationId) {
-  return stationId ? stationId.replace("station-", "Station ") : "Not available";
+function formatTravel(minutes) {
+  return minutes === null || minutes === undefined ? unavailable : minutes + " phút";
+}
+
+function operationalDetail(operational) {
+  if (!operational) return "Chưa có ngữ cảnh vận hành hiện tại.";
+  const charger = operational.charger_id || "Chưa có bộ sạc";
+  const phase = operational.phase || "Chưa có pha vận hành";
+  const serviceStatus = operational.service_status || "Chưa có trạng thái dịch vụ";
+  return charger + " · " + phase + " · " + serviceStatus;
 }
 
 export default function RequestPage() {
@@ -26,6 +44,7 @@ export default function RequestPage() {
   const operational = request?.current_operational_state;
   const alternatives = request?.current_verified_alternatives || [];
   const authority = request?.authority_summary || {};
+  const action = request ? driverAction(request) : request?.driver_action;
   const events = (data?.events || []).filter(
     (event) => event.request_id === requestId || event.request_id === undefined,
   );
@@ -34,52 +53,47 @@ export default function RequestPage() {
     <Shell role="operator">
       <div className="page-heading">
         <div>
-          <span className="eyebrow">REQUEST DETAIL</span>
+          <span className="eyebrow">CHI TIẾT YÊU CẦU</span>
           <h1>{requestId}</h1>
-          <p>Cross-authority lifecycle view for runtime, verifier, workflow and agent evidence.</p>
+          <p>Toàn cảnh vòng đời, phân biệt rõ bằng chứng RUNTIME, VERIFIER, WORKFLOW và AGENT.</p>
         </div>
         {request && <Status value={request.status} />}
       </div>
 
-      {request && (
+      {request ? (
         <>
-          <Section eyebrow="CURRENT SUMMARY" title="What needs attention now">
+          <Section eyebrow="TÓM TẮT HIỆN TẠI" title="Nội dung cần chú ý lúc này">
             <div className="grid">
               <div className="span-4 panel summary-item">
-                <span className="eyebrow">CURRENT WORKFLOW</span>
-                <strong>{request.current_workflow?.label || "Not available"}</strong>
-                <small>{request.current_workflow?.stage || "Not available"}</small>
+                <span className="eyebrow">WORKFLOW HIỆN TẠI</span>
+                <strong>{workflowLabel(request.current_workflow?.stage)}</strong>
+                <small>{request.current_workflow?.stage || unavailable}</small>
               </div>
               <div className="span-4 panel summary-item">
-                <span className="eyebrow">CURRENT OPERATIONAL STATE</span>
-                <strong>{operational ? stationName(operational.station_id) : "Not available"}</strong>
-                <small>
-                  {operational
-                    ? (operational.charger_id || "Charger not available") + " · " +
-                      (operational.phase || operational.service_status || "No runtime state")
-                    : "No current runtime context"}
-                </small>
+                <span className="eyebrow">TRẠNG THÁI VẬN HÀNH HIỆN TẠI</span>
+                <strong>{operational ? stationName(operational.station_id) : unavailable}</strong>
+                <small>{operationalDetail(operational)}</small>
               </div>
               <div className="span-4 panel summary-item">
-                <span className="eyebrow">DRIVER ACTION</span>
-                <strong>{request.driver_action?.label || "Not available"}</strong>
-                <small>{request.driver_action?.detail || "Not available"}</small>
+                <span className="eyebrow">HÀNH ĐỘNG CỦA TÀI XẾ</span>
+                <strong>{action?.label || unavailable}</strong>
+                <small>{action?.detail || unavailable}</small>
               </div>
             </div>
           </Section>
 
-          <Section eyebrow="WORKFLOW" title="Current workflow steps">
+          <Section eyebrow="WORKFLOW" title="Các bước quy trình hiện tại">
             <div className="panel workflow-steps">
               {(request.workflow_steps || []).map((step) => (
                 <div className={"workflow-step workflow-" + step.status} key={step.stage}>
-                  <span>{step.status}</span>
-                  <strong>{step.stage.replaceAll("_", " ")}</strong>
+                  <span>{workflowStatusLabel(step.status)}</span>
+                  <strong>{workflowLabel(step.stage)}</strong>
                 </div>
               ))}
             </div>
           </Section>
 
-          <Section eyebrow="VERIFIED ALTERNATIVES" title="Current verified offer set">
+          <Section eyebrow="VERIFIER" title="Các phương án đã xác minh hiện tại">
             <div className="offer-list">
               {alternatives.length ? alternatives.map((offer) => (
                 <div className="offer" key={offer.offer_id}>
@@ -87,30 +101,35 @@ export default function RequestPage() {
                     <Status value={offer.status} />
                     <h3>{stationName(offer.station_id)}</h3>
                     <div className="offer-meta">
-                      <span>{offer.charger_id || "Charger not available"} · {offer.connector || "Connector not available"}</span>
-                      <span>Travel {offer.travel_minutes} min</span>
-                      <span>Estimated arrival {formatMinute(offer.arrival_minute)}</span>
-                      <span>Charging start {formatMinute(offer.charging_start_minute)}</span>
-                      <span>Estimated completion {formatMinute(offer.completion_minute)}</span>
+                      <span>{offer.charger_id || "Chưa có bộ sạc"} · {offer.connector || "Chưa có chuẩn đầu nối"}</span>
+                      <span>Di chuyển {formatTravel(offer.travel_minutes)}</span>
+                      <span>Đến dự kiến {formatMinute(offer.arrival_minute)}</span>
+                      <span>Bắt đầu sạc {formatMinute(offer.charging_start_minute)}</span>
+                      <span>Hoàn tất dự kiến {formatMinute(offer.completion_minute)}</span>
                     </div>
                     <div className="offer-note">
-                      Verifier {offer.verification_status || "Not available"} · {offer.preference || "Relationship not available"} · source {offer.source_version || "Not available"}. Non-binding alternative.
+                      VERIFIER: {offer.verification_status || unavailable} · {preferenceLabel(offer.preference)} · nguồn {offer.source_version || unavailable}.
                     </div>
                   </div>
                 </div>
-              )) : <div className="panel muted">No current verified alternative is available.</div>}
+              )) : <div className="panel muted">Hiện chưa có phương án thay thế đã được xác minh.</div>}
             </div>
           </Section>
 
-          <Section eyebrow="AUTHORITY SUMMARY" title="Evidence source layers">
+          <Section eyebrow="BỐN NGUỒN BẰNG CHỨNG" title="Nguồn của bằng chứng hiện tại">
             <div className="panel authority-list">
               {["RUNTIME", "VERIFIER", "WORKFLOW", "AGENT"].map((source) => {
                 const item = authority[source] || {};
+                const label = item.available
+                  ? (source === "AGENT" ? "Đã có giải thích dựa trên bằng chứng hiện tại." : authorityDescription(source))
+                  : source === "AGENT"
+                    ? "Chưa ghi nhận bằng chứng AGENT cho yêu cầu này."
+                    : authorityDescription(source);
                 return (
                   <div className="data-row" key={source}>
                     <div>
                       <strong>{source}</strong>
-                      <small>{item.label || "Not available"}</small>
+                      <small>{label}</small>
                     </div>
                     <Status value={item.available ? "AVAILABLE" : "NOT_AVAILABLE"} />
                   </div>
@@ -119,32 +138,32 @@ export default function RequestPage() {
             </div>
           </Section>
 
-          <Section eyebrow="AUTHORITY TIMELINE" title="What each layer said">
+          <Section eyebrow="DÒNG THỜI GIAN BẰNG CHỨNG" title="Các lớp bằng chứng đã ghi nhận">
             <div className="panel timeline">
               {events.length ? events.slice(0, 12).reverse().map((event) => (
                 <div className="timeline-row" key={event.id}>
-                  <time>{event.minute} min</time>
+                  <time>{event.minute} phút</time>
                   <span className="source">{event.source}</span>
-                  <span>{event.message}</span>
+                  <span>{eventMessage(event)}</span>
                 </div>
-              )) : <div className="muted">No request events are currently available.</div>}
+              )) : <div className="muted">Hiện chưa có sự kiện của yêu cầu.</div>}
             </div>
           </Section>
 
           {request.proposal && (
-            <Section eyebrow="NON-BINDING ARTIFACT" title="ActionProposal">
+            <Section eyebrow="ĐỀ XUẤT KHÔNG RÀNG BUỘC" title="Đề xuất hành động (ActionProposal)">
               <div className="proposal">
-                <strong>ACTION PROPOSAL READY</strong>
+                <strong>ĐỀ XUẤT HÀNH ĐỘNG ĐÃ SẴN SÀNG</strong>
                 <p>
                   {stationName(request.proposal.station_id)} · {request.proposal.proposal_id}
                   <br />
-                  Source {request.proposal.source_version}. Not a reservation, admission or commit.
+                  Nguồn {request.proposal.source_version || unavailable}. Đây không phải là đặt chỗ, phiên sạc đã cam kết hay di chuyển phương tiện.
                 </p>
               </div>
             </Section>
           )}
         </>
-      )}
+      ) : <div className="panel muted">Không tìm thấy dữ liệu cho yêu cầu này.</div>}
     </Shell>
   );
 }

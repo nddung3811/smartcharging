@@ -1,0 +1,177 @@
+export const unavailable = "Không có dữ liệu";
+
+const statusLabels = {
+  HEALTHY: "Bình thường",
+  FAULT: "Lỗi",
+  FAULTED: "Lỗi",
+  AVAILABLE: "Sẵn sàng",
+  NOT_AVAILABLE: "Không có dữ liệu",
+  VERIFIED_FEASIBLE: "Đã xác minh khả thi",
+  PROVEN_INFEASIBLE: "Chứng minh không khả thi",
+  UNRESOLVED: "Chưa thể kết luận",
+  DISRUPTED: "Bị gián đoạn",
+  ACTION_PROPOSAL_READY: "Đề xuất hành động đã sẵn sàng",
+  RECOVERY_REQUIRED: "Cần xử lý gián đoạn",
+  OPTIONS_AVAILABLE: "Có phương án để xem xét",
+  REQUESTED: "Đã gửi yêu cầu",
+  CLARIFICATION_REQUIRED: "Cần làm rõ",
+  PASS: "Đạt",
+};
+
+const workflowLabels = {
+  REVIEW_OPTIONS: "Xem xét phương án",
+  REVIEW_REQUIRED: "Xem lại chi tiết yêu cầu",
+  EXPLICIT_ACCEPTANCE: "Xác nhận lựa chọn",
+  CHECKING_LATEST_STATE: "Kiểm tra trạng thái mới nhất",
+  LATEST_STATE_REVALIDATION: "Xác minh lại trạng thái mới nhất",
+  VERIFIED_AFTER_REVALIDATION: "Đã xác minh lại",
+  ACTION_PROPOSAL_READY: "Đề xuất hành động đã sẵn sàng",
+  DISRUPTED: "Bị gián đoạn",
+  NEW_VERIFIED_ALTERNATIVE: "Phương án thay thế mới đã được xác minh",
+  FRESH_ACCEPTANCE_REQUIRED: "Cần xác nhận lại",
+  REVALIDATING: "Đang xác minh lại",
+};
+
+const workflowStatusLabels = {
+  completed: "Đã hoàn tất",
+  current: "Hiện tại",
+  next: "Tiếp theo",
+  upcoming: "Sắp tới",
+};
+
+const authorityDescriptions = {
+  RUNTIME: "Trạng thái vật lý / thực thi",
+  VERIFIER: "Xác minh tính khả thi",
+  WORKFLOW: "Quy trình xử lý",
+  AGENT: "Điều phối và giải thích của AI",
+};
+
+const eventMessages = {
+  REQUEST_SUBMITTED: "Đã gửi yêu cầu sạc.",
+  VERIFIED_OPTIONS: "Đã có phương án sạc được xác minh để xem xét.",
+  CLARIFICATION_REQUIRED: "Cần bổ sung thông tin trước khi xác minh phương án.",
+  EXPLICIT_ACCEPTANCE: "Tài xế đã xác nhận đúng phương án được hiển thị.",
+  LATEST_STATE_REVALIDATED: "Phương án đã vượt qua bước xác minh lại theo trạng thái mới nhất.",
+  ACTION_PROPOSAL_READY: "ActionProposal đã sẵn sàng và vẫn là đề xuất không ràng buộc.",
+  CHARGER_FAULTED: "Bộ sạc C-02 tại Trạm sạc C đã chuyển sang trạng thái lỗi.",
+  DISRUPTED: "Tiến trình sạc bị gián đoạn; hệ thống không thực hiện di chuyển phương tiện.",
+  VERIFIED_ALTERNATIVE: "Đã có phương án thay thế mới được xác minh.",
+  FRESH_ACCEPTANCE_REQUIRED: "Cần tài xế xác nhận lại trước khi xác minh lại trạng thái.",
+  GROUNDED_EXPLANATION: "Trợ lý đã tạo giải thích dựa trên bằng chứng hiện tại.",
+};
+
+export function statusLabel(value) {
+  if (!value) return unavailable;
+  const canonical = String(value);
+  const translated = statusLabels[canonical];
+  return translated ? translated + " (" + canonical + ")" : canonical;
+}
+
+export function workflowLabel(stage) {
+  if (!stage) return unavailable;
+  return workflowLabels[stage] || String(stage).replaceAll("_", " ");
+}
+
+export function workflowStatusLabel(status) {
+  return workflowStatusLabels[status] || status || unavailable;
+}
+
+export function preferenceLabel(preference) {
+  if (preference === "PREFERRED") return "Được ưu tiên (PREFERRED)";
+  if (preference === "ALTERNATIVE") return "Phương án thay thế (ALTERNATIVE)";
+  if (preference === "ONLY") return "Chỉ trạm này (ONLY)";
+  if (preference === "PREFER") return "Ưu tiên (PREFER)";
+  if (preference === "ANY") return "Bất kỳ (ANY)";
+  return preference || unavailable;
+}
+
+export function authorityDescription(source) {
+  return authorityDescriptions[source] || unavailable;
+}
+
+export function stationName(stationId) {
+  if (!stationId) return unavailable;
+  return "Trạm sạc " + String(stationId).replace("station-", "").toUpperCase();
+}
+
+export function stationDisplayName(name, stationId) {
+  if (stationId) return stationName(stationId);
+  if (!name) return unavailable;
+  return String(name).replace(/^Station\s+/i, "Trạm sạc ");
+}
+
+export function eventMessage(event) {
+  if (!event) return unavailable;
+  return eventMessages[event.type] || "Đã ghi nhận sự kiện " + (event.type || unavailable) + ".";
+}
+
+export function notificationMessage(notification) {
+  if (notification?.type === "CHARGER_FAULT") {
+    return "Bộ sạc C-02 tại Trạm sạc C bị lỗi; RQ-1042 bị gián đoạn và cần xác nhận lại phương án thay thế.";
+  }
+  return "Có thông báo vận hành cần người dùng xử lý.";
+}
+
+export function workflowSummary(request) {
+  return workflowLabel(request?.current_workflow?.stage);
+}
+
+export function driverAction(request) {
+  const stage = request?.current_workflow?.stage;
+  if (stage === "FRESH_ACCEPTANCE_REQUIRED") {
+    return {
+      label: "Cần xác nhận lại",
+      detail: "Chỉ bắt đầu xác minh lại sau khi tài xế xác nhận đúng một phương án thay thế mới.",
+    };
+  }
+  if (stage === "ACTION_PROPOSAL_READY") {
+    return {
+      label: "Không cần thêm thao tác thực thi",
+      detail: "ActionProposal là đề xuất không ràng buộc; không phải đặt chỗ, cam kết phiên sạc hoặc di chuyển phương tiện.",
+    };
+  }
+  if (request?.current_verified_alternatives?.length) {
+    return {
+      label: "Xem xét và xác nhận một phương án",
+      detail: "Việc xác nhận sẽ bắt đầu bước xác minh lại theo trạng thái mới nhất.",
+    };
+  }
+  return {
+    label: "Gửi yêu cầu sạc",
+    detail: "Hiện chưa có phương án sạc được xác minh.",
+  };
+}
+
+export function verdictExplanation(verdict, stationId) {
+  const subject = stationId ? stationName(stationId) + ": " : "";
+  if (verdict === "VERIFIED_FEASIBLE") {
+    return subject + "phương án đáp ứng các ràng buộc đã được xác minh. Phương án này không phải là đặt chỗ.";
+  }
+  if (verdict === "PROVEN_INFEASIBLE") {
+    return subject + "các ràng buộc đã nêu được chứng minh là không khả thi trong điều kiện và bằng chứng hiện tại.";
+  }
+  if (verdict === "UNRESOLVED") {
+    return subject + "chưa thể kết luận khả thi hay không khả thi từ bằng chứng hiện tại.";
+  }
+  return "Chưa có bằng chứng đáng tin cậy cho nội dung này.";
+}
+
+export function copilotAnswer(answer) {
+  if (!answer) return "Đang tải…";
+  if (answer.includes("No current trusted runtime")) {
+    return "Chưa có bằng chứng RUNTIME hoặc WORKFLOW đáng tin cậy cho thấy yêu cầu này đang bị gián đoạn.";
+  }
+  if (answer.includes("No current verified alternative")) {
+    return "Hiện chưa có phương án thay thế đã được xác minh cho yêu cầu này.";
+  }
+  if (answer.includes("Current verified alternatives are")) {
+    const stations = [...answer.matchAll(/station-[a-z0-9-]+/gi)].map((match) => stationName(match[0]));
+    return "Các phương án thay thế hiện đã được xác minh: " + stations.join(", ") + ". Cần xác nhận lại; hệ thống chưa thực hiện di chuyển phương tiện.";
+  }
+  if (answer.includes("entered BLOCKED_BY_FAULT") || answer.includes("workflow is disrupted")) {
+    return "Bộ sạc C-02 tại Trạm sạc C đã chuyển sang BLOCKED_BY_FAULT. Tiến trình sạc bị gián đoạn; hệ thống không thực hiện di chuyển phương tiện.";
+  }
+  const count = answer.match(/There are (\d+) current action-required/);
+  if (count) return "Hiện có " + count[1] + " thông báo cần xử lý.";
+  return "Trợ lý có thể giải thích sự kiện RUNTIME, kết quả VERIFIER, trạng thái WORKFLOW và bước tiếp theo an toàn dựa trên bằng chứng hiện tại.";
+}
