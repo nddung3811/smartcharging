@@ -30,6 +30,7 @@ Thumbs.db
 
 # Data (never commit large data)
 data/
+artifacts/benchmark/
 *.db
 *.sqlite3
 

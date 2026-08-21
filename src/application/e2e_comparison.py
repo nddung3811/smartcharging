@@ -20,7 +20,7 @@ from src.network_offers.contracts import (
     StationTravelTime,
 )
 from src.network_offers.coordinator import recommend_initial_network
-from src.optimization.contracts import ChargingSlice
+from src.optimization.contracts import ENERGY_TOLERANCE_KWH, ChargingSlice
 from src.recommendation import BaselinePolicy
 from src.runtime.models import (
     GuaranteeStatus,
@@ -271,7 +271,7 @@ def _station_state(
             for item in obligation.charging_slices
             if item.end_minute > current_minute
         )
-        if remaining <= 0:
+        if remaining <= ENERGY_TOLERANCE_KWH:
             continue
         sessions.append(
             RuntimeSession(

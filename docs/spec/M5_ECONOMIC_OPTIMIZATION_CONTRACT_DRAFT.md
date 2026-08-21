@@ -1,14 +1,15 @@
 # M5 Economic / Cost Optimization Contract — DRAFT
 
-Status: `DRAFT — D01–D07 APPROVED`
+Status: `DRAFT — D01–D13 APPROVED`
 
-Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3 NOT STARTED / M5.4 NOT STARTED`
+Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3.1 DESIGN APPROVED / M5.3.2 IMPLEMENTED — PENDING TARGETED REVIEW / M5.3.3 IMPLEMENTED — PENDING CLOSEOUT / M5.3.4 IMPLEMENTED — PENDING NARROW REVIEW / M5.4 NOT STARTED`
 
 Date: 2026-08-20
 
-Tài liệu này mô tả M5.1/M5.2, ghi nhận D01–D07 đã được Product Owner phê duyệt
+Tài liệu này mô tả M5.1/M5.2, ghi nhận D01–D13 đã được Product Owner phê duyệt
 và giữ ranh giới M5.2 ngoài M3. Nó không thay đổi contract `APPROVED` của
-M1–M4 và không cho phép sửa objective M3 trước một task M5.3 riêng.
+M1–M4. Independent technical review đã deny M5.3.2 coding authority; design
+repair phải qua targeted technical re-review trước implementation.
 
 ## Task contract của foundation hiện tại
 
@@ -48,8 +49,8 @@ component đã được cung cấp và provenance.
 Foundation phải chứng minh conversion kW/minute sang kWh, flat/TOU/boundary
 tariff, actual allocated power, missing tariff, optional peak cost, provenance,
 non-mutation và consumption của canonical M3 output. M5.1 vẫn là read-only
-evaluation; M5.2 được Product Owner kích hoạt riêng ngày 2026-08-20 và M5.3
-vẫn chưa bắt đầu.
+evaluation; M5.2 được Product Owner kích hoạt riêng ngày 2026-08-20. M5.3.1
+design đã được duyệt; M5.3 implementation vẫn chưa bắt đầu.
 
 ## A. Current economic-data inventory
 
@@ -222,25 +223,46 @@ tạo một thứ tự kinh tế riêng cho comparison set được caller cung 
 không sửa M3 coordinator, frozen M3.3 D13, `StationOffer`,
 `NetworkRecommendationResult`, M4 hoặc E2E public contracts.
 
-### M5.3 / PHASE 3 — Cost-aware optimization inside M3 (`NOT STARTED`)
+### M5.3 / PHASE 3 — Cost-aware optimization inside M3 (`M5.3.2 IMPLEMENTED / REVIEW PENDING`)
 
-Future only. Cần sửa contract M3 và objective chain được Product Owner approve.
-Tariff boundary có thể cần trở thành canonical breakpoint để solver có quyền
-chuyển power giữa price windows; đây là thay đổi D04 M3, không thuộc foundation.
+M5.3.1 design và D08–D13 đã được Product Owner phê duyệt. Exact repaired
+M5.3.2 contract và public-contract boundary được ghi trong
+[`M5_COST_AWARE_SOLVER_CONTRACT_DRAFT.md`](M5_COST_AWARE_SOLVER_CONTRACT_DRAFT.md).
+
+- M5.3.2: opt-in M3.1 station solver only; implemented under Product Owner
+  authorization ngày 2026-08-21 and pending targeted review.
+- M5.3.3: additive M5-owned initial-network wrapper evaluates the complete
+  canonical M3.3 verified-offer set, then uses M5.2 ranking before applying
+  Top-K. M3.3 remains the rolling-runtime physical/verifier authority; this
+  wrapper does not replace its station solver with M5.3.2 because their state
+  contracts differ. Missing/incomparable tariffs preserve canonical order with
+  explicit M5.2 evidence.
+- M5.3.4: additive M5-owned future-plan wrapper over the existing M3.2 rolling
+  model. It never invokes Transaction A/B or installs a plan; M3.2 transition
+  authority remains unchanged. The wrapper returns M5.1 evidence and fails
+  closed for missing coverage/input. It does not claim `PROVEN_OPTIMAL` until
+  the rolling backend exposes the M5.3.2 raw-incumbent certificate data.
+- Product/M4/E2E/API/UI exposure cần phase và approval riêng.
+
+D09 giữ nguyên canonical grid. TOU tariff được compile từ exact Decimal thành
+exact rational coefficient, rồi common-scale/GCD-reduced integer objective chỉ
+khi có order/backend certificate; không thêm tariff breakpoint vào grid.
 
 ### M5.4 / PHASE 4 — Optional revenue/accounting objective (`NOT STARTED`)
 
 Future only và chỉ khi có canonical driver-pricing/revenue data, accounting
 semantics và D06 được approve.
 
-## J. Proposed future M3 integration point — not implemented
+## J. Approved M5.3.2 integration point — not implemented
 
-Thay đổi nhỏ nhất về sau là thêm một optional typed economic input vào internal
-station optimization request và một objective phase mới tại vị trí do D01–D03
-phê duyệt. Linear energy expression có thể dùng chính power variable nhân
-segment duration và tariff coefficient. Nếu tariff đổi giữa một canonical
-segment hiện tại, tariff boundary phải được đưa vào approved canonical
-partition trước khi tối ưu.
+Thay đổi nhỏ nhất là thêm một M5-owned explicit opt-in wrapper cho M3.1 station
+optimization và một private cost-aware M3.1 objective path. Legacy
+`optimize_station` không nhận tariff và giữ exact behavior. Mỗi canonical slot
+dùng exact rational tổng `overlap_duration_hours * tariff_price`; một positive
+common scale và GCD reduction tạo integer solver coefficients. Context chỉ được
+admit khi certificate chứng minh order preservation, exact integer-to-double
+representation và backend-safe magnitude/scaling. M5.1 giữ nguyên Decimal
+operation order trên normalized slices và vẫn là published economic truth.
 
 Pipeline authority phải giữ nguyên:
 
@@ -262,9 +284,9 @@ authority không đổi.
 `StationOffer` allocation theo D07 mà không sửa M3.3. Verified offer vẫn không
 phải reservation.
 
-## K. PRODUCT OWNER DECISIONS D01–D07
+## K. PRODUCT OWNER DECISIONS D01–D13
 
-Metadata chung: Product Owner / user phê duyệt D01–D07 ngày 2026-08-20.
+Metadata chung: Product Owner / user phê duyệt D01–D13 ngày 2026-08-20.
 Alternative bị loại chung là weighted aggregate objective không có calibrated
 coefficients. Các quyết định này định hướng M5; chúng không sửa ngược frozen
 M3/M4/E2E contracts và không tự cấp quyền implementation.
@@ -283,8 +305,8 @@ Chọn lexicographic objective theo đúng thứ tự:
 Không dùng weighted tổng trong phase hiện tại. Lý do là project chưa có dữ
 liệu đủ để calibration các hệ số khác đơn vị; lexicographic ordering giữ được
 priority có thể giải thích và kiểm chứng. Impact: M5.2 chỉ áp dụng cost sau khi
-offer đã verified; M5.3 về sau cần contract change riêng trước khi đưa objective
-vào solver.
+offer đã verified; M5.3.2 design đặt cost sau proven served-request optimum và
+trước completion/waiting objectives, nhưng implementation chưa được kích hoạt.
 
 ### D02 — Cheaper energy versus waiting: `APPROVED`
 
@@ -293,7 +315,7 @@ protected obligations, hard deadlines và served-request priority đã được 
 Waiting không được monetized bằng hệ số giả; giữa các plan có cùng economic
 cost, waiting/stability là phase sau. Impact: M5.2 có thể ưu tiên offer rẻ hơn
 trong tập comparison hợp lệ dù completion/wait khác nhau nhưng vẫn đạt hard
-deadline; M5.3 chưa được kích hoạt.
+deadline; M5.3 solver implementation chưa được kích hoạt.
 
 ### D03 — Deadline/service dominance: `APPROVED`
 
@@ -335,6 +357,57 @@ các alternative đã `VERIFIED_FEASIBLE` và có comparison hợp lệ. Cost kh
 chuyển `UNRESOLVED`, `PROVEN_INFEASIBLE` hoặc `INVALID_RESULT` thành feasible
 offer. M5.2 là lớp ranking explicit ngoài M3; canonical M3 order vẫn nguyên vẹn
 và là fallback/tie-break khi cost bằng nhau hoặc không thể so sánh.
+
+### D08 — Solver surface: `APPROVED`
+
+M5.3 là opt-in; initial implementation chỉ áp dụng cho M3.1 station
+optimization. Economic mode disabled giữ exact legacy M3.1 behavior, objective
+chain, status và deterministic output mà không cần tariff. Không wire M5.3.2
+vào M3.2, M3.3, M4, E2E hoặc Product API/UI.
+
+### D09 — Tariff breakpoints: `APPROVED`
+
+Không alter/refine canonical optimization grid vì tariff boundary. Compiler
+dùng exact half-open interval overlap và exact Decimal-to-rational conversion để
+tạo coefficient cho mỗi canonical slot có constant allocated power. Solver chỉ
+nhận common-scaled/GCD-reduced integer coefficients sau objective-order/backend
+certificate. Không interpolation hoặc silent quantization. M5.1 post-solve
+evaluation vẫn là authoritative published economic calculation.
+
+### D10 — Cost coverage: `APPROVED`
+
+Economic solve yêu cầu complete tariff coverage cho mọi economically relevant
+decision interval. Missing coverage không được thành zero/infinity, bị ignore
+hoặc thêm physical prohibition làm đổi feasibility.
+
+### D11 — Invalid input and fallback: `APPROVED`
+
+Explicit economic request với invalid/incomplete/incompatible input phải fail
+closed qua narrow M5.3 typed surface, không silent fallback sang legacy
+objective. Economic mode disabled vẫn chạy legacy bình thường. Không đổi M3
+public status nếu additive wrapper có thể giữ boundary.
+
+### D12 — Numeric reconciliation: `APPROVED`
+
+Binary64 solver arithmetic chỉ là implementation detail; admitted tariff
+coefficients phải có exact rational-to-integer order certificate. Allocation
+sau solve phải được M5.1 Decimal evaluator chấm lại. Không dùng fixed absolute/relative
+currency tolerance. Reconciliation dùng analytic, actual-model bounds cho dot
+product, ULP, freeze row, normalization và M5.1 operation order; admitted integer
+coefficient conversion có zero coefficient error. Bounds không đổi tariff,
+feasibility, business equality hoặc economic tie semantics. Mismatch không được
+claim economic proof.
+
+### D13 — Economic proof and timeout: `APPROVED`
+
+Chỉ claim economic optimum khi preceding service stages và cost stage đều có
+required `OPTIMAL` proof, cost đã freeze trước later objectives, physical
+verification pass và M5.1 reconciliation pass. Economic proof còn yêu cầu exact
+objective-order certificate, complete raw incumbent và exact publication guard
+không cho later plan đắt hơn stored economic snapshot. Timeout trước cost proof
+là economic `UNPROVEN`; timeout sau proven/frozen cost chỉ giữ proof nếu final
+hoặc fallback snapshot verified/reconciled. `UNRESOLVED`/`TIME_LIMIT` không trở
+thành infeasibility.
 
 ## L. M5.2 PLAN — COST-AWARE VERIFIED-OFFER RANKING
 
@@ -471,7 +544,8 @@ và xin Product Owner approval nếu implementation muốn:
 - thêm economic fields/result vào M3, M4, E2E, HTTP hoặc UI public contract;
 - gọi M5.2 là network-global cheapest khi comparison set không đầy đủ;
 - đưa demand charge vào canonical objective mà chưa có explicit tariff rule;
-- bắt đầu M5.3 hoặc profit/revenue optimization.
+- tự bắt đầu M5.3 solver code khi targeted technical review chưa cấp authority,
+  hoặc bắt đầu profit/revenue optimization.
 
 ## Risks and fallback
 
@@ -479,8 +553,8 @@ và xin Product Owner approval nếu implementation muốn:
 - Currency mismatch: reject input; không tự convert.
 - Thiếu billed-demand semantics: chỉ publish scheduled charging peak.
 - Thiếu driver pricing: không tính revenue/profit.
-- M5.3 chưa có implementation task được duyệt: không sửa optimizer hoặc
-  canonical M3 ranking.
+- M5.3.2 coding authority đã bị independent technical review deny: không sửa
+  optimizer trước targeted technical re-review verdict.
 - Economic input không comparable: giữ canonical order và trả explicit
   unavailable evidence; không suy diễn missing cost thành đắt/rẻ.
 

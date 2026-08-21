@@ -2,6 +2,8 @@
 
 from src.economics.evaluator import evaluate_operating_cost
 from src.economics.models import (
+    CostAwareStationOptimizationInput,
+    CostAwareStationOptimizationResult,
     CostComponentStatus,
     CostUnavailableReason,
     DemandChargeInput,
@@ -11,11 +13,13 @@ from src.economics.models import (
     EconomicInputProvenance,
     EconomicOfferComparisonStatus,
     EconomicOfferEvidence,
+    EconomicProofStatus,
     EconomicRankingResult,
     EconomicRankingStatus,
     EconomicRankingUnavailableReason,
     EnergyCostContribution,
     EnergyCostEvaluation,
+    ObjectiveOrderCertificate,
     OperatingCostEvaluation,
     PeakPowerContribution,
     PeakPowerEvaluation,
@@ -23,15 +27,23 @@ from src.economics.models import (
     TariffSchedule,
     TariffWindow,
 )
+from src.economics.network import CostAwareNetworkRecommendationResult, recommend_initial_network_cost_aware
 from src.economics.ranking import EconomicRankingInputError, rank_verified_offers_by_cost
+from src.economics.runtime import CostAwareRuntimeReoptimizationResult, reoptimize_runtime_cost_aware
+from src.economics.station_solver import optimize_station_cost_aware
 
 __all__ = [
     "CostComponentStatus",
+    "CostAwareStationOptimizationInput",
+    "CostAwareStationOptimizationResult",
+    "CostAwareRuntimeReoptimizationResult",
+    "CostAwareNetworkRecommendationResult",
     "CostUnavailableReason",
     "DemandChargeInput",
     "EconomicComparisonContext",
     "EconomicComparisonScope",
     "EconomicInputProvenance",
+    "EconomicProofStatus",
     "EconomicOfferComparisonStatus",
     "EconomicOfferEvidence",
     "EconomicRankingInputError",
@@ -42,6 +54,7 @@ __all__ = [
     "EnergyCostContribution",
     "EnergyCostEvaluation",
     "OperatingCostEvaluation",
+    "ObjectiveOrderCertificate",
     "PeakPowerContribution",
     "PeakPowerEvaluation",
     "ScheduledPowerSlice",
@@ -49,4 +62,7 @@ __all__ = [
     "TariffWindow",
     "evaluate_operating_cost",
     "rank_verified_offers_by_cost",
+    "optimize_station_cost_aware",
+    "reoptimize_runtime_cost_aware",
+    "recommend_initial_network_cost_aware",
 ]
