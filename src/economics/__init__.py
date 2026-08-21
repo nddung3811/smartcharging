@@ -27,6 +27,7 @@ from src.economics.models import (
     TariffSchedule,
     TariffWindow,
 )
+from src.economics.network import CostAwareNetworkRecommendationResult, recommend_initial_network_cost_aware
 from src.economics.ranking import EconomicRankingInputError, rank_verified_offers_by_cost
 from src.economics.station_solver import optimize_station_cost_aware
 
@@ -34,6 +35,7 @@ __all__ = [
     "CostComponentStatus",
     "CostAwareStationOptimizationInput",
     "CostAwareStationOptimizationResult",
+    "CostAwareNetworkRecommendationResult",
     "CostUnavailableReason",
     "DemandChargeInput",
     "EconomicComparisonContext",
@@ -59,4 +61,5 @@ __all__ = [
     "evaluate_operating_cost",
     "rank_verified_offers_by_cost",
     "optimize_station_cost_aware",
+    "recommend_initial_network_cost_aware",
 ]

@@ -2,7 +2,7 @@
 
 Status: `DRAFT — D01–D13 APPROVED`
 
-Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3.1 DESIGN APPROVED / M5.3.2 IMPLEMENTED — PENDING TARGETED REVIEW / M5.3.3–M5.3.4 DEFERRED / M5.4 NOT STARTED`
+Milestones: `M5.1 IMPLEMENTED / M5.2 IMPLEMENTED / M5.3.1 DESIGN APPROVED / M5.3.2 IMPLEMENTED — PENDING TARGETED REVIEW / M5.3.3 IMPLEMENTED — PENDING CLOSEOUT / M5.3.4 DEFERRED / M5.4 NOT STARTED`
 
 Date: 2026-08-20
 
@@ -231,7 +231,12 @@ M5.3.2 contract và public-contract boundary được ghi trong
 
 - M5.3.2: opt-in M3.1 station solver only; implemented under Product Owner
   authorization ngày 2026-08-21 and pending targeted review.
-- M5.3.3: network-level/M3.3 integration; deferred.
+- M5.3.3: additive M5-owned initial-network wrapper evaluates the complete
+  canonical M3.3 verified-offer set, then uses M5.2 ranking before applying
+  Top-K. M3.3 remains the rolling-runtime physical/verifier authority; this
+  wrapper does not replace its station solver with M5.3.2 because their state
+  contracts differ. Missing/incomparable tariffs preserve canonical order with
+  explicit M5.2 evidence.
 - M5.3.4: runtime/M3.2 reoptimization integration; deferred.
 - Product/M4/E2E/API/UI exposure cần phase và approval riêng.
 
