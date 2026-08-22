@@ -52,6 +52,21 @@ class ChargerFailureEvent:
             raise ValueError("failure event occurred_minute must not be negative")
 
 
+@dataclass(frozen=True, slots=True)
+class ChargerRecoveryEvent:
+    """Restore one charger after a scheduled infrastructure recovery."""
+
+    station_id: str
+    charger_id: str
+    occurred_minute: int
+
+    def __post_init__(self) -> None:
+        _require_non_empty(self.station_id, "recovery event station_id")
+        _require_non_empty(self.charger_id, "recovery event charger_id")
+        if self.occurred_minute < 0:
+            raise ValueError("recovery event occurred_minute must not be negative")
+
+
 @dataclass(slots=True)
 class ScenarioConfig:
     kind: ScenarioKind
@@ -60,6 +75,7 @@ class ScenarioConfig:
     travel_time_matrix: TravelTimeMatrix
     workload: tuple[EVRequest, ...]
     charger_failure_events: tuple[ChargerFailureEvent, ...] = field(default_factory=tuple)
+    charger_recovery_events: tuple[ChargerRecoveryEvent, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         station_ids = [station.id for station in self.stations]
@@ -79,8 +95,10 @@ class ScenarioConfig:
         for station_minutes in matrix_origins.values():
             if not station_id_set.issubset(station_minutes):
                 raise ValueError("travel-time matrix must include every station")
-        if self.kind is not ScenarioKind.CHARGER_FAILURE and self.charger_failure_events:
-            raise ValueError("only charger-failure scenarios may contain failure events")
+        if self.kind is not ScenarioKind.CHARGER_FAILURE and (
+            self.charger_failure_events or self.charger_recovery_events
+        ):
+            raise ValueError("only charger-failure scenarios may contain failure or recovery events")
         if self.kind is ScenarioKind.CHARGER_FAILURE and not self.charger_failure_events:
             raise ValueError("charger-failure scenarios must contain a failure event")
         chargers_by_station = {station.id: {charger.id for charger in station.chargers} for station in self.stations}
@@ -90,6 +108,23 @@ class ScenarioConfig:
                 raise ValueError("failure event station_id must exist in the scenario")
             if event.charger_id not in station_chargers:
                 raise ValueError("failure event charger_id must exist at its station")
+        failure_minutes = {
+            (event.station_id, event.charger_id): event.occurred_minute for event in self.charger_failure_events
+        }
+        recovered_resources: set[tuple[str, str]] = set()
+        for event in self.charger_recovery_events:
+            station_chargers = chargers_by_station.get(event.station_id)
+            if station_chargers is None:
+                raise ValueError("recovery event station_id must exist in the scenario")
+            if event.charger_id not in station_chargers:
+                raise ValueError("recovery event charger_id must exist at its station")
+            resource = (event.station_id, event.charger_id)
+            failure_minute = failure_minutes.get(resource)
+            if failure_minute is None or event.occurred_minute <= failure_minute:
+                raise ValueError("recovery event must occur after its matching failure event")
+            if resource in recovered_resources:
+                raise ValueError("scenario may contain at most one recovery per failed charger")
+            recovered_resources.add(resource)
 
 
 def _require_non_empty(value: str, field_name: str) -> None:

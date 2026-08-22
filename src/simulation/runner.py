@@ -8,6 +8,7 @@ from src.domain import (
     AcceptedPlan,
     Charger,
     ChargerFailureEvent,
+    ChargerRecoveryEvent,
     EVRequest,
     NetworkState,
     ScenarioConfig,
@@ -20,6 +21,7 @@ from src.simulation.models import CommitCandidateResult, ReplanPreparationResult
 from src.simulation.transitions import (
     advance_clock,
     apply_charger_failure,
+    apply_charger_recovery,
     commit_candidate,
     enqueue_request,
     finalize_queued_request,
@@ -52,11 +54,14 @@ def run_scenario(
     failure_events_by_minute: dict[int, list[ChargerFailureEvent]] = {}
     for event in config.charger_failure_events:
         failure_events_by_minute.setdefault(event.occurred_minute, []).append(event)
+    recovery_events_by_minute: dict[int, list[ChargerRecoveryEvent]] = {}
+    for event in config.charger_recovery_events:
+        recovery_events_by_minute.setdefault(event.occurred_minute, []).append(event)
     workload_by_minute: dict[int, list[EVRequest]] = {}
     for request in config.workload:
         workload_by_minute.setdefault(request.arrival_minute, []).append(request)
 
-    event_minutes = sorted(set(failure_events_by_minute).union(workload_by_minute))
+    event_minutes = sorted(set(failure_events_by_minute).union(recovery_events_by_minute, workload_by_minute))
     for minute in event_minutes:
         for event in sorted(
             failure_events_by_minute.get(minute, ()), key=lambda item: (item.station_id, item.charger_id)
@@ -76,6 +81,12 @@ def run_scenario(
                     k,
                     applied_validation_results,
                 )
+
+        for event in sorted(
+            recovery_events_by_minute.get(minute, ()), key=lambda item: (item.station_id, item.charger_id)
+        ):
+            _require_success(advance_clock(state, event.occurred_minute), "advance clock before charger recovery")
+            _require_success(apply_charger_recovery(state, event), "apply charger recovery")
 
         for request in sorted(workload_by_minute.get(minute, ()), key=lambda item: item.id):
             _require_success(advance_clock(state, request.arrival_minute), "advance clock before request arrival")
@@ -164,11 +175,19 @@ def _recover_request(
     if progress is None:
         raise RuntimeError("charger failure referenced a request outside the workload")
     original_request = progress.original_request
+    prior_plans = tuple(plan for plan in state.committed_plans if plan.request_id == request_id)
+    if len(prior_plans) != 1:
+        raise RuntimeError("charger failure recovery requires exactly one committed plan")
+    delivered_energy_kwh = _delivered_energy_before_failure(prior_plans[0], failure_minute)
+    remaining_energy_kwh = max(original_request.required_energy_kwh - delivered_energy_kwh, 0.0)
+    if remaining_energy_kwh <= 0.0:
+        progress.final_status = RequestFinalStatus.SERVED
+        return
     recovery_request = EVRequest(
         id=original_request.id,
         origin_id=failed_station_id,
         required_connector_type=original_request.required_connector_type,
-        required_energy_kwh=original_request.required_energy_kwh,
+        required_energy_kwh=remaining_energy_kwh,
         max_charge_power_kw=original_request.max_charge_power_kw,
         arrival_minute=failure_minute,
         deadline_minute=original_request.deadline_minute,
@@ -225,6 +244,12 @@ def _to_outcome(progress: _OutcomeProgress) -> RequestOutcome:
         replan_count=progress.replan_count,
         plan_history=tuple(progress.plan_history),
     )
+
+
+def _delivered_energy_before_failure(plan: AcceptedPlan, failure_minute: int) -> float:
+    """Credit only energy from the committed allocation before the infrastructure fault."""
+    delivered_minutes = max(min(failure_minute, plan.end_minute) - plan.start_minute, 0)
+    return plan.allocated_power_kw * delivered_minutes / 60.0
 
 
 def _preflight(config: ScenarioConfig, k: int, acceptance_probability: float) -> None:
