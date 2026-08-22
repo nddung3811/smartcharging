@@ -31,3 +31,10 @@ class LocationRecommendationRequest(ProductModel):
     max_power_kw: float = Field(gt=0)
     energy_deadline_minute: int = Field(gt=614)
     candidate_limit: int = Field(default=10, ge=1, le=10)
+
+
+class VehicleRequestDerivation(ProductModel):
+    vehicle_id: str = Field(pattern=r"[a-z0-9][a-z0-9-]*")
+    current_soc_percent: float = Field(ge=0, le=100)
+    target_soc_percent: float = Field(ge=0, le=100)
+    charging_mode: Literal["DC"] = "DC"

@@ -43,6 +43,8 @@ data/manifests/*
 !data/manifests/*.json
 !data/demo/
 !data/demo/**
+!data/reference/
+!data/reference/**
 
 # Private VinUni / operational telemetry snapshots must never enter Git.
 data/private/

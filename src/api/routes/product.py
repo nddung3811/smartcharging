@@ -1,6 +1,12 @@
 from fastapi import APIRouter, HTTPException
 
-from src.api.schemas.product import AcceptRequest, ChatRequest, DemoControlRequest, LocationRecommendationRequest
+from src.api.schemas.product import (
+    AcceptRequest,
+    ChatRequest,
+    DemoControlRequest,
+    LocationRecommendationRequest,
+    VehicleRequestDerivation,
+)
 from src.product.demo import ProductDemoService
 
 service = ProductDemoService()
@@ -10,6 +16,27 @@ router = APIRouter(prefix="/api/product", tags=["product-mvp"])
 @router.get("/snapshot")
 def snapshot() -> dict:
     return service.snapshot()
+
+
+@router.get("/vehicles")
+def list_vehicles() -> dict:
+    return service.list_vehicles()
+
+
+@router.post("/vehicles/derive-request")
+def derive_vehicle_request(request: VehicleRequestDerivation) -> dict:
+    try:
+        return service.derive_vehicle_request(**request.model_dump())
+    except (KeyError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/vehicles/{vehicle_id}")
+def get_vehicle(vehicle_id: str) -> dict:
+    try:
+        return service.get_vehicle(vehicle_id)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.post("/driver/chat")

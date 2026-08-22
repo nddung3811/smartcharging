@@ -71,6 +71,9 @@ def test_location_candidates_reach_existing_recommender_and_nearest_is_not_force
     assert payload["offers"][0]["road_distance_km"] > payload["offers"][1]["road_distance_km"]
     assert payload["offers"][0]["travel_time_min"] == 3
     assert payload["offers"][0]["connector_provenance"]["match_confidence"] == "P036_SIMULATED"
+    assert payload["offers"][0]["economic"]["currency"] == "VND"
+    assert payload["offers"][0]["economic"]["tariff_profile_id"] == "vn-demo-tou-standard"
+    assert payload["offers"][0]["economic"]["tariff_provenance"] == "P036_SIMULATED"
     assert payload["driver_location"] == {"latitude": 21.0, "longitude": 105.0}
     assert captured[0][0].per_station_solve_limit_seconds == 5.0
     assert captured[0][0].policy.value == "EARLIEST_COMPLETION"

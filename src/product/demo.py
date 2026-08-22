@@ -43,10 +43,12 @@ from src.application.runtime_disruption import (
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
 from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoutingProvider, RoutingError
 from src.data_pipeline.station_registry import RegistryStation, load_registry, spatial_preselect
+from src.data_pipeline.tariff_profiles import TariffProvider
 from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
+from src.data_pipeline.vehicle_catalog import VehicleCatalog
 from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
-from src.economics import EconomicInputProvenance, TariffSchedule, TariffWindow, evaluate_operating_cost
+from src.economics import evaluate_operating_cost
 from src.network_offers.contracts import (
     InitialNetworkRequest,
     NetworkPolicy,
@@ -206,6 +208,8 @@ class ProductDemoService:
         runtime_mode: str | None = None,
         station_registry_path: str | None = None,
         routing_provider: RoadRoutingProvider | None = None,
+        vehicle_catalog: VehicleCatalog | None = None,
+        tariff_provider: TariffProvider | None = None,
     ) -> None:
         self._recommender = recommender
         self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
@@ -215,6 +219,8 @@ class ProductDemoService:
         self._station_registry = load_registry(Path(registry_path)) if registry_path else ()
         routing_url = os.getenv("P036_OSRM_BASE_URL")
         self._routing_provider = routing_provider or (OSRMTableRoutingProvider(routing_url) if routing_url else None)
+        self._vehicle_catalog = vehicle_catalog or VehicleCatalog()
+        self._tariff_provider = tariff_provider or TariffProvider()
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
             raise ValueError("Product demo supports simulation or telemetry_replay runtime mode")
         self._profile_scenario = None
@@ -341,6 +347,28 @@ class ProductDemoService:
 
     def authoritative_state(self) -> AuthoritativeNetworkState:
         return self._owner.latest_network_state(getattr(self, "_active_origin_id", "origin-campus"))
+
+    def list_vehicles(self) -> dict[str, object]:
+        return {
+            "schema_version": self._vehicle_catalog.schema_version,
+            "dataset_version": self._vehicle_catalog.dataset_version,
+            "vehicles": [vehicle.to_public_dict() for vehicle in self._vehicle_catalog.list()],
+        }
+
+    def get_vehicle(self, vehicle_id: str) -> dict[str, object]:
+        return self._vehicle_catalog.get(vehicle_id).to_public_dict()
+
+    def derive_vehicle_request(
+        self,
+        vehicle_id: str,
+        current_soc_percent: float,
+        target_soc_percent: float,
+        charging_mode: str = "DC",
+    ) -> dict[str, object]:
+        derived = self._vehicle_catalog.derive_request(
+            vehicle_id, current_soc_percent, target_soc_percent, charging_mode
+        )
+        return {"canonical_request_input": derived.to_dict()}
 
     def replay_telemetry(self, path: str = "data/demo/telemetry/ocpp_like_replay.jsonl") -> list[dict[str, str | None]]:
         """Apply a recorded offline trace only; this method never opens a socket."""
@@ -1475,8 +1503,12 @@ class ProductDemoService:
             ),
             None,
         )
-        tariff = None if offer.station_id in getattr(self, "_location_station_ids", set()) else self._tariff_for_station(offer.station_id)
-        evaluation = evaluate_operating_cost(offer.candidate_charging_slices, tariff=tariff) if tariff else None
+        profile = self._tariff_provider.profile_for_station(offer.station_id)
+        start_minute = min(item.start_minute for item in offer.candidate_charging_slices)
+        end_minute = max(item.end_minute for item in offer.candidate_charging_slices)
+        tariff = self._tariff_provider.schedule_for_profile(profile, start_minute, end_minute)
+        active_tariff = self._tariff_provider.active_for_profile(profile, start_minute)
+        evaluation = evaluate_operating_cost(offer.candidate_charging_slices, tariff=tariff)
         payload: dict[str, Any] = {
             "offer_id": f"{offer.station_id}:{state.source_sequence_or_version}",
             "station_id": offer.station_id,
@@ -1495,14 +1527,19 @@ class ProductDemoService:
             "preference": "PREFERRED" if offer.station_id == preferred_station_id else "ALTERNATIVE",
             "source_version": state.source_sequence_or_version,
             "economic": {
-                "availability": evaluation.status.value if evaluation else "UNAVAILABLE",
+                "availability": evaluation.status.value,
                 "estimated_procurement_cost": (
-                    _format_procurement_cost(evaluation.total_cost) if evaluation and evaluation.total_cost is not None else None
+                    _format_procurement_cost(evaluation.total_cost) if evaluation.total_cost is not None else None
                 ),
-                "currency": evaluation.currency if evaluation else None,
-                "provenance": tariff.provenance.value if tariff else None,
+                "currency": evaluation.currency,
+                "provenance": tariff.provenance.value,
+                "tariff_provenance": profile.provenance.value,
+                "tariff_profile_id": profile.profile_id,
+                "tariff_dataset_version": self._tariff_provider.dataset_version,
+                "tariff_profile_version": profile.profile_version,
+                "tariff_period_at_start": active_tariff.period,
                 "proof_state": "EVIDENCE_ONLY",
-                "reason": evaluation.unavailable_reason.value if evaluation and evaluation.unavailable_reason else "NO_TRUSTWORTHY_TARIFF",
+                "reason": evaluation.unavailable_reason.value if evaluation.unavailable_reason else None,
             },
         }
         if evaluation and evaluation.total_cost is not None:
@@ -1547,12 +1584,6 @@ class ProductDemoService:
         for item in enriched:
             item.pop("_economic_sort_cost", None)
         return enriched
-
-    def _tariff_for_station(self, station_id: str) -> TariffSchedule:
-        prices = {"station-a": Decimal("0.30"), "station-b": Decimal("0.10"), "station-c": Decimal("0.20")}
-        return TariffSchedule(
-            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices.get(station_id, Decimal("0.20"))),), EconomicInputProvenance.PURE_SYNTHETIC
-        )
 
     def _current_offer_explanation(self, item: ProductRequest, utterance: str) -> tuple[str | None, str | None]:
         if not item.last_offers:
