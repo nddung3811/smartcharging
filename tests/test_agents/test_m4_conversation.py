@@ -520,7 +520,9 @@ def test_latest_verified_allocation_not_old_allocation_is_bound_to_proposal() ->
     state = _recommended_state()
     latest_offer = replace(
         _offer(),
-        candidate_charging_slices=(ChargingSlice(_REQUEST_ID, "station-a", "station-a-c1", 5, 50, 20.0),),
+        candidate_charging_slices=(
+            ChargingSlice(_REQUEST_ID, "station-a", "station-a-c1", 5, 50, 20.0 * 60.0 / 45.0),
+        ),
         completion_minute=50,
     )
     latest = NetworkRecommendationResult(

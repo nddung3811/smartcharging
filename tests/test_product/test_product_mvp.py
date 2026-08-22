@@ -414,10 +414,19 @@ def test_actual_m3_to_m4_product_path_is_coherent(monkeypatch: pytest.MonkeyPatc
     assert body["offers"][1]["preference"] == "PREFERRED"
     assert body["offers"][1]["economic"]["estimated_procurement_cost"] == "64000.000"
     assert body["offers"][2]["economic"]["estimated_procurement_cost"] == "72000.000"
-    assert canonical_slices["station-b"] == ((619, 629, 59.999999), (629, 644, 40.000001))
-    assert sum(power * (end - start) / 60 for start, end, power in canonical_slices["station-b"]) == pytest.approx(
-        20.0, abs=1e-6
-    )
+    assert set(canonical_slices) == {"station-a", "station-b", "station-c"}
+    for offer in body["offers"]:
+        slices = canonical_slices[offer["station_id"]]
+        assert slices == tuple(sorted(slices))
+        assert all(0 <= start < end <= 1080 and power > 0 for start, end, power in slices)
+        delivered = 0.0
+        derived_completion = None
+        for start, end, power in slices:
+            delivered += power * (end - start) / 60
+            if derived_completion is None and delivered >= 20.0 - 1e-6:
+                derived_completion = end
+        assert delivered == pytest.approx(20.0, abs=1e-6)
+        assert offer["completion_minute"] == derived_completion
 
 
 @pytest.mark.parametrize("utterance", ["hello", "reserve whatever"])

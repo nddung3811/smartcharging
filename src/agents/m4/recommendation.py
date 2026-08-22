@@ -29,6 +29,7 @@ from src.network_offers.contracts import (
     StationOffer,
 )
 from src.network_offers.coordinator import recommend_initial_network
+from src.optimization.contracts import ENERGY_TOLERANCE_KWH, ChargingSlice
 from src.runtime.models import StationRuntimeState
 
 READ_STATE_TOOL: Final = "read_authoritative_network_state"
@@ -209,8 +210,18 @@ def _validate_offer_coherence(
             raise ResultCoherenceError("M3 offer charging slices do not match this request and station")
         if slice_.charger_id != assignment.charger_id or slice_.charger_id not in charger_ids:
             raise ResultCoherenceError("M3 offer charging slices do not match the assigned charger")
-    if offer.completion_minute != max(slice_.end_minute for slice_ in slices):
+    derived_completion = _completion_from_exact_slices(slices, request.required_energy_kwh)
+    if offer.completion_minute != derived_completion:
         raise ResultCoherenceError("M3 offer completion does not match the exact charging slices")
+
+
+def _completion_from_exact_slices(slices: tuple[ChargingSlice, ...], required_energy_kwh: float) -> int | None:
+    delivered = 0.0
+    for slice_ in sorted(slices, key=lambda item: (item.end_minute, item.start_minute, item.charger_id)):
+        delivered += slice_.allocated_power_kw * (slice_.end_minute - slice_.start_minute) / 60.0
+        if delivered >= required_energy_kwh - ENERGY_TOLERANCE_KWH:
+            return slice_.end_minute
+    return None
 
 
 def encode_recommendation_arguments(
