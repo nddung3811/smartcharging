@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from src.agents.m4.authoritative_state import AuthoritativeNetworkState
@@ -40,6 +41,8 @@ from src.application.runtime_disruption import (
     RuntimeWorkflowStatus,
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
+from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoutingProvider, RoutingError
+from src.data_pipeline.station_registry import RegistryStation, load_registry, spatial_preselect
 from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
 from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
@@ -55,6 +58,7 @@ from src.network_offers.contracts import (
     RerouteNetworkRequest,
     StationDiagnostic,
     StationOffer,
+    StationTravelTime,
 )
 from src.network_offers.coordinator import recommend_disrupted_session_reroute, recommend_initial_network
 from src.optimization.contracts import ChargingSlice, OptimizationStatus, SessionAssignment, VerificationStatus
@@ -167,11 +171,17 @@ class ProductDemoService:
         data_profile: str | None = None,
         data_seed: int = 1,
         runtime_mode: str | None = None,
+        station_registry_path: str | None = None,
+        routing_provider: RoadRoutingProvider | None = None,
     ) -> None:
         self._recommender = recommender
         self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
         self.data_seed = data_seed
         self.runtime_mode = runtime_mode or os.getenv("P036_RUNTIME_MODE", "simulation")
+        registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH")
+        self._station_registry = load_registry(Path(registry_path)) if registry_path else ()
+        routing_url = os.getenv("P036_OSRM_BASE_URL")
+        self._routing_provider = routing_provider or (OSRMTableRoutingProvider(routing_url) if routing_url else None)
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
             raise ValueError("Product demo supports simulation or telemetry_replay runtime mode")
         self._profile_scenario = None
@@ -669,6 +679,65 @@ class ProductDemoService:
             }
         )
         return self._recommendation_payload(item, result, offers)
+
+    def recommend_location(
+        self, request_id: str, *, latitude: float, longitude: float, connector_type: ConnectorType,
+        required_energy_kwh: float, max_power_kw: float, energy_deadline_minute: int, candidate_limit: int = 10,
+    ) -> dict[str, Any]:
+        """Discover bounded nearby supply, then evaluate it through the frozen M3 path."""
+        if not self._station_registry:
+            raise ValueError("real station registry is not configured")
+        if self._routing_provider is None:
+            raise ValueError("road routing provider is not configured")
+        preselected = spatial_preselect(self._station_registry, latitude=latitude, longitude=longitude,
+                                        connector_type=connector_type, limit=50)
+        if not preselected:
+            raise ValueError("no connector-compatible stations are available in the real registry")
+        try:
+            routes = self._routing_provider.route_table(
+                latitude, longitude, tuple((station.station_id, station.latitude, station.longitude) for station, _ in preselected)
+            )
+        except RoutingError as error:
+            raise ValueError(f"road routing failed: {error}") from error
+        station_by_id = {station.station_id: station for station, _ in preselected}
+        candidates = tuple((station_by_id[route.station_id], route) for route in sorted(
+            routes, key=lambda route: (route.travel_time_min, route.road_distance_km, route.station_id)
+        )[:candidate_limit])
+        current_minute = 614
+        states = tuple(self._registry_runtime_state(station, current_minute) for station, _ in candidates)
+        travel = tuple(
+            StationTravelTime(station.station_id, route.travel_time_min) for station, route in candidates
+        )
+        request = InitialNetworkRequest(request_id, current_minute, "driver-location", connector_type,
+                                        required_energy_kwh, max_power_kw, energy_deadline_minute,
+                                        tuple(station.station_id for station, _ in candidates), None,
+                                        NetworkPolicy.EARLIEST_COMPLETION, travel, 5.0)
+        result = self._recommender(NetworkSnapshotInput(current_minute, states), request, min(3, candidate_limit))
+        state = AuthoritativeNetworkState(NetworkSnapshotInput(current_minute, states), travel)
+        metadata = {station.station_id: (station, route) for station, route in candidates}
+        offers = self._offers_from_result(result, state)
+        for offer in offers:
+            station, route = metadata[offer["station_id"]]
+            offer["road_distance_km"] = route.road_distance_km
+            offer["travel_time_min"] = route.travel_time_min
+            offer["routing_source"] = route.routing_source
+            offer["connector_provenance"] = station.connector_provenance
+            offer["station"] = {"name": station.name, "address": station.address, "latitude": station.latitude,
+                                "longitude": station.longitude, "province_code": station.province_code,
+                                "site_power_kw": station.site_power_kw, "provenance": station.provenance}
+        return {"request_id": request_id, "candidate_count": len(candidates), "candidates": [
+            {"station_id": station.station_id, "name": station.name, "address": station.address,
+             "latitude": station.latitude, "longitude": station.longitude, "road_distance_km": route.road_distance_km,
+             "travel_time_min": route.travel_time_min, "routing_source": route.routing_source,
+             "provenance": station.provenance, "connector_provenance": station.connector_provenance} for station, route in candidates
+        ], "offers": offers, "driver_location": {"latitude": latitude, "longitude": longitude}, "diagnostics": [item.station_id for item in result.diagnostics]}
+
+    @staticmethod
+    def _registry_runtime_state(station: RegistryStation, current_minute: int) -> StationRuntimeState:
+        charger = Charger(f"{station.station_id}-1", station.connector_types[0], station.charger_power_kw, ChargerStatus.AVAILABLE)
+        return StationRuntimeState(current_minute, Station(station.station_id, station.site_power_kw, [charger]), (),
+                                   ReferencePlan.empty(), PlanSource.NONE, GuaranteeStatus.NONE, (), 1,
+                                   RollingOptimizationConfig(15, 600))
 
     def accept(self, request_id: str, utterance: str = "Accept this option") -> dict[str, Any]:
         item = self.requests.get(request_id)
@@ -1399,7 +1468,7 @@ class ProductDemoService:
     def _tariff_for_station(self, station_id: str) -> TariffSchedule:
         prices = {"station-a": Decimal("0.30"), "station-b": Decimal("0.10"), "station-c": Decimal("0.20")}
         return TariffSchedule(
-            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices[station_id]),), EconomicInputProvenance.PURE_SYNTHETIC
+            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices.get(station_id, Decimal("0.20"))),), EconomicInputProvenance.PURE_SYNTHETIC
         )
 
     def _current_offer_explanation(self, item: ProductRequest, utterance: str) -> tuple[str | None, str | None]:
