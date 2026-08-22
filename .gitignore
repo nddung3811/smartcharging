@@ -34,6 +34,20 @@ artifacts/benchmark/
 *.db
 *.sqlite3
 
+# Phase 1 data pipeline: keep raw/large data ignored, allow small manifests.
+!data/
+data/*
+!data/manifests/
+data/manifests/*
+!data/manifests/*.json
+!data/demo/
+!data/demo/**
+
+# Private VinUni / operational telemetry snapshots must never enter Git.
+data/private/
+data/raw/telemetry/
+data/processed/telemetry/
+
 # Logs
 logs/
 *.log

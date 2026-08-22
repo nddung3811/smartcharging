@@ -1,0 +1,27 @@
+{
+  "schema_version": "phase1.0",
+  "sources": [
+    {
+      "source_name": "vinfast_vehicle_catalog",
+      "source_type": "OFFICIAL_SPEC",
+      "provenance_type": "REAL",
+      "dataset_snapshot_id": "vinfast-curated-2026-08",
+      "source_version": "1.0"
+    },
+    {
+      "source_name": "vgreen_charger_catalog",
+      "source_type": "OFFICIAL_HARDWARE_CATALOG",
+      "provenance_type": "REAL",
+      "dataset_snapshot_id": "vinfast-vgreen-curated-2026-08",
+      "source_version": "1.0"
+    },
+    {
+      "source_name": "phase1_behavior",
+      "source_type": "SCENARIO_PROFILE",
+      "provenance_type": "PURE_SYNTHETIC",
+      "dataset_snapshot_id": "phase1-catalog-2026-08",
+      "source_version": "1.0",
+      "synthetic_reason": "Phase 1 has no ACN ingestion or calibrated behavior template."
+    }
+  ]
+}
