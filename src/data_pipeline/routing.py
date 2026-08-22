@@ -33,7 +33,8 @@ class OSRMTableRoutingProvider:
         if not destinations:
             return ()
         coordinates = ";".join([f"{longitude},{latitude}", *(f"{lng},{lat}" for _, lat, lng in destinations)])
-        url = f"{self._base_url}/table/v1/{self._profile}/{coordinates}?{urlencode({'sources': '0', 'annotations': 'distance,duration'})}"
+        destination_indexes = ";".join(str(index) for index in range(1, len(destinations) + 1))
+        url = f"{self._base_url}/table/v1/{self._profile}/{coordinates}?{urlencode({'sources': '0', 'destinations': destination_indexes, 'annotations': 'distance,duration'})}"
         try:
             with urlopen(url, timeout=self._timeout) as response:  # noqa: S310 -- URL is configured application infrastructure.
                 payload = json.loads(response.read())
