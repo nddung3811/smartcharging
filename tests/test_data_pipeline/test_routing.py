@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from src.data_pipeline.routing import OSRMTableRoutingProvider, RoutingError
+from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoute, RoutingError
 
 
 class _Response:
@@ -32,3 +32,12 @@ def test_osrm_rejects_unreachable_or_malformed_matrix(payload) -> None:
     with patch("src.data_pipeline.routing.urlopen", lambda *args, **kwargs: _Response(payload)):
         with pytest.raises(RoutingError):
             OSRMTableRoutingProvider("https://router").route_table(1, 2, (("a", 3, 4),))
+
+
+@pytest.mark.parametrize(
+    ("distance", "minutes"),
+    [(float("nan"), 1), (float("inf"), 1), (-1.0, 1), (1.0, -1), (1.0, True)],
+)
+def test_road_route_rejects_invalid_numeric_evidence(distance, minutes) -> None:
+    with pytest.raises(ValueError):
+        RoadRoute("station", distance, minutes, "OSRM_TABLE")

@@ -185,6 +185,49 @@ def test_verifier_rejects_corrupt_power_profiles(mutator: object) -> None:
     assert passed is False
 
 
+@pytest.mark.parametrize("power", [float("nan"), float("inf"), float("-inf"), True])
+def test_verifier_rejects_non_finite_slice_power(power: float) -> None:
+    input_value = StationOptimizationInput(0, 60, 15, _station(), (), _candidate())
+    result = optimize_station(input_value)
+    original = result.charging_slices[0]
+    corrupt = original.__class__(
+        original.request_id,
+        original.station_id,
+        original.charger_id,
+        original.start_minute,
+        original.end_minute,
+        power,
+    )
+    passed, reason = verify_publishable_result(
+        input_value,
+        result.assignments,
+        (corrupt,),
+        candidate_served=True,
+    )
+    assert passed is False
+    assert reason == "charging slice power must be positive"
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), True])
+def test_optimizer_contract_rejects_non_finite_demand(value: float) -> None:
+    with pytest.raises(ValueError, match="candidate energy"):
+        StationOptimizationInput(0, 60, 15, _station(), (), _candidate(value))
+    session = FlexibleSession(
+        "existing",
+        "station-a",
+        ConnectorType.CCS2,
+        0,
+        60,
+        None,
+        value,
+        60.0,
+        SessionPhase.WAITING,
+        None,
+    )
+    with pytest.raises(ValueError, match="remaining_energy_kwh"):
+        StationOptimizationInput(0, 60, 15, _station(), (session,))
+
+
 def test_connected_complete_blocks_waiting_session_through_horizon() -> None:
     station = Station("station-a", 100.0, [Charger("c1", ConnectorType.CCS2, 60.0)])
     complete = FlexibleSession(

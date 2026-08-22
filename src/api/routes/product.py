@@ -45,7 +45,10 @@ def get_vehicle(vehicle_id: str) -> dict:
 
 @router.post("/driver/chat")
 def driver_chat(request: ChatRequest) -> dict:
-    return service.recommend(request.request_id, request.utterance)
+    try:
+        return service.recommend(request.request_id, request.utterance)
+    except ProductChargingError as error:
+        raise HTTPException(status_code=409, detail=error.code) from error
 
 
 @router.post("/driver/location-recommendations")
@@ -99,7 +102,10 @@ def demo_control(request: DemoControlRequest) -> dict:
     if request.action == "reset":
         service.reset()
     else:
-        service.inject_fault()
+        try:
+            service.inject_fault()
+        except ProductChargingError as error:
+            raise HTTPException(status_code=409, detail=error.code) from error
     return service.snapshot()
 
 

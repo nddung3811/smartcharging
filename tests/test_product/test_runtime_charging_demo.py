@@ -184,7 +184,8 @@ def test_fresh_action_proposal_admits_successfully() -> None:
 @pytest.mark.parametrize("energy", (math.inf, math.nan))
 def test_non_finite_authoritative_request_energy_is_rejected_atomically(energy: float) -> None:
     demo = RuntimeChargingDemo(_state())
-    request = EVRequest("request-1", "origin", ConnectorType.CCS2, energy, 50.0, 0, 90, 30)
+    request = EVRequest("request-1", "origin", ConnectorType.CCS2, 10.0, 50.0, 0, 90, 30)
+    object.__setattr__(request, "required_energy_kwh", energy)
     before = demo.state
     result = demo.admit_from_action_proposal(_proposal(), request, 0, _version(demo.state), RuntimeObservation(0, {}))
     assert not result.applied

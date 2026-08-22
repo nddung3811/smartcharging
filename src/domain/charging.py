@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -33,7 +34,7 @@ class Charger:
 
     def __post_init__(self) -> None:
         _require_non_empty(self.id, "charger id")
-        if self.max_power_kw <= 0:
+        if not _positive_finite(self.max_power_kw):
             raise ValueError("charger max_power_kw must be positive")
 
 
@@ -45,7 +46,7 @@ class Station:
 
     def __post_init__(self) -> None:
         _require_non_empty(self.id, "station id")
-        if self.site_power_cap_kw <= 0:
+        if not _positive_finite(self.site_power_cap_kw):
             raise ValueError("station site_power_cap_kw must be positive")
         charger_ids = [charger.id for charger in self.chargers]
         if len(charger_ids) != len(set(charger_ids)):
@@ -66,15 +67,15 @@ class EVRequest:
     def __post_init__(self) -> None:
         _require_non_empty(self.id, "request id")
         _require_non_empty(self.origin_id, "request origin_id")
-        if self.required_energy_kwh <= 0:
+        if not _positive_finite(self.required_energy_kwh):
             raise ValueError("request required_energy_kwh must be positive")
-        if self.max_charge_power_kw <= 0:
+        if not _positive_finite(self.max_charge_power_kw):
             raise ValueError("request max_charge_power_kw must be positive")
-        if self.arrival_minute < 0:
+        if not _non_negative_int(self.arrival_minute):
             raise ValueError("request arrival_minute must not be negative")
-        if self.deadline_minute < self.arrival_minute:
+        if not _non_negative_int(self.deadline_minute) or self.deadline_minute < self.arrival_minute:
             raise ValueError("request deadline_minute must not be before arrival_minute")
-        if self.max_wait_minutes < 0:
+        if not _non_negative_int(self.max_wait_minutes):
             raise ValueError("request max_wait_minutes must not be negative")
 
 
@@ -87,7 +88,7 @@ class NetworkState:
     committed_plans: list[AcceptedPlan] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if self.current_minute < 0:
+        if not _non_negative_int(self.current_minute):
             raise ValueError("network current_minute must not be negative")
         if any(station_id != station.id for station_id, station in self.stations.items()):
             raise ValueError("network station keys must match station ids")
@@ -96,3 +97,16 @@ class NetworkState:
 def _require_non_empty(value: str, field_name: str) -> None:
     if not value:
         raise ValueError(f"{field_name} must not be empty")
+
+
+def _positive_finite(value: object) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, int | float)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
+def _non_negative_int(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 0

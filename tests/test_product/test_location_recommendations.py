@@ -8,6 +8,7 @@ from src.application.e2e import NormalE2EFlow
 from src.data_pipeline.routing import RoadRoute, RoutingError
 from src.data_pipeline.station_registry import RegistryStation
 from src.domain.charging import ConnectorType
+from src.network_offers.validation import validate_and_prepare_reroute
 from src.product.demo import ProductDemoService
 
 
@@ -211,3 +212,102 @@ def test_location_recommendation_publishes_pending_offer_through_canonical_workf
     assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
     assert item.proposal is not None
     assert accepted["outcome"]["proposal"]["non_binding"] is True
+
+
+def test_location_fault_uses_one_fresh_batched_osrm_matrix_for_reroute(tmp_path: Path) -> None:
+    registry = tmp_path / "registry.jsonl"
+    _write_two_station_registry(registry)
+
+    class FaultAwareRouter:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def route_table(self, latitude, longitude, destinations):
+            del longitude
+            self.calls.append(latitude)
+            minutes = {"S1": 1, "S2": 3} if latitude == 20 else {"S1": 0, "S2": 7}
+            return tuple(
+                RoadRoute(station_id, float(minutes[station_id]), minutes[station_id], "OSRM_TABLE")
+                for station_id, _, _ in destinations
+            )
+
+    holder = {}
+
+    def deterministic_reroute(snapshot, request, k):
+        evaluation_request, _ = validate_and_prepare_reroute(snapshot, request)
+        return holder["service"]._deterministic_recommender(snapshot, evaluation_request, k)
+
+    router = FaultAwareRouter()
+    service = ProductDemoService(
+        station_registry_path=str(registry),
+        routing_provider=router,
+        reroute_recommender=deterministic_reroute,
+    )
+    holder["service"] = service
+    service._recommender = service._deterministic_recommender
+    service.recommend_location(
+        "RQ-ROAD-REROUTE",
+        latitude=20,
+        longitude=105,
+        connector_type=ConnectorType.CCS2,
+        required_energy_kwh=5,
+        max_power_kw=60,
+        energy_deadline_minute=900,
+        candidate_limit=2,
+    )
+    service.accept("RQ-ROAD-REROUTE", "Accept S1")
+    service.admit_charging("RQ-ROAD-REROUTE", 614)
+    service.connect_charging("RQ-ROAD-REROUTE", 615, 5)
+    service.fault_charging("RQ-ROAD-REROUTE", 616, 4)
+
+    item = service.requests["RQ-ROAD-REROUTE"]
+    assert router.calls == [20, 21]
+    assert item.status == "RECOVERY_REQUIRED"
+    assert [offer["station_id"] for offer in item.last_offers] == ["S2"]
+    assert item.last_offers[0]["travel_minutes"] == 7
+    assert item.last_offers[0]["travel_time_min"] == 7
+    assert item.last_offers[0]["road_distance_km"] == 7.0
+    assert item.last_offers[0]["routing_source"] == "OSRM_TABLE"
+
+
+def test_location_fault_commits_runtime_and_safe_fails_when_reroute_routing_breaks(tmp_path: Path) -> None:
+    registry = tmp_path / "registry.jsonl"
+    _write_two_station_registry(registry)
+
+    class BreaksAfterDiscovery:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def route_table(self, latitude, longitude, destinations):
+            del latitude, longitude
+            self.calls += 1
+            if self.calls > 1:
+                raise ValueError("malformed routing response")
+            return tuple(
+                RoadRoute(station_id, float(index), index, "OSRM_TABLE")
+                for index, (station_id, _, _) in enumerate(destinations, start=1)
+            )
+
+    router = BreaksAfterDiscovery()
+    service = ProductDemoService(station_registry_path=str(registry), routing_provider=router)
+    service._recommender = service._deterministic_recommender
+    service.recommend_location(
+        "RQ-ROAD-FAIL",
+        latitude=20,
+        longitude=105,
+        connector_type=ConnectorType.CCS2,
+        required_energy_kwh=5,
+        max_power_kw=60,
+        energy_deadline_minute=900,
+        candidate_limit=2,
+    )
+    service.accept("RQ-ROAD-FAIL", "Accept S1")
+    service.admit_charging("RQ-ROAD-FAIL", 614)
+    service.connect_charging("RQ-ROAD-FAIL", 615, 5)
+
+    faulted = service.fault_charging("RQ-ROAD-FAIL", 616, 4)
+
+    assert router.calls == 2
+    assert faulted["session"]["phase"] == "BLOCKED_BY_FAULT"
+    assert faulted["workflow_status"] == "NO_VERIFIED_ALTERNATIVE"
+    assert faulted["current_verified_alternatives"] == []

@@ -3,10 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from src.data_pipeline.routing import RoadRoute
+from src.data_pipeline.routing import RoadRoute, RoutingError
 from src.domain.charging import ConnectorType
 from src.network_offers.validation import validate_and_prepare_reroute
 from src.product.demo import ProductChargingError, ProductDemoService
+from src.runtime.models import RuntimeObservation
+from src.runtime.transitions import RuntimeObserved, apply_message
 
 
 class RecordingRouter:
@@ -17,6 +19,12 @@ class RecordingRouter:
         del latitude, longitude
         self.calls += 1
         return tuple(RoadRoute(station_id, 1.25, 1, "OSRM_TABLE") for station_id, _, _ in destinations)
+
+
+class FailingRouter:
+    def route_table(self, latitude, longitude, destinations):
+        del latitude, longitude, destinations
+        raise RoutingError("offline")
 
 
 def _location_service(tmp_path: Path) -> tuple[ProductDemoService, RecordingRouter]:
@@ -60,6 +68,16 @@ def _location_proposal(service: ProductDemoService, request_id: str = "RQ-LOCATI
     accepted = service.accept(request_id, "Accept S1")
     assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
     assert accepted["outcome"]["proposal"]["non_binding"] is True
+    assert accepted["outcome"]["proposal"]["assignments"] == [
+        {
+            "request_id": request_id,
+            "station_id": "S1",
+            "charger_id": "S1-1",
+            "occupancy_start_minute": 615,
+        }
+    ]
+    assert accepted["outcome"]["proposal"]["charging_slices"]
+    assert accepted["outcome"]["proposal"]["evidence_refs"]
     return energy, service._location_contexts[request_id]
 
 
@@ -131,9 +149,30 @@ def test_fault_handoff_uses_exact_runtime_demand_and_invalidates_old_decision() 
     assert faulted["session"]["phase"] == "BLOCKED_BY_FAULT"
     assert faulted["session"]["service_status"] == "DISRUPTED"
     assert faulted["fault_id"]
+    assert service.mode == "fault"
     assert service.requests["RQ-FAULT"].proposal is None
     assert service.requests["RQ-FAULT"].accepted_station_id is None
     assert service.requests["RQ-FAULT"].status == "NO_VERIFIED_ALTERNATIVE"
+
+
+def test_fault_observation_that_completes_energy_keeps_coherent_complete_occupancy() -> None:
+    service = ProductDemoService(reroute_recommender=lambda *_args: (_ for _ in ()).throw(AssertionError()))
+    service._recommender = service._deterministic_recommender
+    service.recommend("RQ-FAULT-COMPLETE", "I need 20 kWh before 18:00, CCS2.")
+    service.accept("RQ-FAULT-COMPLETE", "Accept station-b")
+    service.admit_charging("RQ-FAULT-COMPLETE", 614)
+    service.connect_charging("RQ-FAULT-COMPLETE", 619, 20)
+
+    faulted = service.fault_charging("RQ-FAULT-COMPLETE", 620, 0)
+
+    assert faulted["session"]["phase"] == "CONNECTED_COMPLETE"
+    assert faulted["session"]["service_status"] == "PROTECTED"
+    assert faulted["session"]["charger_status"] == "FAULTED"
+    assert faulted["workflow_status"] == "CONNECTED_COMPLETE"
+    assert faulted["disrupted"] is False
+    assert faulted["occupancy_retained"] is True
+    assert faulted["fault_id"]
+    assert faulted["current_verified_alternatives"] == []
 
 
 def test_verified_reroute_requires_fresh_acceptance_and_creates_a_new_proposal() -> None:
@@ -155,6 +194,9 @@ def test_verified_reroute_requires_fresh_acceptance_and_creates_a_new_proposal()
     item = service.requests["RQ-REROUTE"]
     assert item.status == "RECOVERY_REQUIRED"
     assert item.proposal is None
+    charging = service.charging_state("RQ-REROUTE")
+    assert charging["workflow_status"] == "RECOVERY_REQUIRED"
+    assert charging["current_verified_alternatives"] == list(item.last_offers)
     selected = item.last_offers[0]["station_id"]
     accepted = service.accept("RQ-REROUTE", f"Accept {selected}")
 
@@ -199,16 +241,69 @@ def test_location_recovery_serialization_never_falls_back_to_legacy_owner(tmp_pa
     snapshots = []
     original = service._deterministic_recommender
 
-    def recording(snapshot, request, k):
+    def no_longer_available(snapshot, request, k):
         snapshots.append({state.station.id for state in snapshot.stations})
-        return original(snapshot, request, k)
+        result = original(snapshot, request, k)
+        return replace(result, offers=())
 
-    service._recommender = recording
-    offers = service._offers_from_state(item.working_state)
+    service._recommender = no_longer_available
+    response = service.accept("RQ-LOCATION-STALE", "Accept S1")
 
-    assert offers
-    assert snapshots
-    assert all(station_ids == {"S1"} for station_ids in snapshots)
+    assert response["outcome"]["kind"] == "PREVIOUS_OFFER_NOT_VERIFIED"
+    assert item.last_offers == ()
+    assert snapshots == [{"S1"}]
+
+
+def test_product_adapter_refreshes_from_runtime_authority_before_next_action() -> None:
+    service = ProductDemoService()
+    service._recommender = service._deterministic_recommender
+    service.recommend("RQ-EXTERNAL", "I need 20 kWh before 18:00, CCS2.")
+    service.accept("RQ-EXTERNAL", "Accept station-b")
+    service.admit_charging("RQ-EXTERNAL", 614)
+    service.connect_charging("RQ-EXTERNAL", 619, 20.0)
+
+    owner = service._owner_for_request("RQ-EXTERNAL")
+    before = owner.station_state("station-b")
+    preparation = owner.prepare_runtime_transition("station-b", 620)
+    external = apply_message(
+        before,
+        RuntimeObserved(
+            620,
+            before.last_event_sequence + 1,
+            RuntimeObservation(620, {"RQ-EXTERNAL": 10.0}),
+        ),
+    )
+    assert external.applied is True
+    owner.commit_runtime_transition(external, preparation)
+
+    assert service.charging_state("RQ-EXTERNAL")["session"]["remaining_energy_kwh"] == 10.0
+    observed = service.observe_charging("RQ-EXTERNAL", 621, 5.0)
+    assert observed["session"]["remaining_energy_kwh"] == 5.0
+
+
+def test_runtime_transition_invalidates_other_request_offers_and_uses_authoritative_event_minute() -> None:
+    service = ProductDemoService()
+    service._recommender = service._deterministic_recommender
+    service.recommend("RQ-STALE-OTHER", "I need 20 kWh before 18:00, CCS2.")
+    service.recommend("RQ-ACTIVE", "I need 20 kWh before 18:00, CCS2.")
+    service.accept("RQ-ACTIVE", "Accept station-b")
+    service.admit_charging("RQ-ACTIVE", 614)
+    service.connect_charging("RQ-ACTIVE", 619, 20.0)
+
+    stale = service.requests["RQ-STALE-OTHER"]
+    assert stale.status == "STATE_CHANGED"
+    assert stale.last_offers == ()
+    assert stale.proposal is None
+
+    service.recommend("RQ-LATE", "I need 10 kWh before 18:00, CCS2.")
+    service.accept("RQ-LATE", "Accept station-a")
+    event_minutes = {
+        event["minute"]
+        for event in service.events
+        if event.get("request_id") == "RQ-LATE"
+        and event["type"] in {"VERIFIED_OPTIONS", "EXPLICIT_ACCEPTANCE", "LATEST_STATE_REVALIDATED"}
+    }
+    assert event_minutes == {619}
 
 
 def test_reset_clears_partial_location_charging_lifecycle_and_allows_second_path(tmp_path: Path) -> None:
@@ -231,3 +326,52 @@ def test_reset_clears_partial_location_charging_lifecycle_and_allows_second_path
     _location_proposal(service, "RQ-SECOND")
     assert service.requests["RQ-SECOND"].proposal is not None
     assert router.calls == 2
+
+
+def test_copilot_explanation_is_fully_read_only(tmp_path: Path) -> None:
+    service, _ = _location_service(tmp_path)
+    _location_proposal(service, "RQ-COPILOT-READ")
+    before = service.snapshot()
+
+    result = service.copilot("RQ-COPILOT-READ", "show latest alternatives")
+
+    assert result["mutated_runtime"] is False
+    assert result["evidence"]
+    assert service.snapshot() == before
+
+
+def test_new_chat_recommendation_drops_prior_location_owner(tmp_path: Path) -> None:
+    service, _ = _location_service(tmp_path)
+    _location_proposal(service, "RQ-REUSED")
+
+    result = service.recommend("RQ-REUSED", "I need 20 kWh before 18:00, CCS2.")
+
+    assert "RQ-REUSED" not in service._location_contexts
+    assert {offer["station_id"] for offer in result["offers"]} <= {
+        "station-a",
+        "station-b",
+        "station-c",
+    }
+    accepted = service.accept("RQ-REUSED", f"Accept {result['offers'][0]['station_id']}")
+    assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
+
+
+def test_failed_location_retry_does_not_leave_old_decision_current(tmp_path: Path) -> None:
+    service, _ = _location_service(tmp_path)
+    _location_proposal(service, "RQ-ROUTE-RETRY")
+    service._routing_provider = FailingRouter()
+
+    with pytest.raises(ValueError, match="road routing failed"):
+        service.recommend_location(
+            "RQ-ROUTE-RETRY",
+            latitude=21.0,
+            longitude=105.0,
+            connector_type=ConnectorType.CCS2,
+            required_energy_kwh=5.0,
+            max_power_kw=60.0,
+            energy_deadline_minute=900,
+            candidate_limit=1,
+        )
+
+    assert "RQ-ROUTE-RETRY" not in service.requests
+    assert "RQ-ROUTE-RETRY" not in service._location_contexts

@@ -1,5 +1,6 @@
 """Recommendation, accepted-plan, and validation result contracts."""
 
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -85,7 +86,12 @@ class AcceptedPlan:
             raise ValueError("accepted plan start_minute must not be negative")
         if self.end_minute <= self.start_minute:
             raise ValueError("accepted plan end_minute must be after start_minute")
-        if self.allocated_power_kw <= 0:
+        if (
+            isinstance(self.allocated_power_kw, bool)
+            or not isinstance(self.allocated_power_kw, int | float)
+            or not math.isfinite(self.allocated_power_kw)
+            or self.allocated_power_kw <= 0
+        ):
             raise ValueError("accepted plan allocated_power_kw must be positive")
 
 

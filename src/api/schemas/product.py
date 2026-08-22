@@ -1,8 +1,17 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt
 
 from src.domain.charging import ConnectorType
+
+
+def _reject_boolean_number(value: object) -> object:
+    if isinstance(value, bool):
+        raise ValueError("boolean values are not valid numeric inputs")
+    return value
+
+
+ApiFloat = Annotated[float, BeforeValidator(_reject_boolean_number)]
 
 
 class ProductModel(BaseModel):
@@ -24,26 +33,26 @@ class DemoControlRequest(ProductModel):
 
 class LocationRecommendationRequest(ProductModel):
     request_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*")
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
+    latitude: ApiFloat = Field(ge=-90, le=90)
+    longitude: ApiFloat = Field(ge=-180, le=180)
     connector_type: ConnectorType
-    required_energy_kwh: float = Field(gt=0)
-    max_power_kw: float = Field(gt=0)
-    energy_deadline_minute: int = Field(gt=614)
-    candidate_limit: int = Field(default=10, ge=1, le=10)
+    required_energy_kwh: ApiFloat = Field(gt=0)
+    max_power_kw: ApiFloat = Field(gt=0)
+    energy_deadline_minute: StrictInt = Field(gt=614)
+    candidate_limit: StrictInt = Field(default=10, ge=1, le=10)
 
 
 class VehicleRequestDerivation(ProductModel):
     vehicle_id: str = Field(pattern=r"[a-z0-9][a-z0-9-]*")
-    current_soc_percent: float = Field(ge=0, le=100)
-    target_soc_percent: float = Field(ge=0, le=100)
+    current_soc_percent: ApiFloat = Field(ge=0, le=100)
+    target_soc_percent: ApiFloat = Field(ge=0, le=100)
     charging_mode: Literal["DC"] = "DC"
 
 
 class ChargingAdmissionRequest(ProductModel):
-    occurred_minute: int = Field(ge=0)
+    occurred_minute: StrictInt = Field(ge=0)
 
 
 class ChargingObservationRequest(ProductModel):
-    occurred_minute: int = Field(ge=0)
-    remaining_energy_kwh: float = Field(ge=0)
+    occurred_minute: StrictInt = Field(ge=0)
+    remaining_energy_kwh: ApiFloat = Field(ge=0)

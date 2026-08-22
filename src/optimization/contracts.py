@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -132,9 +133,19 @@ def _validate_sessions(optimization_input: StationOptimizationInput) -> None:
         _non_empty(session.request_id, "session request_id")
         if session.station_id != station.id:
             raise ValueError("existing session station_id must match optimized station")
-        if session.max_power_kw <= 0:
+        if (
+            isinstance(session.max_power_kw, bool)
+            or not isinstance(session.max_power_kw, int | float)
+            or not math.isfinite(session.max_power_kw)
+            or session.max_power_kw <= 0
+        ):
             raise ValueError("session max_power_kw must be positive")
-        if session.remaining_energy_kwh < 0:
+        if (
+            isinstance(session.remaining_energy_kwh, bool)
+            or not isinstance(session.remaining_energy_kwh, int | float)
+            or not math.isfinite(session.remaining_energy_kwh)
+            or session.remaining_energy_kwh < 0
+        ):
             raise ValueError("session remaining_energy_kwh must not be negative")
         if (
             session.expected_departure_minute is not None
@@ -183,7 +194,16 @@ def _validate_sessions(optimization_input: StationOptimizationInput) -> None:
         and candidate.energy_deadline_minute <= optimization_input.horizon_end_minute
     ):
         raise ValueError("candidate deadline must be after start and inside the horizon")
-    if candidate.required_energy_kwh <= 0 or candidate.max_power_kw <= 0:
+    if (
+        isinstance(candidate.required_energy_kwh, bool)
+        or isinstance(candidate.max_power_kw, bool)
+        or not isinstance(candidate.required_energy_kwh, int | float)
+        or not isinstance(candidate.max_power_kw, int | float)
+        or not math.isfinite(candidate.required_energy_kwh)
+        or not math.isfinite(candidate.max_power_kw)
+        or candidate.required_energy_kwh <= 0
+        or candidate.max_power_kw <= 0
+    ):
         raise ValueError("candidate energy and max_power_kw must be positive")
 
 

@@ -20,6 +20,23 @@ class RoadRoute:
     travel_time_min: int
     routing_source: str
 
+    def __post_init__(self) -> None:
+        if not self.station_id or not self.routing_source:
+            raise ValueError("road route identity and source must not be empty")
+        if (
+            isinstance(self.road_distance_km, bool)
+            or not isinstance(self.road_distance_km, int | float)
+            or not math.isfinite(self.road_distance_km)
+            or self.road_distance_km < 0
+        ):
+            raise ValueError("road distance must be finite and non-negative")
+        if (
+            isinstance(self.travel_time_min, bool)
+            or not isinstance(self.travel_time_min, int)
+            or self.travel_time_min < 0
+        ):
+            raise ValueError("road travel time must be a non-negative integer")
+
 
 class RoadRoutingProvider(Protocol):
     def route_table(self, latitude: float, longitude: float, destinations: tuple[tuple[str, float, float], ...]) -> tuple[RoadRoute, ...]: ...

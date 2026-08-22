@@ -21,7 +21,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
-def _proposal(client: TestClient, request_id: str = "RQ-API") -> None:
+def _proposal(client: TestClient, request_id: str = "RQ-API") -> dict:
     recommendation = client.post(
         "/api/product/driver/chat",
         json={"request_id": request_id, "utterance": "I need 20 kWh before 18:00, CCS2."},
@@ -32,7 +32,12 @@ def _proposal(client: TestClient, request_id: str = "RQ-API") -> None:
         json={"utterance": "Accept station-b"},
     )
     assert accepted.status_code == 200
+    proposal = accepted.json()["outcome"]["proposal"]
     assert accepted.json()["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
+    assert proposal["assignments"][0]["charger_id"] == "B-01"
+    assert proposal["charging_slices"]
+    assert proposal["evidence_refs"]
+    return proposal
 
 
 def test_api_exposes_admit_connect_observe_complete_depart_and_shared_operator_read(client: TestClient) -> None:
@@ -85,6 +90,8 @@ def test_api_fault_exposes_disrupted_authoritative_state_and_no_current_old_prop
     assert body["session"]["phase"] == "BLOCKED_BY_FAULT"
     assert body["session"]["service_status"] == "DISRUPTED"
     assert body["session"]["remaining_energy_kwh"] == 9
+    assert body["workflow_status"] == "NO_VERIFIED_ALTERNATIVE"
+    assert body["current_verified_alternatives"] == []
     assert body["current_action_proposal"] is None
     assert body["fault_id"]
     reset = client.post("/api/product/demo/control", json={"action": "reset"})
@@ -144,3 +151,84 @@ def test_api_rejects_stale_proposal_and_reset_clears_all_charging_state(client: 
         "/api/product/driver/requests/RQ-SECOND-API/charging/admit",
         json={"occurred_minute": 614},
     ).status_code == 200
+
+
+def test_legacy_fault_control_cannot_replace_active_request_scoped_runtime(client: TestClient) -> None:
+    _proposal(client, "RQ-CONTROL")
+    client.post(
+        "/api/product/driver/requests/RQ-CONTROL/charging/admit",
+        json={"occurred_minute": 614},
+    )
+    before = client.get("/api/product/driver/requests/RQ-CONTROL/charging").json()
+
+    response = client.post("/api/product/demo/control", json={"action": "fault"})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "REQUEST_SCOPED_CHARGING_FAULT_REQUIRED"
+    assert client.get("/api/product/driver/requests/RQ-CONTROL/charging").json() == before
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        (
+            "/api/product/vehicles/derive-request",
+            {
+                "vehicle_id": "vinfast-vf5-plus",
+                "current_soc_percent": True,
+                "target_soc_percent": 80,
+                "charging_mode": "DC",
+            },
+        ),
+        (
+            "/api/product/driver/location-recommendations",
+            {
+                "request_id": "RQ-BOOL-LOCATION",
+                "latitude": True,
+                "longitude": 105,
+                "connector_type": "CCS2",
+                "required_energy_kwh": 10,
+                "max_power_kw": 60,
+                "energy_deadline_minute": 900,
+            },
+        ),
+    ],
+)
+def test_api_rejects_boolean_values_for_numeric_inputs(
+    client: TestClient, path: str, payload: dict
+) -> None:
+    assert client.post(path, json=payload).status_code == 422
+
+
+def test_charging_api_rejects_boolean_minute_and_energy(client: TestClient) -> None:
+    _proposal(client, "RQ-BOOL-CHARGING")
+    assert client.post(
+        "/api/product/driver/requests/RQ-BOOL-CHARGING/charging/admit",
+        json={"occurred_minute": True},
+    ).status_code == 422
+    client.post(
+        "/api/product/driver/requests/RQ-BOOL-CHARGING/charging/admit",
+        json={"occurred_minute": 614},
+    )
+    assert client.post(
+        "/api/product/driver/requests/RQ-BOOL-CHARGING/charging/connect",
+        json={"occurred_minute": 619, "remaining_energy_kwh": True},
+    ).status_code == 422
+
+
+def test_admitted_request_identity_cannot_be_reused_for_a_new_recommendation(client: TestClient) -> None:
+    _proposal(client, "RQ-REUSE")
+    client.post(
+        "/api/product/driver/requests/RQ-REUSE/charging/admit",
+        json={"occurred_minute": 614},
+    )
+    before = client.get("/api/product/driver/requests/RQ-REUSE/charging").json()
+
+    response = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-REUSE", "utterance": "I need 5 kWh before 18:00, CCS2."},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "CHARGING_REQUEST_ALREADY_ADMITTED"
+    assert client.get("/api/product/driver/requests/RQ-REUSE/charging").json() == before

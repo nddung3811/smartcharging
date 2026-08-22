@@ -42,7 +42,7 @@ from src.application.runtime_disruption import (
     RuntimeWorkflowStatus,
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
-from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoutingProvider, RoutingError
+from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoute, RoadRoutingProvider, RoutingError
 from src.data_pipeline.station_registry import RegistryStation, load_registry, spatial_preselect
 from src.data_pipeline.tariff_profiles import TariffProvider
 from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
@@ -200,6 +200,8 @@ class LocationRecommendationContext:
     owner: InMemoryAuthoritativeNetworkState
     travel_times: tuple[StationTravelTime, ...]
     source_version: str
+    candidates: tuple[tuple[RegistryStation, RoadRoute], ...]
+    reroute_routes: tuple[RoadRoute, ...] = ()
 
 
 class DemoStateProvider:
@@ -247,8 +249,6 @@ class ProductDemoService:
         self.requests: dict[str, ProductRequest] = {}
         self._charging_demos: dict[str, RuntimeChargingDemo] = {}
         self._location_contexts: dict[str, LocationRecommendationContext] = {}
-        self.__dict__.pop("_location_station_ids", None)
-        self.__dict__.pop("_active_origin_id", None)
         self.events: list[dict[str, Any]] = [
             {
                 "id": "evt-100",
@@ -364,7 +364,7 @@ class ProductDemoService:
         return tuple(result)
 
     def authoritative_state(self) -> AuthoritativeNetworkState:
-        return self._owner.latest_network_state(getattr(self, "_active_origin_id", "origin-campus"))
+        return self._owner.latest_network_state("origin-campus")
 
     def list_vehicles(self) -> dict[str, object]:
         return {
@@ -452,7 +452,13 @@ class ProductDemoService:
         )
         if is_recovery:
             return
+        self.mode = "fault"
         for request_id in workflow.impacted_request_ids:
+            item = self.requests.get(request_id)
+            if item is not None:
+                item.current_fault_id = workflow.correlation_id
+                if workflow.correlation_id not in item.runtime_evidence:
+                    item.runtime_evidence = (*item.runtime_evidence, workflow.correlation_id)
             disrupted_id = "evt-disrupted" if manual else f"{event_prefix}-disrupted-{request_id}"
             self.events.append(
                 {
@@ -499,7 +505,12 @@ class ProductDemoService:
                 offers = reroute.offers
                 self._sync_workflow_artifacts(item, offers.working_state)
                 item.reroute_offers = offers if offers.working_state.pending_offers else None
-                item.last_offers = tuple(self._offers_from_result(offers.result, offers.state))
+                item.last_offers = tuple(
+                    self._enrich_location_offers(
+                        item.request_id,
+                        self._offers_from_result(offers.result, offers.state),
+                    )
+                )
                 item.last_reply = None
                 item.status = "RECOVERY_REQUIRED" if offers.working_state.pending_offers else "NO_VERIFIED_ALTERNATIVE"
         notification_type = (
@@ -722,6 +733,13 @@ class ProductDemoService:
             marker in lowered for marker in ("accept", "choose", "chọn", "chấp nhận", "ok")
         ):
             return self.accept(request_id, utterance)
+        if request_id in self._charging_demos:
+            raise ProductChargingError("CHARGING_REQUEST_ALREADY_ADMITTED")
+        # A non-explanation/non-acceptance turn starts a fresh decision for this
+        # request identity. Do not let a prior location owner or proposal leak
+        # into the new recommendation composition.
+        self.requests.pop(request_id, None)
+        self._location_contexts.pop(request_id, None)
         captured_result: NetworkRecommendationResult | None = None
         captured_request: InitialNetworkRequest | None = None
 
@@ -767,7 +785,7 @@ class ProductDemoService:
         self.events.append(
             {
                 "id": f"evt-{len(self.events) + 100}",
-                "minute": 614,
+                "minute": result.observed_state.current_minute if result.observed_state is not None else 614,
                 "source": "VERIFIER",
                 "type": "VERIFIED_OPTIONS" if result.reply else "CLARIFICATION_REQUIRED",
                 "request_id": request_id,
@@ -783,6 +801,13 @@ class ProductDemoService:
         required_energy_kwh: float, max_power_kw: float, energy_deadline_minute: int, candidate_limit: int = 10,
     ) -> dict[str, Any]:
         """Discover bounded nearby supply, then evaluate it through the frozen M3 path."""
+        if request_id in self._charging_demos:
+            raise ProductChargingError("CHARGING_REQUEST_ALREADY_ADMITTED")
+        # The caller has started a fresh recommendation attempt. Clear current
+        # decision artifacts before infrastructure work so a routing failure
+        # cannot leave the previous offer/proposal represented as current.
+        self.requests.pop(request_id, None)
+        self._location_contexts.pop(request_id, None)
         if not self._station_registry:
             raise ValueError("real station registry is not configured")
         if self._routing_provider is None:
@@ -803,7 +828,6 @@ class ProductDemoService:
         )[:candidate_limit])
         current_minute = 614
         states = tuple(self._registry_runtime_state(station, connector_type, current_minute) for station, _ in candidates)
-        self._location_station_ids = {station.station_id for station, _ in candidates}
         travel = tuple(
             StationTravelTime(station.station_id, route.travel_time_min) for station, route in candidates
         )
@@ -837,12 +861,15 @@ class ProductDemoService:
         if workflow_result.reply is None or location_state is None or captured_result is None:
             raise RuntimeError("location recommendation must publish through the canonical workflow")
         self._location_contexts[request_id] = LocationRecommendationContext(
-            "driver-location", location_owner, travel, location_state.source_sequence_or_version
+            "driver-location",
+            location_owner,
+            travel,
+            location_state.source_sequence_or_version,
+            candidates,
         )
         result = captured_result
         state = location_state
-        metadata = {station.station_id: (station, route) for station, route in candidates}
-        offers = self._offers_from_result(result, state)
+        offers = self._enrich_location_offers(request_id, self._offers_from_result(result, state))
         item = self.requests.setdefault(request_id, ProductRequest(request_id, "location-aware recommendation"))
         self._sync_workflow_artifacts(item, workflow_result.working_state)
         item.status, item.last_offers = "OPTIONS_AVAILABLE", tuple(offers)
@@ -857,16 +884,6 @@ class ProductDemoService:
             energy_deadline_minute,
             energy_deadline_minute - current_minute,
         )
-        for offer in offers:
-            station, route = metadata[offer["station_id"]]
-            offer["road_distance_km"] = route.road_distance_km
-            offer["travel_time_min"] = route.travel_time_min
-            offer["routing_source"] = route.routing_source
-            offer["connector_provenance"] = station.connector_provenance
-            offer["operational_state_provenance"] = "P036_SIMULATED"
-            offer["station"] = {"name": station.name, "address": station.address, "latitude": station.latitude,
-                                "longitude": station.longitude, "province_code": station.province_code,
-                                "site_power_kw": station.site_power_kw, "provenance": station.provenance}
         return {"request_id": request_id, "canonical_request": self._canonical_request_payload(item.canonical_request),
                 "candidate_count": len(candidates), "candidates": [
             {"station_id": station.station_id, "name": station.name, "address": station.address,
@@ -940,6 +957,7 @@ class ProductDemoService:
         item.status = "SESSION_ADMITTED"
         self._charging_demos[request_id] = demo
         self._record_charging_event(item, "SESSION_ADMITTED", occurred_minute, state.station.id)
+        self._invalidate_outdated_request_artifacts()
         return self.charging_state(request_id)
 
     def connect_charging(self, request_id: str, occurred_minute: int, remaining_energy_kwh: float) -> dict[str, Any]:
@@ -955,6 +973,7 @@ class ProductDemoService:
         self._commit_charging_result(owner, preparation, result, demo, before)
         item.status = "CONNECTED_CHARGING"
         self._record_charging_event(item, "VEHICLE_CONNECTED", occurred_minute, demo.state.station.id)
+        self._invalidate_outdated_request_artifacts()
         return self.charging_state(request_id)
 
     def observe_charging(self, request_id: str, occurred_minute: int, remaining_energy_kwh: float) -> dict[str, Any]:
@@ -964,6 +983,7 @@ class ProductDemoService:
         session = next(value for value in demo.state.sessions if value.request_id == request_id)
         item.status = session.phase.value
         self._record_charging_event(item, "RUNTIME_OBSERVED", occurred_minute, demo.state.station.id)
+        self._invalidate_outdated_request_artifacts()
         return self.charging_state(request_id)
 
     def depart_charging(self, request_id: str, occurred_minute: int, remaining_energy_kwh: float) -> dict[str, Any]:
@@ -976,6 +996,7 @@ class ProductDemoService:
         self._commit_charging_result(owner, preparation, result, demo, before)
         item.status = "VEHICLE_DEPARTED"
         self._record_charging_event(item, "VEHICLE_DEPARTED", occurred_minute, demo.state.station.id)
+        self._invalidate_outdated_request_artifacts()
         return self.charging_state(request_id)
 
     def fault_charging(self, request_id: str, occurred_minute: int, remaining_energy_kwh: float) -> dict[str, Any]:
@@ -992,9 +1013,17 @@ class ProductDemoService:
         )
         result = demo.fault(session.charger_id, occurred_minute, message.observation)
         self._commit_charging_result(owner, preparation, result, demo, before)
+        current_session = next(
+            (value for value in result.state.sessions if value.request_id == request_id),
+            None,
+        )
+        if current_session is not None:
+            item.status = current_session.phase.value
+        owner = self._refresh_location_reroute_context(request_id, before.station.id, owner)
         correlation_id = f"api-fault:{request_id}:{result.state.last_event_sequence}"
         item.current_fault_id = correlation_id
-        item.runtime_evidence = (*item.runtime_evidence, correlation_id)
+        if correlation_id not in item.runtime_evidence:
+            item.runtime_evidence = (*item.runtime_evidence, correlation_id)
         bridge = RuntimeDisruptionBridge(
             owner,
             self._notification_service,
@@ -1008,6 +1037,7 @@ class ProductDemoService:
             source="PRODUCT_API",
         )
         self._apply_runtime_disruption(workflow)
+        self._invalidate_outdated_request_artifacts()
         return self.charging_state(request_id)
 
     def charging_state(self, request_id: str) -> dict[str, Any]:
@@ -1015,8 +1045,17 @@ class ProductDemoService:
         demo = self._charging_demos.get(request_id)
         if demo is None:
             raise ProductChargingError("CHARGING_SESSION_NOT_FOUND")
-        state = demo.state
+        owner = self._owner_for_request(request_id)
+        state = owner.station_state(demo.state.station.id)
         session = next((value for value in state.sessions if value.request_id == request_id), None)
+        charger = next(
+            (
+                value
+                for value in state.station.chargers
+                if session is not None and value.id == session.charger_id
+            ),
+            None,
+        )
         termination = next(
             (value for value in reversed(state.termination_outcomes) if value.request_id == request_id),
             None,
@@ -1031,6 +1070,7 @@ class ProductDemoService:
                     "request_id": session.request_id,
                     "station_id": session.station_id,
                     "charger_id": session.charger_id,
+                    "charger_status": charger.status.value if charger is not None else None,
                     "phase": session.phase.value,
                     "service_status": session.service_status.value,
                     "remaining_energy_kwh": session.remaining_energy_kwh,
@@ -1044,6 +1084,8 @@ class ProductDemoService:
             "occupancy_retained": session is not None and session.charger_id is not None,
             "fault_id": item.current_fault_id,
             "disrupted": session is not None and session.service_status is ServiceStatus.DISRUPTED,
+            "workflow_status": item.status,
+            "current_verified_alternatives": list(item.last_offers),
             "current_action_proposal": self._proposal_payload(item.proposal),
             "latest_runtime_evidence": list(item.runtime_evidence),
             "termination": (
@@ -1081,6 +1123,63 @@ class ProductDemoService:
         owner = self._owner_for_request(item.request_id)
         return owner, owner.station_state(station_id)
 
+    def _refresh_location_reroute_context(
+        self,
+        request_id: str,
+        source_station_id: str,
+        owner: InMemoryAuthoritativeNetworkState,
+    ) -> InMemoryAuthoritativeNetworkState:
+        """Resolve one fresh batched road matrix for a location fault origin.
+
+        The initial OSRM matrix starts at the driver's browser coordinates. A
+        disrupted session has a different physical origin, so reusing that row
+        (or the legacy five-minute fixture) would publish false reroute travel
+        evidence. Routing failure leaves the reroute source row incomplete so
+        the existing workflow safe-fails instead of inventing travel time.
+        """
+        context = self._location_contexts.get(request_id)
+        if context is None:
+            return owner
+        source = next(
+            (station for station, _ in context.candidates if station.station_id == source_station_id),
+            None,
+        )
+        if source is None or self._routing_provider is None:
+            return owner
+        destinations = tuple(
+            (station.station_id, station.latitude, station.longitude)
+            for station, _ in context.candidates
+        )
+        routes: tuple[RoadRoute, ...] = ()
+        try:
+            resolved = self._routing_provider.route_table(source.latitude, source.longitude, destinations)
+            expected_ids = {station_id for station_id, _, _ in destinations}
+            if {route.station_id for route in resolved} == expected_ids:
+                routes = tuple(sorted(resolved, key=lambda route: route.station_id))
+        except (RoutingError, ValueError):
+            routes = ()
+
+        station_ids = tuple(state.station.id for state in owner.station_states)
+        source_travel = {route.station_id: route.travel_time_min for route in routes}
+        travel = {
+            context.origin_id: {item.station_id: item.travel_minutes for item in context.travel_times},
+            **{
+                station_id: (
+                    source_travel
+                    if station_id == source_station_id
+                    else {target: 0 if station_id == target else 5 for target in station_ids}
+                )
+                for station_id in station_ids
+            },
+        }
+        refreshed_owner = InMemoryAuthoritativeNetworkState(owner.station_states, travel)
+        self._location_contexts[request_id] = replace(
+            context,
+            owner=refreshed_owner,
+            reroute_routes=routes,
+        )
+        return refreshed_owner
+
     def _prepare_charging_action(
         self, request_id: str, occurred_minute: int
     ) -> tuple[
@@ -1096,8 +1195,10 @@ class ProductDemoService:
             raise ProductChargingError("CHARGING_SESSION_NOT_FOUND")
         owner = self._owner_for_request(request_id)
         before = owner.station_state(demo.state.station.id)
-        if before != demo.state:
-            raise ProductChargingError("STALE_RUNTIME_STATE")
+        # Runtime authority may advance through another Product/runtime adapter.
+        # Refresh this thin adapter from the canonical owner before deriving the
+        # next typed transition; optimistic commit still rejects concurrent races.
+        demo.state = before
         if occurred_minute < before.current_minute:
             raise ProductChargingError("NON_MONOTONIC_RUNTIME_TIME")
         try:
@@ -1212,15 +1313,34 @@ class ProductDemoService:
                 )
             return {"request": self.request_payload(item), "outcome": self._reroute_payload(reroute_result)}
         context = self._location_contexts.get(request_id)
-        result = self._normal_flow(owner=context.owner if context else None).respond(ConversationTurnInput(request_id, utterance, item.working_state))
+        captured_result: NetworkRecommendationResult | None = None
+        captured_request: InitialNetworkRequest | None = None
+
+        def capture_revalidation(
+            snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
+        ) -> NetworkRecommendationResult:
+            nonlocal captured_request, captured_result
+            captured_request = request
+            captured_result = self._recommender(snapshot, request, k)
+            return captured_result
+
+        result = self._normal_flow(
+            capture_revalidation,
+            owner=context.owner if context else None,
+        ).respond(ConversationTurnInput(request_id, utterance, item.working_state))
         self._sync_workflow_artifacts(item, result.working_state)
         if result.action_proposal is not None:
             item.status = "ACTION_PROPOSAL_READY"
+            current_minute = (
+                result.observed_state.current_minute
+                if result.observed_state is not None
+                else max(state.current_minute for state in self._owner_for_request(request_id).station_states)
+            )
             self.events.extend(
                 [
                     {
                         "id": f"evt-{len(self.events) + 100}",
-                        "minute": 615,
+                        "minute": current_minute,
                         "source": "WORKFLOW",
                         "type": "EXPLICIT_ACCEPTANCE",
                         "request_id": request_id,
@@ -1228,7 +1348,7 @@ class ProductDemoService:
                     },
                     {
                         "id": f"evt-{len(self.events) + 101}",
-                        "minute": 615,
+                        "minute": current_minute,
                         "source": "VERIFIER",
                         "type": "LATEST_STATE_REVALIDATED",
                         "request_id": request_id,
@@ -1236,7 +1356,7 @@ class ProductDemoService:
                     },
                     {
                         "id": f"evt-{len(self.events) + 102}",
-                        "minute": 615,
+                        "minute": current_minute,
                         "source": "WORKFLOW",
                         "type": "ACTION_PROPOSAL_READY",
                         "request_id": request_id,
@@ -1250,8 +1370,17 @@ class ProductDemoService:
                 if item.proposal is not None
                 else ("RECOVERY_REQUIRED" if result.recovery_offers else result.kind.value)
             )
-            if result.recovery_offers:
-                item.last_offers = tuple(self._offers_from_state(result.working_state))
+            if captured_result is not None and captured_request is not None and result.observed_state is not None:
+                item.last_offers = tuple(
+                    self._enrich_location_offers(
+                        request_id,
+                        self._offers_from_result(
+                            captured_result,
+                            result.observed_state,
+                            preferred_station_id=captured_request.preferred_station_id,
+                        ),
+                    )
+                )
         return {"request": self.request_payload(item), "outcome": self._conversation_payload(result)}
 
     @staticmethod
@@ -1306,6 +1435,8 @@ class ProductDemoService:
             item.status = "STATE_CHANGED"
 
     def inject_fault(self) -> dict[str, Any]:
+        if self._charging_demos:
+            raise ProductChargingError("REQUEST_SCOPED_CHARGING_FAULT_REQUIRED")
         current = self._owner.station_state("station-c")
         if current.station.chargers[0].status is ChargerStatus.FAULTED:
             self.mode = "fault"
@@ -1360,6 +1491,7 @@ class ProductDemoService:
             runtime_notification=fault.delivery,
         )
         self._apply_runtime_disruption(workflow)
+        self._invalidate_outdated_request_artifacts()
         return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:
@@ -1452,7 +1584,6 @@ class ProductDemoService:
                     "mutated_runtime": False,
                 }
             answer = " ".join(str(event["message"]) for event in relevant)
-            self._record_agent_evidence(request, answer, [str(event["id"]) for event in relevant])
             return {
                 "answer": answer,
                 "evidence": [str(event["id"]) for event in relevant],
@@ -1472,7 +1603,6 @@ class ProductDemoService:
                 + ". Fresh acceptance is required; no runtime movement was performed."
             )
             evidence = [str(offer["offer_id"]) for offer in offers]
-            self._record_agent_evidence(request, answer, evidence)
             return {
                 "answer": answer,
                 "evidence": evidence,
@@ -1489,31 +1619,6 @@ class ProductDemoService:
             "evidence": [],
             "mutated_runtime": False,
         }
-
-    def _record_agent_evidence(
-        self,
-        request: ProductRequest | None,
-        answer: str,
-        evidence: list[str],
-    ) -> None:
-        if request is None or not evidence:
-            return
-        request.agent_summary = answer
-        request.agent_evidence = tuple(evidence)
-        current_minute = max(
-            state.current_minute for state in self._owner_for_request(request.request_id).station_states
-        )
-        self.events.append(
-            {
-                "id": f"evt-agent-{len(self.events) + 100}",
-                "minute": current_minute,
-                "source": "AGENT",
-                "type": "GROUNDED_EXPLANATION",
-                "request_id": request.request_id,
-                "message": answer,
-                "evidence": evidence,
-            }
-        )
 
     def comparison(self) -> dict[str, Any]:
         """Expose the canonical four-policy comparison for the demo workload."""
@@ -1807,41 +1912,67 @@ class ProductDemoService:
             "validated_at_minute": proposal.validated_at_minute,
             "expires_at_minute": proposal.expires_at_minute,
             "source_version": proposal.source_sequence_or_version,
+            "assignments": [
+                {
+                    "request_id": assignment.request_id,
+                    "station_id": assignment.station_id,
+                    "charger_id": assignment.charger_id,
+                    "occupancy_start_minute": assignment.occupancy_start_minute,
+                }
+                for assignment in proposal.exact_verified_allocation.assignments
+            ],
+            "charging_slices": [
+                {
+                    "request_id": charging_slice.request_id,
+                    "station_id": charging_slice.station_id,
+                    "charger_id": charging_slice.charger_id,
+                    "start_minute": charging_slice.start_minute,
+                    "end_minute": charging_slice.end_minute,
+                    "allocated_power_kw": charging_slice.allocated_power_kw,
+                }
+                for charging_slice in proposal.exact_verified_allocation.charging_slices
+            ],
+            "evidence_refs": [
+                {
+                    "evidence_id": reference.evidence_id,
+                    "evidence_kind": reference.evidence_kind.value,
+                    "source_version": reference.source_sequence_or_version,
+                }
+                for reference in proposal.evidence_refs
+            ],
             "non_binding": True,
         }
 
-    def _offers_from_state(self, working_state: AgentWorkingState) -> list[dict[str, Any]]:
-        values = {item.name: item.value for item in working_state.grounded_constraints}
-        request_id = working_state.trusted_request_id
-        context = self._location_contexts.get(request_id) if request_id is not None else None
-        state = context.owner.latest_network_state(context.origin_id) if context is not None else self.authoritative_state()
-        allowed = values.get("allowed_station_ids")
-        preferred = values.get("preferred_station_id")
-        request = InitialNetworkRequest(
-            working_state.trusted_request_id or "unknown",
-            state.current_minute,
-            str(values["origin_id"]),
-            ConnectorType(str(values["connector_type"])),
-            _numeric_value(values["required_energy_kwh"]),
-            _numeric_value(values["max_power_kw"]),
-            _minute_value(values["energy_deadline_minute"]),
-            allowed if isinstance(allowed, tuple) else None,
-            preferred if isinstance(preferred, str) else None,
-            NetworkPolicy.PREFERRED_STATION if preferred else NetworkPolicy.EARLIEST_COMPLETION,
-            state.travel_times,
-            5.0,
-        )
-        result = self._product_recommender(state.snapshot, request, 3)
-        return self._economicize_offers(
-            [
-                self._offer_payload(
-                    offer,
-                    state,
-                    preferred_station_id=preferred if isinstance(preferred, str) else None,
-                )
-                for offer in result.offers
-            ]
-        )
+    def _enrich_location_offers(
+        self, request_id: str, offers: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        context = self._location_contexts.get(request_id)
+        if context is None:
+            return offers
+        station_by_id = {station.station_id: station for station, _ in context.candidates}
+        initial_routes = {route.station_id: route for _, route in context.candidates}
+        reroute_routes = {route.station_id: route for route in context.reroute_routes}
+        routes = reroute_routes or initial_routes
+        for offer in offers:
+            station = station_by_id.get(str(offer["station_id"]))
+            route = routes.get(str(offer["station_id"]))
+            if station is None or route is None:
+                continue
+            offer["road_distance_km"] = route.road_distance_km
+            offer["travel_time_min"] = route.travel_time_min
+            offer["routing_source"] = route.routing_source
+            offer["connector_provenance"] = station.connector_provenance
+            offer["operational_state_provenance"] = "P036_SIMULATED"
+            offer["station"] = {
+                "name": station.name,
+                "address": station.address,
+                "latitude": station.latitude,
+                "longitude": station.longitude,
+                "province_code": station.province_code,
+                "site_power_kw": station.site_power_kw,
+                "provenance": station.provenance,
+            }
+        return offers
 
     def _offer_payload(
         self,
@@ -2001,18 +2132,6 @@ class ProductDemoService:
             ],
             "proposal": self._proposal_payload(result.action_proposal),
         }
-
-
-def _numeric_value(value: str | int | float | tuple[str, ...]) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError("expected numeric grounded constraint")
-    return float(value)
-
-
-def _minute_value(value: str | int | float | tuple[str, ...]) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("expected integer minute grounded constraint")
-    return value
 
 
 def _station_from_utterance(utterance: str) -> str | None:

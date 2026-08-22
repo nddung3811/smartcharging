@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -61,7 +62,14 @@ class RollingOptimizationConfig:
     planning_horizon_minutes: int
 
     def __post_init__(self) -> None:
-        if self.slot_minutes not in (5, 10, 15) or self.planning_horizon_minutes <= 0:
+        if (
+            isinstance(self.slot_minutes, bool)
+            or not isinstance(self.slot_minutes, int)
+            or self.slot_minutes not in (5, 10, 15)
+            or isinstance(self.planning_horizon_minutes, bool)
+            or not isinstance(self.planning_horizon_minutes, int)
+            or self.planning_horizon_minutes <= 0
+        ):
             raise ValueError("invalid rolling optimization config")
 
 
@@ -120,7 +128,14 @@ class StationRuntimeState:
         return max([self.current_minute + self.rolling_config.planning_horizon_minutes, *protected_deadlines])
 
     def validate(self) -> None:
-        if self.current_minute < 0:
+        if (
+            isinstance(self.current_minute, bool)
+            or not isinstance(self.current_minute, int)
+            or self.current_minute < 0
+            or isinstance(self.last_event_sequence, bool)
+            or not isinstance(self.last_event_sequence, int)
+            or self.last_event_sequence < 0
+        ):
             raise ValueError("runtime current_minute must not be negative")
         chargers = {charger.id: charger for charger in self.station.chargers}
         request_ids = [session.request_id for session in self.sessions]
@@ -130,8 +145,20 @@ class StationRuntimeState:
         for session in self.sessions:
             if (
                 session.station_id != self.station.id
+                or isinstance(session.max_power_kw, bool)
+                or isinstance(session.remaining_energy_kwh, bool)
+                or not isinstance(session.max_power_kw, int | float)
+                or not isinstance(session.remaining_energy_kwh, int | float)
+                or not math.isfinite(session.max_power_kw)
+                or not math.isfinite(session.remaining_energy_kwh)
                 or session.max_power_kw <= 0
                 or session.remaining_energy_kwh < 0
+                or not _valid_runtime_minute(session.earliest_start_minute)
+                or not _valid_runtime_minute(session.energy_deadline_minute)
+                or (
+                    session.expected_departure_minute is not None
+                    and not _valid_runtime_minute(session.expected_departure_minute)
+                )
                 or (
                     session.expected_departure_minute is not None
                     and session.expected_departure_minute < session.energy_deadline_minute
@@ -166,3 +193,7 @@ class StationRuntimeState:
                     or session.remaining_energy_kwh <= ENERGY_TOLERANCE_KWH
                 ):
                     raise ValueError("invalid blocked runtime session")
+
+
+def _valid_runtime_minute(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 0
