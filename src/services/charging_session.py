@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.models.catalog import VehicleModel
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
@@ -191,10 +192,16 @@ class ChargingSessionService:
             start_soc = payload.start_soc if payload.start_soc is not None else vehicle.current_soc
             if start_soc is None:
                 raise BusinessRuleError("start_soc is required when vehicle SoC is unknown")
-            target_soc = payload.target_soc or vehicle.default_target_soc
+            request = await self.requests.get_current_for_vehicle(vehicle.id)
+            target_soc = payload.target_soc or (
+                request.target_soc if request is not None else None
+            )
+            if target_soc is None:
+                raise BusinessRuleError(
+                    "target_soc is required when the vehicle has no active request"
+                )
             if target_soc <= start_soc:
                 raise BusinessRuleError("target_soc must be greater than start_soc")
-            request = await self.requests.get_current_for_vehicle(vehicle.id)
             schedule = (
                 await self.schedules.get_latest_for_request(request.id)
                 if request is not None
@@ -208,13 +215,17 @@ class ChargingSessionService:
                     policy.energy_rate_vnd_per_kwh if policy else Decimal("3858")
                 ),
                 "idle_fee_tiers": policy.idle_fee_tiers if policy else DEFAULT_IDLE_FEE_TIERS,
+                "idle_fee_enabled": not (
+                    connector.connector_type.value == "type_2"
+                    and connector.max_power_kw <= Decimal("11")
+                ),
                 "currency": policy.currency if policy else "VND",
             }
             charger_remaining, station_remaining = await self._remaining_power(
                 charger, connector.id
             )
             actual_power = min(
-                vehicle.max_charging_power_kw,
+                await self._vehicle_power_limit(vehicle, connector),
                 connector.max_power_kw,
                 charger_remaining,
                 station_remaining,
@@ -251,12 +262,7 @@ class ChargingSessionService:
                     "last_seen_at": payload.occurred_at,
                 },
             )
-            await self.chargers.update_operational_status(
-                charger,
-                status=ChargerStatus.CHARGING,
-                current_power_kw=actual_power,
-                last_seen_at=payload.occurred_at,
-            )
+            await self._refresh_charger_power(charger.id, payload.occurred_at)
             await self.vehicles.update(vehicle, {"current_soc": start_soc})
             if request:
                 await self.requests.update_status(request, ChargingRequestStatus.CHARGING)
@@ -302,6 +308,10 @@ class ChargingSessionService:
                     policy.energy_rate_vnd_per_kwh if policy else Decimal("3858")
                 ),
                 "idle_fee_tiers": policy.idle_fee_tiers if policy else DEFAULT_IDLE_FEE_TIERS,
+                "idle_fee_enabled": not (
+                    connector.connector_type.value == "type_2"
+                    and connector.max_power_kw <= Decimal("11")
+                ),
                 "currency": policy.currency if policy else "VND",
             }
             starts_now = (
@@ -312,7 +322,7 @@ class ChargingSessionService:
             )
             power = (
                 min(
-                    vehicle.max_charging_power_kw,
+                    await self._vehicle_power_limit(vehicle, connector),
                     connector.max_power_kw,
                     charger_remaining,
                     station_remaining,
@@ -472,7 +482,7 @@ class ChargingSessionService:
             schedule, moment, force_start=force_start
         )
         power = min(
-            vehicle.max_charging_power_kw,
+            await self._vehicle_power_limit(vehicle, connector),
             connector.max_power_kw,
             charger_remaining,
             station_remaining,
@@ -536,7 +546,7 @@ class ChargingSessionService:
                 charger, connector.id
             )
             capacity = min(
-                vehicle.max_charging_power_kw,
+                await self._vehicle_power_limit(vehicle, connector),
                 connector.max_power_kw,
                 charger_remaining,
                 station_remaining,
@@ -800,6 +810,19 @@ class ChargingSessionService:
     async def list_active(self) -> list[ChargingSession]:
         return await self.sessions.list_active()
 
+    async def list_history_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[ChargingSession]:
+        return await self.sessions.list_history_for_user(
+            user_id,
+            offset=offset,
+            limit=limit,
+        )
+
     async def update(
         self,
         session_id: uuid.UUID,
@@ -840,7 +863,7 @@ class ChargingSessionService:
                     charger, connector.id
                 )
                 values["current_power_kw"] = min(
-                    vehicle.max_charging_power_kw,
+                    await self._vehicle_power_limit(vehicle, connector),
                     connector.max_power_kw,
                     charger_remaining,
                     station_remaining,
@@ -850,7 +873,7 @@ class ChargingSessionService:
                 charger, connector.id
             )
             if requested_power > min(
-                vehicle.max_charging_power_kw,
+                await self._vehicle_power_limit(vehicle, connector),
                 connector.max_power_kw,
                 charger_remaining,
                 station_remaining,
@@ -941,6 +964,23 @@ class ChargingSessionService:
             .order_by(PricingPolicy.station_id.desc().nulls_last(), PricingPolicy.version.desc())
             .limit(1)
         )
+
+    async def _vehicle_power_limit(
+        self, vehicle: Vehicle, connector: ChargerConnector
+    ) -> Decimal:
+        """Return the immutable catalog AC/DC limit for this physical port."""
+
+        model = await self.session.get(VehicleModel, vehicle.vehicle_model_id)
+        if model is None:
+            return vehicle.max_charging_power_kw
+        connector_type = connector.connector_type.value
+        if connector_type not in set(model.connector_types or []):
+            return Decimal("0")
+        if connector_type == "type_2":
+            return Decimal(model.max_ac_power_kw or 0)
+        if connector_type == "ccs2":
+            return Decimal(model.max_dc_power_kw or 0)
+        return vehicle.max_charging_power_kw
 
     async def _refresh_charger_power(self, charger_id: uuid.UUID, measured_at) -> None:
         charger = await self.chargers.get_by_id(charger_id)

@@ -1,6 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
-from src.api.routes.system import ChatRequest
+from src.api.routes.system import ChatRequest, _message_graph_input
 
 
 @pytest.mark.asyncio
@@ -47,3 +49,33 @@ def test_chat_location_accepts_map_point_without_accuracy():
 
     assert payload.current_location is not None
     assert payload.current_location.accuracy_m is None
+
+
+def test_chat_input_does_not_erase_optional_checkpoint_context() -> None:
+    payload = ChatRequest(message="sạc tại trạm này")
+    current_user = SimpleNamespace(
+        id="resident-id",
+        role=SimpleNamespace(value="resident"),
+    )
+
+    graph_input = _message_graph_input(payload, current_user)
+
+    assert "preferred_station_id" not in graph_input
+    assert "selected_vehicle_id" not in graph_input
+    assert "max_search_radius_km" not in graph_input
+    assert "current_location" not in graph_input
+
+
+def test_chat_input_clears_old_location_when_permission_is_denied() -> None:
+    payload = ChatRequest(
+        message="tìm trạm quanh đây",
+        location_permission_denied=True,
+    )
+    current_user = SimpleNamespace(
+        id="resident-id",
+        role=SimpleNamespace(value="resident"),
+    )
+
+    graph_input = _message_graph_input(payload, current_user)
+
+    assert graph_input["current_location"] is None

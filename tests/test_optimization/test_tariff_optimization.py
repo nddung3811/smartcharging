@@ -2,11 +2,23 @@ import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 from src.core.timezone import APP_TIMEZONE
-from src.optimization.adapter import optimization_result_to_schedule_create
+from src.db.models.charger import ChargerStatus
+from src.optimization.adapter import (
+    PostgreSQLOptimizationAdapter,
+    _active_charger_load_window,
+    _connector_planning_power,
+    optimization_result_to_schedule_create,
+)
 from src.optimization.heuristic import HeuristicScheduler
-from src.optimization.models import ChargerCandidate, OptimizationRequest, TimeWindow
+from src.optimization.models import (
+    ChargerCandidate,
+    ChargerLoadWindow,
+    OptimizationRequest,
+    TimeWindow,
+)
 from src.optimization.tariffs import (
     NORMAL_RATE,
     OFF_PEAK_RATE,
@@ -302,6 +314,147 @@ def test_flexible_deadline_preserves_fast_port_when_slow_port_can_finish() -> No
     assert result.is_partial_fulfillment is False
 
 
+def test_selected_feasible_station_is_the_only_recommendation() -> None:
+    request = replace(
+        _request(),
+        battery_capacity_kwh=Decimal("100"),
+        current_soc=Decimal("70"),
+        target_soc=Decimal("80"),
+        vehicle_max_power_kw=Decimal("100"),
+        chargers=(),
+        default_price_per_kwh=Decimal("1"),
+        tariff_windows=(),
+    )
+    selected_station_id = uuid.uuid4()
+    other_station_id = uuid.uuid4()
+    request = replace(
+        request,
+        chargers=(
+            ChargerCandidate(
+                id=uuid.uuid4(),
+                charger_id=uuid.uuid4(),
+                station_id=selected_station_id,
+                max_power_kw=Decimal("10"),
+                connector_type="ccs2",
+                station_power_limit_kw=Decimal("100"),
+                charger_power_limit_kw=Decimal("10"),
+                preferred_station=True,
+            ),
+            ChargerCandidate(
+                id=uuid.uuid4(),
+                charger_id=uuid.uuid4(),
+                station_id=other_station_id,
+                max_power_kw=Decimal("100"),
+                connector_type="ccs2",
+                station_power_limit_kw=Decimal("100"),
+                charger_power_limit_kw=Decimal("100"),
+            ),
+        ),
+    )
+
+    recommendations = PostgreSQLOptimizationAdapter(  # type: ignore[arg-type]
+        None
+    )._recommendations(request)
+
+    assert len(recommendations) == 1
+    assert recommendations[0].station_id == selected_station_id
+
+
+def test_available_sibling_connector_keeps_its_configured_power_limit() -> None:
+    vehicle = SimpleNamespace(
+        max_charging_power_kw=Decimal("60"),
+        vehicle_model=SimpleNamespace(
+            max_ac_power_kw=Decimal("6.6"),
+            max_dc_power_kw=Decimal("60"),
+        ),
+    )
+    connector = SimpleNamespace(
+        max_power_kw=Decimal("11"),
+        connector_type=SimpleNamespace(value="type_2"),
+        charger=SimpleNamespace(
+            status=ChargerStatus.CHARGING,
+            max_power_kw=Decimal("22"),
+            current_power_kw=Decimal("7.2"),
+        ),
+    )
+
+    assert _connector_planning_power(vehicle, connector) == Decimal("6.6")
+
+
+def test_live_session_load_window_releases_shared_power_at_full_soc() -> None:
+    start = datetime(2026, 8, 21, 12, 0, tzinfo=APP_TIMEZONE)
+    end = start + timedelta(hours=24)
+    charger_id = uuid.uuid4()
+    charging_session = SimpleNamespace(
+        charger_id=charger_id,
+        current_power_kw=Decimal("30"),
+        current_soc=Decimal("70"),
+        vehicle=SimpleNamespace(
+            battery_capacity_kwh=Decimal("60"),
+            charging_efficiency=Decimal("0.9"),
+        ),
+    )
+
+    load = _active_charger_load_window(charging_session, start, end)
+
+    assert load is not None
+    assert load.charger_id == charger_id
+    assert load.committed_power_kw == Decimal("30")
+    assert load.end == start + timedelta(minutes=40)
+
+
+def test_immediate_request_uses_free_independent_port_at_full_power() -> None:
+    request = replace(
+        _request(immediate=True),
+        battery_capacity_kwh=Decimal("60"),
+        current_soc=Decimal("50"),
+        target_soc=Decimal("80"),
+        vehicle_max_power_kw=Decimal("30"),
+        chargers=(),
+        tariff_windows=(),
+        default_price_per_kwh=Decimal("1"),
+    )
+    station_id = uuid.uuid4()
+    charger_id = uuid.uuid4()
+    connector_id = uuid.uuid4()
+    release_at = request.earliest_start_time + timedelta(minutes=40)
+    request = replace(
+        request,
+        chargers=(
+            ChargerCandidate(
+                id=connector_id,
+                charger_id=charger_id,
+                station_id=station_id,
+                max_power_kw=Decimal("30"),
+                connector_type="ccs2",
+                station_power_limit_kw=Decimal("60"),
+                charger_power_limit_kw=Decimal("60"),
+                preferred_station=True,
+            ),
+        ),
+        charger_load_windows=(
+            ChargerLoadWindow(
+                start=request.earliest_start_time,
+                end=release_at,
+                charger_id=charger_id,
+                committed_power_kw=Decimal("30"),
+            ),
+        ),
+    )
+
+    recommendations = PostgreSQLOptimizationAdapter(  # type: ignore[arg-type]
+        None
+    )._recommendations(request)
+
+    assert len(recommendations) == 1
+    assert recommendations[0].station_id == station_id
+    assert recommendations[0].planned_start_time == request.earliest_start_time
+    assert max(
+        slot.planned_power_kw for slot in recommendations[0].slots
+    ) == Decimal("30")
+    assert recommendations[0].is_partial_fulfillment is False
+
+
 def test_schedule_payload_exposes_selected_charger_and_power() -> None:
     request = _request()
     result = HeuristicScheduler().optimize(request)
@@ -329,6 +482,19 @@ def test_schedule_payload_exposes_selected_charger_and_power() -> None:
     assert recommendation["max_planned_power_kw"] == "18.00"
 
 
+def test_schedule_payload_marks_selected_station_fallback() -> None:
+    request = _request()
+    result = HeuristicScheduler().optimize(request)
+
+    payload = optimization_result_to_schedule_create(
+        result,
+        preferred_station_fallback_used=True,
+        requested_target_soc=request.target_soc,
+    )
+
+    assert payload.optimization_reason["preferred_station_fallback_used"] is True
+
+
 def test_urgent_schedule_payload_reports_earliest_strategy() -> None:
     request = replace(_request(), deadline_urgent=True)
     result = HeuristicScheduler().optimize(request)
@@ -340,3 +506,18 @@ def test_urgent_schedule_payload_reports_earliest_strategy() -> None:
     )
 
     assert payload.optimization_reason["tariff_strategy"] == "urgent_earliest"
+
+
+def test_immediate_schedule_is_not_labeled_as_an_urgent_deadline() -> None:
+    request = _request(immediate=True)
+    result = HeuristicScheduler().optimize(request)
+
+    payload = optimization_result_to_schedule_create(
+        result,
+        charge_immediately=True,
+        deadline_urgent=False,
+        requested_target_soc=request.target_soc,
+    )
+
+    assert payload.optimization_reason["tariff_strategy"] == "immediate"
+    assert payload.optimization_reason["deadline_urgent"] is False

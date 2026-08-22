@@ -37,6 +37,8 @@ class ChatRequest(BaseModel):
     resume: ApprovalResume | None = None
     current_location: CurrentLocation | None = None
     preferred_station_id: uuid.UUID | None = None
+    selected_vehicle_id: uuid.UUID | None = None
+    location_permission_denied: bool = False
     max_search_radius_km: float | None = Field(default=None, gt=0, le=200)
 
     @field_validator("message")
@@ -63,6 +65,30 @@ class ChatResponse(BaseModel):
     answer: str
     message_id: int
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def _message_graph_input(payload: ChatRequest, current_user: Any) -> dict[str, Any]:
+    """Build a graph update without erasing checkpointed optional context."""
+
+    graph_input: dict[str, Any] = {
+        "messages": [HumanMessage(content=payload.message or "")],
+        "user_id": current_user.id,
+        "user_role": current_user.role.value,
+        "location_permission_denied": payload.location_permission_denied,
+    }
+    if payload.preferred_station_id is not None:
+        graph_input["preferred_station_id"] = payload.preferred_station_id
+    if payload.selected_vehicle_id is not None:
+        graph_input["selected_vehicle_id"] = payload.selected_vehicle_id
+    if payload.max_search_radius_km is not None:
+        graph_input["max_search_radius_km"] = payload.max_search_radius_km
+    if payload.current_location is not None:
+        graph_input["current_location"] = payload.current_location.model_dump()
+    elif payload.location_permission_denied:
+        # Revoking/denying permission must not silently reuse an older browser
+        # location from this conversation.
+        graph_input["current_location"] = None
+    return graph_input
 
 
 @router.get("/status")
@@ -128,14 +154,7 @@ async def chat(
                 raise BusinessRuleError("Pending approval request not found")
             graph_input: Any = Command(resume=payload.resume.model_dump())
         else:
-            graph_input = {
-                "messages": [HumanMessage(content=payload.message or "")],
-                "user_id": current_user.id,
-                "user_role": current_user.role.value,
-                "current_location": payload.current_location.model_dump() if payload.current_location else None,
-                "preferred_station_id": payload.preferred_station_id,
-                "max_search_radius_km": payload.max_search_radius_km,
-            }
+            graph_input = _message_graph_input(payload, current_user)
         result = await graph.ainvoke(graph_input, config=config)
         answer = _agent_answer(result)
         assistant_message = await service.append_message(
@@ -297,14 +316,7 @@ async def _prepare_chat_turn(
             raise BusinessRuleError(
                 "Conversation is awaiting approval; send a resume decision"
             )
-        graph_input: Any = {
-            "messages": [HumanMessage(content=payload.message or "")],
-            "user_id": current_user.id,
-            "user_role": current_user.role.value,
-            "current_location": payload.current_location.model_dump() if payload.current_location else None,
-            "preferred_station_id": payload.preferred_station_id,
-            "max_search_radius_km": payload.max_search_radius_km,
-        }
+        graph_input: Any = _message_graph_input(payload, current_user)
     else:
         approval_id = snapshot.values.get("approval_request_id")
         if approval_id is None or not snapshot.values.get("awaiting_approval"):

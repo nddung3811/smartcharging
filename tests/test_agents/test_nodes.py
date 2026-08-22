@@ -139,6 +139,26 @@ async def test_explicit_soc_range_overrides_stale_or_incomplete_extraction(
 
 
 @pytest.mark.asyncio
+async def test_current_and_target_wording_is_parsed_deterministically(monkeypatch) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(return_value=nodes.ChargingRequestExtraction()),
+    )
+
+    result = await nodes.extract_charging_request_node(
+        {
+            "messages": [nodes.HumanMessage(content="còn 10, mục tiêu 90")],
+            "missing_fields": ["current_soc", "target_soc", "charging_preference"],
+            "extracted_data": {},
+        }
+    )
+
+    assert result["extracted_data"]["current_soc"] == 10
+    assert result["extracted_data"]["target_soc"] == 90
+
+
+@pytest.mark.asyncio
 async def test_soc_pair_preserves_pending_create_intent(monkeypatch) -> None:
     monkeypatch.setattr(
         nodes,
@@ -164,6 +184,131 @@ async def test_soc_pair_preserves_pending_create_intent(monkeypatch) -> None:
     assert result["intent"] == "create_charging_request"
     assert "extracted_data" not in result
     assert "vehicle_id" not in result
+
+
+@pytest.mark.asyncio
+async def test_bare_soc_pair_and_relative_deadline_preserve_pending_create_intent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="update_charging_request"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "intent": "create_charging_request",
+            "messages": [nodes.HumanMessage(content="10-100, tối lấy")],
+            "vehicle_id": uuid.uuid4(),
+            "extracted_data": {},
+            "missing_fields": [
+                "current_soc",
+                "target_soc",
+                "charging_preference",
+            ],
+            "next_action": "wait_for_user",
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert "extracted_data" not in result
+    assert nodes._explicit_soc_pair("10-100, tối lấy") == (10, 100)
+
+
+@pytest.mark.asyncio
+async def test_relative_pickup_time_keeps_selected_vehicle_create_flow(monkeypatch) -> None:
+    selected_vehicle_id = uuid.uuid4()
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(return_value=nodes.IntentClassification(intent="update_charging_request")),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "intent": "create_charging_request",
+            "messages": [nodes.HumanMessage(content="1 tiếng nữa lấy")],
+            "vehicle_id": selected_vehicle_id,
+            "selected_vehicle_id": selected_vehicle_id,
+            "extracted_data": {"vehicle_id": selected_vehicle_id, "current_soc": 80, "target_soc": 100},
+            "missing_fields": ["charging_preference"],
+            "next_action": "wait_for_user",
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert "vehicle_id" not in result
+    assert "extracted_data" not in result
+
+
+@pytest.mark.asyncio
+async def test_context_station_charge_preserves_station_and_forces_create(
+    monkeypatch,
+) -> None:
+    station_id = uuid.uuid4()
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="get_station_realtime"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "messages": [nodes.HumanMessage(content="sạc tại trạm này")],
+            "selected_station_id": station_id,
+            "preferred_station_id": station_id,
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+    assert result["selected_station_id"] == station_id
+    assert result["preferred_station_id"] == station_id
+
+
+@pytest.mark.asyncio
+async def test_context_station_query_is_not_resolved_as_literal_name(
+    monkeypatch,
+) -> None:
+    station_id = uuid.uuid4()
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.ChargingRequestExtraction(
+                station_query="trạm này"
+            )
+        ),
+    )
+    station_tool = AsyncMock(
+        side_effect=AssertionError("must use the station stored in graph state")
+    )
+    monkeypatch.setattr(
+        nodes,
+        "get_realtime_station_information",
+        SimpleNamespace(ainvoke=station_tool),
+    )
+
+    result = await nodes.extract_charging_request_node(
+        {
+            "messages": [nodes.HumanMessage(content="sạc tại trạm này")],
+            "preferred_station_id": station_id,
+            "extracted_data": {},
+        }
+    )
+
+    assert result["selected_station_id"] == station_id
+    assert result["preferred_station_id"] == station_id
+    assert result["extracted_data"]["preferred_station_id"] == station_id
+    station_tool.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -446,6 +591,7 @@ async def test_validation_asks_immediate_or_deadline_when_preference_is_missing(
     result = await nodes.validate_required_data_node(
         {
             "vehicle_id": uuid.uuid4(),
+            "current_location": {"latitude": 21.0, "longitude": 105.8},
             "extracted_data": {
                 "current_soc": 30,
                 "target_soc": 80,
@@ -461,6 +607,7 @@ async def test_validation_accepts_immediate_charging_without_deadline() -> None:
     result = await nodes.validate_required_data_node(
         {
             "vehicle_id": uuid.uuid4(),
+            "current_location": {"latitude": 21.0, "longitude": 105.8},
             "extracted_data": {
                 "current_soc": 30,
                 "target_soc": 80,
@@ -478,6 +625,7 @@ async def test_validation_rejects_target_not_above_current_soc() -> None:
     result = await nodes.validate_required_data_node(
         {
             "vehicle_id": uuid.uuid4(),
+            "current_location": {"latitude": 21.0, "longitude": 105.8},
             "extracted_data": {
                 "current_soc": 90,
                 "target_soc": 80,
@@ -697,6 +845,136 @@ async def test_find_nearby_stations_uses_profile_radius_and_returns_map_ids(monk
 
 
 @pytest.mark.asyncio
+async def test_find_nearby_stations_asks_for_typed_location_without_gps() -> None:
+    result = await nodes.find_nearby_stations_node(
+        {
+            "messages": [nodes.HumanMessage(content="Tìm trạm quanh đây")],
+            "location_permission_denied": True,
+        }
+    )
+
+    assert result["missing_fields"] == ["current_location_text"]
+    assert "nhập địa chỉ" in result["messages"][0].content
+    assert result["next_action"] == "wait_for_user"
+
+
+@pytest.mark.asyncio
+async def test_typed_location_is_geocoded_and_confirmed_once(monkeypatch) -> None:
+    geocoder = SimpleNamespace(
+        forward=AsyncMock(
+            return_value=SimpleNamespace(
+                latitude=nodes.Decimal("20.994"),
+                longitude=nodes.Decimal("105.809"),
+                display_name="Vinhomes Ocean Park, Gia Lâm, Hà Nội",
+                source="mapbox_geocoding",
+            )
+        )
+    )
+    monkeypatch.setattr(nodes, "GeocodingService", lambda: geocoder)
+
+    proposed = await nodes._manual_location_update(
+        {
+            "messages": [nodes.HumanMessage(content="Vinhomes Ocean Park")],
+            "missing_fields": ["current_location_text"],
+        }
+    )
+
+    assert proposed is not None
+    assert proposed["missing_fields"] == ["location_confirmation"]
+    assert "Đúng không?" in proposed["validation_message"]
+
+    confirmed = await nodes._manual_location_update(
+        {
+            "messages": [nodes.HumanMessage(content="Đúng rồi")],
+            "missing_fields": ["location_confirmation"],
+            "pending_location_confirmation": proposed[
+                "pending_location_confirmation"
+            ],
+        }
+    )
+
+    assert confirmed is not None
+    assert confirmed["missing_fields"] == []
+    assert confirmed["current_location"]["latitude"] == 20.994
+    assert confirmed["current_location"]["longitude"] == 105.809
+    geocoder.forward.assert_awaited_once_with("Vinhomes Ocean Park")
+
+
+@pytest.mark.asyncio
+async def test_new_place_replaces_rejected_location_candidate(monkeypatch) -> None:
+    geocoder = SimpleNamespace(
+        forward=AsyncMock(
+            return_value=SimpleNamespace(
+                latitude=nodes.Decimal("20.990"),
+                longitude=nodes.Decimal("105.730"),
+                display_name="Vinhomes Thăng Long, An Khánh, Hà Nội",
+                source="mapbox_geocoding",
+            )
+        )
+    )
+    monkeypatch.setattr(nodes, "GeocodingService", lambda: geocoder)
+    stale = {
+        "latitude": "20.998",
+        "longitude": "105.701",
+        "display_name": "Ngãi Cầu, An Khánh, Hà Nội",
+        "source": "mapbox_geocoding",
+    }
+
+    result = await nodes._manual_location_update(
+        {
+            "messages": [nodes.HumanMessage(content="vinhomes thăng long")],
+            "missing_fields": ["location_confirmation"],
+            "pending_location_confirmation": stale,
+        }
+    )
+
+    assert result is not None
+    assert result["pending_location_confirmation"]["display_name"].startswith("Vinhomes")
+    assert "Vinhomes Thăng Long" in result["validation_message"]
+    geocoder.forward.assert_awaited_once_with(
+        "vinhomes thăng long",
+        proximity=(nodes.Decimal("20.998"), nodes.Decimal("105.701")),
+    )
+
+
+@pytest.mark.asyncio
+async def test_charging_request_requires_location_after_permission_denial() -> None:
+    result = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "location_permission_denied": True,
+            "extracted_data": {
+                "current_soc": 30,
+                "target_soc": 80,
+                "charge_immediately": True,
+            },
+        }
+    )
+
+    assert result["missing_fields"] == ["current_location_text"]
+    assert result["next_action"] == "ask_missing_information"
+
+
+@pytest.mark.asyncio
+async def test_charging_request_never_treats_map_default_as_user_location() -> None:
+    result = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "location_permission_denied": False,
+            "extracted_data": {
+                "current_soc": 30,
+                "target_soc": 80,
+                "charge_immediately": True,
+            },
+        }
+    )
+
+    assert result["missing_fields"] == ["current_location_text"]
+    assert "vị trí thực" in result["validation_message"]
+    assert result["next_action"] == "ask_missing_information"
+
+
+@pytest.mark.asyncio
 async def test_station_realtime_returns_focus_for_map(monkeypatch) -> None:
     station_id = uuid.uuid4()
     tool = AsyncMock(
@@ -771,7 +1049,7 @@ async def test_explain_current_schedule_uses_live_session_details() -> None:
 
     answer = result["messages"][0].content
     assert "Trạm A" in answer
-    assert "DC 150 kW #1, cổng 1" in answer
+    assert "DC 150 kW, cổng 1" in answer
     assert "pin hiện tại 62.50%" in answer
     assert "72.500 VNĐ" in answer
 
@@ -805,7 +1083,7 @@ async def test_explain_schedule_lists_every_current_schedule() -> None:
 
     content = result["messages"][0].content
     assert "1. đã xác nhận" in content
-    assert "2. chờ chọn trạm" in content
+    assert "2. đang chờ bạn chọn trạm" in content
 
 
 @pytest.mark.asyncio
@@ -898,6 +1176,42 @@ async def test_explain_urgent_schedule_tells_resident_to_leave_now(monkeypatch) 
 
 
 @pytest.mark.asyncio
+async def test_explain_recommendation_displays_per_connector_power(monkeypatch) -> None:
+    llm = SimpleNamespace(
+        ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất."))
+    )
+    monkeypatch.setattr(nodes, "_llm", lambda config: llm)
+
+    result = await nodes.explain_schedule_node(
+        {
+            "messages": [nodes.HumanMessage(content="Sạc ngay tại OCP3")],
+            "optimization_result": {
+                "ok": True,
+                "data": {
+                    "expected_final_soc": "70",
+                    "optimization_reason": {
+                        "requested_target_soc": "70",
+                        "station_recommendations": [
+                            {
+                                "station_name": "Vinhomes Ocen Park 3",
+                                "charger_name": "Sạc nhanh DC 30 kW #1",
+                                "charger_max_power_kw": "60",
+                                "connector_max_power_kw": "30",
+                                "max_planned_power_kw": "30",
+                            }
+                        ],
+                    },
+                },
+            },
+        }
+    )
+
+    answer = result["messages"][0].content
+    assert "(30 kW)" in answer
+    assert "(60 kW)" not in answer
+
+
+@pytest.mark.asyncio
 async def test_list_user_vehicles_uses_authenticated_tool_data(monkeypatch) -> None:
     tool = AsyncMock(
         return_value={
@@ -948,6 +1262,43 @@ async def test_resolve_vehicle_matches_follow_up_name(monkeypatch) -> None:
     assert result["missing_fields"] == []
     assert result["next_action"] == "validate_required_data"
     assert tool.await_args.args[0]["available_for_new_request"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_vehicle_prefers_trusted_frontend_selection(monkeypatch) -> None:
+    selected_id = uuid.uuid4()
+    tool = AsyncMock(
+        return_value={
+            "ok": True,
+            "data": [
+                {
+                    "id": str(selected_id),
+                    "name": "VinFast VF 8 Plus",
+                    "license_plate": "30E-888.88",
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "name": "VinFast VF 9 Plus",
+                    "license_plate": "30E-999.99",
+                },
+            ],
+        }
+    )
+    monkeypatch.setattr(nodes, "list_user_vehicles", SimpleNamespace(ainvoke=tool))
+
+    result = await nodes.resolve_vehicle_node(
+        {
+            "user_id": uuid.uuid4(),
+            "messages": [nodes.HumanMessage(content="Sạc lên 80%")],
+            "selected_vehicle_id": selected_id,
+            "extracted_data": {},
+        },
+        {"configurable": {"db": object()}},
+    )
+
+    assert result["vehicle_id"] == selected_id
+    assert result["extracted_data"]["vehicle_id"] == selected_id
+    assert result["next_action"] == "validate_required_data"
 
 
 @pytest.mark.asyncio

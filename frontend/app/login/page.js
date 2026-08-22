@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { LogoMark } from "@/components/Icons";
+import { PasswordField } from "@/components/PasswordField";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,7 +40,7 @@ export default function LoginPage() {
           <div><span className="overline">ĐĂNG NHẬP</span><h2>Kết nối tài khoản</h2><p>Sử dụng tài khoản Smart City EV của bạn.</p></div>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="resident@example.com" required /></label>
-          <label>Mật khẩu<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required /></label>
+          <PasswordField label="Mật khẩu" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
           <button className="button button-primary button-full" disabled={submitting}>{submitting ? "Đang kết nối…" : "Đăng nhập"}<span>→</span></button>
           <p className="form-note">Chưa có tài khoản? <Link href="/register" className="text-link">Đăng ký cư dân</Link></p>
           <p className="form-note">Token được lưu trong phiên trình duyệt và xóa khi bạn đăng xuất.</p>

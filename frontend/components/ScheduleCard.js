@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateTime, formatNumber } from "@/lib/format";
+import { isProposalActive, publicEquipmentName } from "@/lib/vehicle-image";
 
 export function ScheduleCard({ schedule, busy = false }) {
   const router = useRouter();
@@ -16,7 +17,7 @@ export function ScheduleCard({ schedule, busy = false }) {
   }
   return (
     <section className="card schedule-card">
-      <div className="card-header"><div><span className="overline">LỊCH TỐI ƯU</span><h2>Phương án sạc #{schedule.version}</h2></div><StatusBadge status={schedule.status}/></div>
+      <div className="card-header"><div><span className="overline">LỊCH SẠC</span><h2>Phương án sạc</h2></div><StatusBadge status={schedule.status}/></div>
       <div className="schedule-summary">
         <div className="summary-item"><small>Bắt đầu</small><strong>{formatDateTime(schedule.planned_start_time)}</strong></div>
         <div className="summary-item"><small>Kết thúc</small><strong>{formatDateTime(schedule.planned_end_time)}</strong></div>
@@ -29,7 +30,7 @@ export function ScheduleCard({ schedule, busy = false }) {
           Deadline hiện tại không đủ để đạt {schedule.optimization_reason.requested_target_soc}%. Hệ thống đã chọn trụ nhanh nhất khả dụng và dự kiến đạt tối đa {formatNumber(schedule.expected_final_soc, "%")}.
         </div>
       )}
-      {schedule.status === "proposed" && recommendations.length > 0 && (
+      {isProposalActive(schedule) && recommendations.length > 0 && (
         <div className="station-recommendations">
           <div className="card-header"><h2>Chọn trạm phù hợp</h2><small>{recommendations.length} đề xuất</small></div>
           {recommendations.map((item, index) => (
@@ -40,7 +41,7 @@ export function ScheduleCard({ schedule, busy = false }) {
               disabled={busy}
               onClick={() => showOnMap(item.station_id)}
             >
-              <span><strong>{index + 1}. {item.station_name}</strong><small>{item.charger_name || item.charger_code || "Trụ sạc"} · {formatNumber(item.charger_max_power_kw || item.max_planned_power_kw, " kW")}</small><small>{item.route_distance_km == null ? "Chưa có dữ liệu tuyến đường" : `${formatNumber(item.route_distance_km, " km")} · ${formatNumber(item.route_duration_minutes, " phút")}`}</small></span>
+              <span><strong>{index + 1}. {item.station_name}</strong><small>{publicEquipmentName(item.charger_name || item.charger_code)} · {formatNumber(item.connector_max_power_kw || item.max_planned_power_kw, " kW")}</small><small>{item.route_distance_km == null ? "Chưa có dữ liệu tuyến đường" : `${formatNumber(item.route_distance_km, " km")} · ${formatNumber(item.route_duration_minutes, " phút")}`}</small></span>
               <span><small>Bắt đầu · công suất</small><strong>{formatDateTime(item.planned_start_time)} · {formatNumber(item.max_planned_power_kw, " kW")}</strong></span>
               <span><small>Giá người dùng</small><strong>{formatNumber(item.user_energy_fee, " đ")}</strong></span>
             </button>
@@ -48,7 +49,7 @@ export function ScheduleCard({ schedule, busy = false }) {
           <small className="muted">Chọn một đề xuất để xem trạng thái trạm và đường đi trên bản đồ trước khi xác nhận.</small>
         </div>
       )}
-      {schedule.status === "proposed" && recommendations.length === 0 && (
+      {isProposalActive(schedule) && recommendations.length === 0 && (
         <div className="form-actions">
           <button type="button" className="button button-primary" disabled={busy} onClick={() => showOnMap(schedule.station_id)}>
             Xem trạm trên bản đồ

@@ -7,6 +7,7 @@ from pydantic import (
     EmailStr,
     Field,
     field_validator,
+    model_validator,
 )
 
 from src.db.models.user import UserRole
@@ -60,6 +61,21 @@ class UserUpdate(BaseModel):
     )
     preferred_station_id: uuid.UUID | None = None
     max_search_radius_km: Decimal | None = Field(default=None, gt=0, le=10)
+    current_password: str | None = Field(default=None, min_length=8, max_length=128)
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_password_change(self) -> "UserUpdate":
+        if (self.current_password is None) != (self.new_password is None):
+            raise ValueError(
+                "current_password and new_password must be provided together"
+            )
+        if (
+            self.current_password is not None
+            and self.current_password == self.new_password
+        ):
+            raise ValueError("new_password must be different from current_password")
+        return self
 
 
 class UserAdminUpdate(BaseModel):

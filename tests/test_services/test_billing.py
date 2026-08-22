@@ -70,6 +70,28 @@ def test_idle_fee_does_not_start_at_requested_target_below_full_charge() -> None
     assert idle == Decimal("0")
 
 
+def test_ac_11_kw_session_never_charges_idle_fee() -> None:
+    completed = datetime(2026, 8, 20, tzinfo=timezone.utc)
+    session = SimpleNamespace(
+        delivered_energy_kwh=Decimal("20"),
+        current_soc=Decimal("100"),
+        charging_completed_at=completed,
+        pricing_snapshot={
+            "energy_rate_vnd_per_kwh": "3858",
+            "idle_fee_tiers": DEFAULT_IDLE_FEE_TIERS,
+            "idle_fee_enabled": False,
+        },
+    )
+
+    energy, idle, total = BillingService.calculate(
+        session, completed + timedelta(days=1)
+    )
+
+    assert energy == Decimal("77160")
+    assert idle == Decimal("0")
+    assert total == energy
+
+
 def test_estimated_charging_continues_beyond_requested_target() -> None:
     new_soc, accepted_grid = estimate_full_charge_progress(
         current_soc=Decimal("80"),
@@ -181,7 +203,10 @@ def test_resident_cannot_submit_vehicle_technical_fields() -> None:
         )
 
 
-@pytest.mark.parametrize("removed_field", ["name", "color"])
+@pytest.mark.parametrize(
+    "removed_field",
+    ["name", "color", "note", "default_target_soc"],
+)
 def test_vehicle_cosmetic_fields_are_no_longer_accepted(removed_field: str) -> None:
     with pytest.raises(ValidationError):
         VehicleCreate.model_validate(

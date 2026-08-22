@@ -1,6 +1,10 @@
 from datetime import datetime, timedelta
 
-from src.agents.schemas import ChargingRequestExtraction, ChargingRequestUpdateExtraction
+from src.agents.schemas import (
+    ChargingRequestExtraction,
+    ChargingRequestUpdateExtraction,
+    ScheduleQueryExtraction,
+)
 
 
 def test_charging_extraction_normalizes_naive_departure_to_gmt_plus_7() -> None:
@@ -31,3 +35,9 @@ def test_update_extraction_normalizes_deadline_and_ignores_choice_number() -> No
     assert extraction.target_soc == 90
     assert extraction.departure_time is not None
     assert extraction.departure_time.utcoffset() == timedelta(hours=7)
+
+
+def test_schedule_query_ignores_license_plate_in_uuid_field() -> None:
+    extraction = ScheduleQueryExtraction(vehicle_id="36A-036.36")
+
+    assert extraction.vehicle_id is None

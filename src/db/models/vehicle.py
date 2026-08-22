@@ -10,7 +10,6 @@ from sqlalchemy import (
     ForeignKey,
     Numeric,
     String,
-    Text,
     UniqueConstraint,
     func,
 )
@@ -40,11 +39,6 @@ class Vehicle(Base):
         CheckConstraint(
             "max_charging_power_kw > 0",
             name="max_charging_power_positive",
-        ),
-        CheckConstraint(
-            "default_target_soc > 0 "
-            "AND default_target_soc <= 100",
-            name="default_target_soc_range",
         ),
         CheckConstraint(
             "charging_efficiency > 0 "
@@ -81,8 +75,6 @@ class Vehicle(Base):
         index=True,
     )
 
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-
     license_plate: Mapped[str | None] = mapped_column(
         String(30),
         nullable=True,
@@ -108,13 +100,6 @@ class Vehicle(Base):
         nullable=False,
         default=ConnectorType.TYPE_2,
         server_default=ConnectorType.TYPE_2.value,
-    )
-
-    default_target_soc: Mapped[Decimal] = mapped_column(
-        Numeric(5, 2),
-        nullable=False,
-        default=Decimal("80.00"),
-        server_default="80.00",
     )
 
     current_soc: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
