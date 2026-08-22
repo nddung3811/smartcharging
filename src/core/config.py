@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     overload_min_power_kw: float = Field(default=10, gt=0, le=100)
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
+    proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")

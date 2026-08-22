@@ -173,7 +173,10 @@ def upgrade() -> None:
                     'vinfast_ev_charging_specs.md', 1, 'published')
             """).bindparams(
                 id=type_id, code=code, name=name, power=power, count=count,
-                policy='{"strategy":"dynamic_shared","aggregate_limit_is_rated_power":true}',
+                policy=(
+                    '{"strategy":"independent_per_connector",'
+                    '"aggregate_limit_is_sum_of_connectors":true}'
+                ),
             )
         )
     op.execute(

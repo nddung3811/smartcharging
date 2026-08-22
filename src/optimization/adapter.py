@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_schedule import ChargingSchedule
+from src.db.models.charging_session import ChargingSession
 from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation, StationStatus
 from src.models.schemas.charging_schedule import ChargingScheduleCreate
@@ -28,6 +29,7 @@ from src.optimization.tariffs import PEAK_RATE, USER_ENERGY_RATE, business_tarif
 from src.repositories.charger import ChargerRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
+from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.schedule_slot import ScheduleSlotRepository
 from src.services.base import ResourceNotFoundError, transaction, utc_now
 from src.services.charging_schedule import ChargingScheduleService
@@ -39,6 +41,11 @@ SOC_QUANTUM = Decimal("0.01")
 PRICE_QUANTUM = Decimal("0.0001")
 COST_QUANTUM = Decimal("0.01")
 OPTIMIZATION_LOCK_KEY = 360036
+OPERATIONAL_CHARGER_STATUSES = {
+    ChargerStatus.AVAILABLE,
+    ChargerStatus.RESERVED,
+    ChargerStatus.CHARGING,
+}
 
 
 def _station_ids_within_radius(
@@ -60,6 +67,70 @@ class PersistedOptimization:
     replayed: bool
 
 
+def _vehicle_power_for_connector(vehicle, connector_type: str) -> Decimal:
+    """Use the catalog's AC/DC limit for the connector being evaluated."""
+
+    model = getattr(vehicle, "vehicle_model", None)
+    if model is not None:
+        if connector_type == "type_2" and model.max_ac_power_kw is not None:
+            return Decimal(model.max_ac_power_kw)
+        if connector_type == "ccs2" and model.max_dc_power_kw is not None:
+            return Decimal(model.max_dc_power_kw)
+    return Decimal(vehicle.max_charging_power_kw)
+
+
+def _connector_planning_power(vehicle, connector: ChargerConnector) -> Decimal:
+    """Return the connector/charger/vehicle limit before dynamic load windows."""
+
+    charger = connector.charger
+    return min(
+        Decimal(connector.max_power_kw),
+        Decimal(charger.max_power_kw),
+        _vehicle_power_for_connector(vehicle, connector.connector_type.value),
+    )
+
+
+def _active_charger_load_window(
+    charging_session: ChargingSession,
+    start: datetime,
+    end: datetime,
+) -> ChargerLoadWindow | None:
+    """Estimate when a live session releases shared charger capacity."""
+
+    power = Decimal(charging_session.current_power_kw or 0)
+    if power <= 0:
+        return None
+    release_at = end
+    vehicle = charging_session.vehicle
+    current_soc = charging_session.current_soc
+    if (
+        vehicle is not None
+        and current_soc is not None
+        and Decimal(current_soc) < Decimal("100")
+    ):
+        remaining_grid_energy = (
+            Decimal(vehicle.battery_capacity_kwh)
+            * (Decimal("100") - Decimal(current_soc))
+            / Decimal("100")
+            / Decimal(vehicle.charging_efficiency)
+        )
+        release_at = min(
+            end,
+            start
+            + timedelta(
+                seconds=float(remaining_grid_energy / power * Decimal("3600"))
+            ),
+        )
+    if release_at <= start:
+        return None
+    return ChargerLoadWindow(
+        start=start,
+        end=release_at,
+        charger_id=charging_session.charger_id,
+        committed_power_kw=power,
+    )
+
+
 class PostgreSQLOptimizationAdapter:
     """Đọc PostgreSQL, gọi optimizer và persist lịch trong một transaction."""
 
@@ -73,6 +144,7 @@ class PostgreSQLOptimizationAdapter:
         self.requests = ChargingRequestRepository(session)
         self.chargers = ChargerRepository(session)
         self.schedules = ChargingScheduleRepository(session)
+        self.sessions = ChargingSessionRepository(session)
         self.slots = ScheduleSlotRepository(session)
 
     async def optimize_and_persist(
@@ -111,6 +183,15 @@ class PostgreSQLOptimizationAdapter:
                 self.optimizer.optimize(optimization_request)
                 raise OptimizationError("No charging recommendation is available")
             result = recommendations[0]
+            preferred_station_ids = {
+                candidate.station_id
+                for candidate in optimization_request.chargers
+                if candidate.preferred_station
+            }
+            preferred_station_fallback_used = bool(
+                preferred_station_ids
+                and result.station_id not in preferred_station_ids
+            )
             connector_models = await self._connector_models()
             station_names = {
                 item.charger.station.id: item.charger.station.name
@@ -134,6 +215,7 @@ class PostgreSQLOptimizationAdapter:
                 charge_immediately=optimization_request.charge_immediately,
                 deadline_urgent=optimization_request.deadline_urgent,
                 radius_fallback_used=optimization_request.radius_fallback_used,
+                preferred_station_fallback_used=preferred_station_fallback_used,
                 requested_target_soc=optimization_request.target_soc,
             )
             payload.idempotency_key = idempotency_key
@@ -151,6 +233,7 @@ class PostgreSQLOptimizationAdapter:
             raise ResourceNotFoundError("Charging request not found")
         planning_start = max(charging_request.earliest_start_time, utc_now())
         connector_models = await self._connector_models()
+        active_sessions = await self.sessions.list_active()
         if station_id is not None:
             connector_models = [
                 item for item in connector_models if item.charger.station_id == station_id
@@ -177,6 +260,10 @@ class PostgreSQLOptimizationAdapter:
                     route_by_station,
                     charging_request.max_search_radius_km,
                 )
+                if charging_request.preferred_station_id is not None:
+                    # An explicitly chosen station is not an automatic nearby
+                    # search and must remain eligible outside the profile radius.
+                    nearby_station_ids.add(charging_request.preferred_station_id)
                 # The resident's configured radius is a hard boundary for
                 # automatic recommendations. An explicitly selected station
                 # is handled by the station-specific confirmation path.
@@ -186,18 +273,24 @@ class PostgreSQLOptimizationAdapter:
                     if item.charger.station_id in nearby_station_ids
                 ]
         vehicle = charging_request.vehicle
+        model_connector_types = set(
+            vehicle.vehicle_model.connector_types if vehicle.vehicle_model else []
+        ) or {vehicle.connector_type.value}
         available_connector_models = [
             item
             for item in connector_models
-            if item.connector_type == vehicle.connector_type
+            if item.connector_type.value in model_connector_types
             and item.status == ConnectorStatus.AVAILABLE
-            and item.charger.status
-            in {ChargerStatus.AVAILABLE, ChargerStatus.RESERVED}
+            and item.charger.status in OPERATIONAL_CHARGER_STATUSES
+            and _connector_planning_power(vehicle, item) > 0
         ]
-        deadline_urgent = charging_request.charge_immediately
-        if available_connector_models:
+        deadline_urgent = False
+        if available_connector_models and not charging_request.charge_immediately:
             fastest_power = max(
-                min(vehicle.max_charging_power_kw, item.max_power_kw)
+                min(
+                    _connector_planning_power(vehicle, item),
+                    Decimal(item.max_power_kw),
+                )
                 for item in available_connector_models
             )
             required_energy = required_grid_energy_kwh(
@@ -240,6 +333,16 @@ class PostgreSQLOptimizationAdapter:
         for connector in connector_models:
             charger = connector.charger
             station = charger.station
+            connector_planning_power = _connector_planning_power(
+                vehicle, connector
+            )
+            configured_connector_power = min(
+                Decimal(connector.max_power_kw),
+                Decimal(charger.max_power_kw),
+                _vehicle_power_for_connector(
+                    vehicle, connector.connector_type.value
+                ),
+            )
             unavailable_schedules = (
                 await self.schedules.list_overlapping_for_connector(
                     connector.id,
@@ -253,11 +356,16 @@ class PostgreSQLOptimizationAdapter:
                     id=connector.id,
                     charger_id=charger.id,
                     station_id=station.id,
-                    max_power_kw=min(connector.max_power_kw, charger.max_power_kw),
+                    max_power_kw=(
+                        connector_planning_power
+                        if connector_planning_power > 0
+                        else configured_connector_power
+                    ),
                     connector_type=connector.connector_type.value,
                     is_enabled=charger.is_enabled,
                     is_available=connector.status == ConnectorStatus.AVAILABLE
-                    and charger.status in {ChargerStatus.AVAILABLE, ChargerStatus.RESERVED},
+                    and charger.status in OPERATIONAL_CHARGER_STATUSES
+                    and connector_planning_power > 0,
                     unavailable_windows=tuple(
                         TimeWindow(
                             schedule.planned_start_time,
@@ -291,11 +399,39 @@ class PostgreSQLOptimizationAdapter:
 
         charger_windows_list: list[ChargerLoadWindow] = []
         for charger_id in {candidate.charger_id for candidate in charger_candidates}:
+            live_sessions = [
+                item
+                for item in active_sessions
+                if item.charger_id == charger_id
+                and item.request_id != charging_request.id
+            ]
+            active_schedule_ids = {
+                item.schedule_id
+                for item in live_sessions
+                if item.schedule_id is not None
+            }
             committed_slots = await self.slots.list_committed_in_window(
                 planning_start,
                 charging_request.departure_time,
                 exclude_request_id=charging_request.id,
                 charger_id=charger_id,
+            )
+            committed_slots = [
+                slot
+                for slot in committed_slots
+                if slot.schedule_id not in active_schedule_ids
+            ]
+            live_loads = tuple(
+                load
+                for item in live_sessions
+                if (
+                    load := _active_charger_load_window(
+                        item,
+                        planning_start,
+                        charging_request.departure_time,
+                    )
+                )
+                is not None
             )
             charger_windows_list.extend(
                 _build_charger_windows(
@@ -303,6 +439,7 @@ class PostgreSQLOptimizationAdapter:
                     charging_request.departure_time,
                     charger_id,
                     committed_slots,
+                    live_loads=live_loads,
                 )
             )
         site_limit = max(
@@ -321,7 +458,7 @@ class PostgreSQLOptimizationAdapter:
             departure_time=charging_request.departure_time,
             site_power_limit_kw=site_limit,
             reserved_power_kw=Decimal("0"),
-            required_connector_types=frozenset({vehicle.connector_type.value}),
+            required_connector_types=frozenset(model_connector_types),
             chargers=tuple(charger_candidates),
             grid_load_windows=(),
             charger_load_windows=tuple(charger_windows_list),
@@ -352,24 +489,45 @@ class PostgreSQLOptimizationAdapter:
         return list(result.all())
 
     def _recommendations(self, request: OptimizationRequest) -> list[OptimizationResult]:
-        results: list[OptimizationResult] = []
         preferred_station_ids = {
             candidate.station_id for candidate in request.chargers if candidate.preferred_station
         }
-        station_ids = dict.fromkeys(candidate.station_id for candidate in request.chargers)
-        for candidate_station_id in station_ids:
-            station_request = replace(
-                request,
-                chargers=tuple(
-                    item
-                    for item in request.chargers
-                    if item.station_id == candidate_station_id
-                ),
+        station_ids = tuple(
+            dict.fromkeys(candidate.station_id for candidate in request.chargers)
+        )
+
+        def optimize_stations(
+            candidate_station_ids: tuple[uuid.UUID, ...],
+        ) -> list[OptimizationResult]:
+            optimized: list[OptimizationResult] = []
+            for candidate_station_id in candidate_station_ids:
+                station_request = replace(
+                    request,
+                    chargers=tuple(
+                        item
+                        for item in request.chargers
+                        if item.station_id == candidate_station_id
+                    ),
+                )
+                try:
+                    optimized.append(self.optimizer.optimize(station_request))
+                except OptimizationError:
+                    continue
+            return optimized
+
+        # A user-selected station is a constraint, not a weak ranking hint. If
+        # it can serve the request, do not distract the user with alternatives
+        # or silently move the schedule to another station. Alternatives are
+        # considered only when the selected station has no feasible result.
+        preferred_ids = tuple(
+            station_id for station_id in station_ids if station_id in preferred_station_ids
+        )
+        results = optimize_stations(preferred_ids) if preferred_ids else []
+        if not results:
+            fallback_ids = tuple(
+                station_id for station_id in station_ids if station_id not in preferred_station_ids
             )
-            try:
-                results.append(self.optimizer.optimize(station_request))
-            except OptimizationError:
-                continue
+            results = optimize_stations(fallback_ids if preferred_ids else station_ids)
         if not results:
             return []
 
@@ -457,6 +615,7 @@ def optimization_result_to_schedule_create(
     charge_immediately: bool = False,
     deadline_urgent: bool = False,
     radius_fallback_used: bool = False,
+    preferred_station_fallback_used: bool = False,
     requested_target_soc: Decimal | None = None,
 ) -> ChargingScheduleCreate:
     ordered_slots = sorted(result.slots, key=lambda slot: slot.start)
@@ -521,6 +680,7 @@ def optimization_result_to_schedule_create(
             ),
             "deadline_urgent": deadline_urgent,
             "radius_fallback_used": radius_fallback_used,
+            "preferred_station_fallback_used": preferred_station_fallback_used,
             "suitability_score": (
                 str(result.suitability_score)
                 if result.suitability_score is not None
@@ -610,11 +770,16 @@ def _build_charger_windows(
     end: datetime,
     charger_id: uuid.UUID,
     committed_slots: list[ScheduleSlot],
+    *,
+    live_loads: tuple[ChargerLoadWindow, ...] = (),
 ) -> tuple[ChargerLoadWindow, ...]:
     boundaries = {start, end}
     for slot in committed_slots:
         boundaries.add(max(start, slot.start_time))
         boundaries.add(min(end, slot.end_time))
+    for load in live_loads:
+        boundaries.add(max(start, load.start))
+        boundaries.add(min(end, load.end))
     ordered = sorted(boundary for boundary in boundaries if start <= boundary <= end)
     return tuple(
         ChargerLoadWindow(
@@ -626,6 +791,14 @@ def _build_charger_windows(
                     slot.planned_power_kw
                     for slot in committed_slots
                     if slot.start_time < window_end and slot.end_time > window_start
+                ),
+                start=Decimal("0"),
+            )
+            + sum(
+                (
+                    load.committed_power_kw
+                    for load in live_loads
+                    if load.start < window_end and load.end > window_start
                 ),
                 start=Decimal("0"),
             ),

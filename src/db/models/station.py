@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 class StationStatus(enum.StrEnum):
     DRAFT = "draft"
     ACTIVE = "active"
+    BUSY = "busy"
     INACTIVE = "inactive"
     MAINTENANCE = "maintenance"
 

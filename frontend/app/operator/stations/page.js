@@ -63,7 +63,7 @@ export default function StationsPage() {
           return {
             chargers: sum.chargers + quantity,
             connectors: sum.connectors + quantity * type.connector_count,
-            power: sum.power + quantity * Number(type.rated_power_kw),
+            power: sum.power + quantity * Number(type.connector_max_power_kw) * type.connector_count,
           };
         },
         { chargers: 0, connectors: 0, power: 0 },
@@ -222,7 +222,7 @@ export default function StationsPage() {
                   {type.charging_mode.toUpperCase()} · {type.connector_type.toUpperCase()}
                 </span>
                 <h3>{type.display_name}</h3>
-                <p>{formatNumber(type.rated_power_kw, " kW")} · {type.connector_count} cổng/trụ</p>
+                <p>{formatNumber(type.connector_max_power_kw, " kW/cổng")} · {type.connector_count} cổng/trụ</p>
                 <div className="quantity">
                   <button type="button" onClick={() => setMix({ ...mix, [type.id]: Math.max(0, Number(mix[type.id] || 0) - 1) })}>−</button>
                   <strong>{mix[type.id] || 0}</strong>
@@ -295,6 +295,7 @@ export default function StationsPage() {
                 <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
                   <option value="draft">Bản nháp</option>
                   <option value="active">Hoạt động</option>
+                  <option value="busy">Bận</option>
                   <option value="inactive">Tạm ngưng</option>
                   <option value="maintenance">Bảo trì</option>
                 </select>
@@ -330,7 +331,7 @@ export default function StationsPage() {
                       <strong>{charger.name || charger.code}</strong>
                       <small>{charger.code} · {charger.charger_type.display_name}</small>
                     </div>
-                    <span>{formatNumber(charger.max_power_kw, " kW")}</span>
+                    <span>{formatNumber(charger.connectors[0]?.max_power_kw, " kW/cổng")}</span>
                     <span>{charger.connectors.length} cổng</span>
                     <div className="connector-badges">
                       {charger.connectors.map((connector) => (

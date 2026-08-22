@@ -30,6 +30,7 @@ export const STATUS_LABELS = {
   charging: "Đang sạc",
   starting: "Chờ giờ sạc",
   active: "Hoạt động",
+  busy: "Bận",
   completed: "Hoàn tất",
   charge_finished: "Đã sạc xong · chờ rút",
   unplugged: "Đã rút sạc",

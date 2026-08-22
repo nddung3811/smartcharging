@@ -50,6 +50,7 @@ def route_after_intent(state: AgentState) -> str:
         "view_charging_schedule": "get_charging_schedule",
         "find_nearby_stations": "find_nearby_stations",
         "get_station_realtime": "get_station_realtime",
+        "get_directions": "get_directions",
         "list_user_vehicles": "list_user_vehicles",
         "cancel_charging_request": "resolve_cancel_charging_request",
         "approve_action": "approve_action",
@@ -66,6 +67,8 @@ def route_after_extraction(state: AgentState) -> str:
 
     if _has_error(state):
         return HANDLE_ERROR
+    if state.get("next_action") == "ask_missing_information":
+        return "ask_missing_information"
     return "resolve_vehicle"
 
 
@@ -201,6 +204,7 @@ def route_from_next_action(state: AgentState) -> str:
         "get_charging_schedule",
         "find_nearby_stations",
         "get_station_realtime",
+        "get_directions",
         "list_user_vehicles",
         "explain_schedule",
         "cancel_charging_request",

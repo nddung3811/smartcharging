@@ -3,11 +3,17 @@ from collections.abc import Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.security import verify_password
 from src.db.models.station import ChargingStation, StationStatus
 from src.db.models.user import User
 from src.models.schemas.user import UserAdminUpdate, UserCreate, UserUpdate
 from src.repositories.user import UserRepository
-from src.services.base import ConflictError, ResourceNotFoundError, transaction
+from src.services.base import (
+    ConflictError,
+    ForbiddenError,
+    ResourceNotFoundError,
+    transaction,
+)
 
 
 class UserService:
@@ -44,6 +50,14 @@ class UserService:
             if user is None:
                 raise ResourceNotFoundError("User not found")
             values = payload.model_dump(exclude_unset=True)
+            current_password = values.pop("current_password", None)
+            new_password = values.pop("new_password", None)
+            if new_password is not None:
+                if current_password is None or not verify_password(
+                    current_password, user.password_hash
+                ):
+                    raise ForbiddenError("Mật khẩu hiện tại không đúng")
+                values["password_hash"] = self.password_hasher(new_password)
             await self._validate_preferred_station(values)
             return await self.users.update(user, values)
 

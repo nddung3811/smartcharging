@@ -35,6 +35,11 @@ Các intent được hỗ trợ:
   Người dùng hỏi trạng thái hoặc thông tin hiện tại của một trạm cụ thể, ví dụ
   trạm còn bao nhiêu cổng trống, công suất, đang hoạt động hay địa chỉ ở đâu.
 
+- get_directions:
+  Người dùng muốn chỉ đường, hỏi đường đi hoặc cách di chuyển tới một trạm sạc
+  cụ thể. Intent này khác get_station_realtime vì cần vị trí xuất phát để tính
+  quãng đường và thời gian di chuyển thực tế.
+
 - cancel_charging_request:
   Người dùng muốn hủy một yêu cầu sạc đã tồn tại.
 
@@ -75,6 +80,8 @@ Quy tắc:
 8. “Tìm trạm quanh đây/gần tôi” mà không yêu cầu sạc xe là
    find_nearby_stations. Nếu nói rõ một trạm và hỏi tình trạng của trạm đó thì
    dùng get_station_realtime.
+9. Câu có “chỉ đường”, “đường đến”, “đi tới trạm” hoặc “đi đến trạm” phải dùng
+   get_directions khi đích đến là một trạm cụ thể.
 """
 
 
@@ -185,7 +192,7 @@ Quy tắc:
 2. Không trích xuất current_soc, không tạo request mới và không tự tạo ID.
 3. Tên xe, biển số hoặc số thứ tự không phải UUID; để backend ánh xạ chúng.
 4. target_soc là phần trăm mới trong khoảng 1..100.
-5. departure_time là deadline mới. Dùng mốc thời gian và GMT+7 được cung cấp
+5. departure_time là deadline mới. Dùng mốc thời gian địa phương được cung cấp
    để diễn giải "tối nay", "7 giờ sáng mai" và các biểu thức tương đối.
 6. Nếu người dùng chỉ chọn request/xe ở một lượt follow-up, để target_soc và
    departure_time là null; workflow sẽ giữ các thay đổi đã trích xuất trước đó.
@@ -389,7 +396,7 @@ có thể hỏi:
 5. Câu hỏi phải ngắn gọn, rõ ràng và dễ trả lời.
 
    Nếu thiếu charging_preference, hỏi chính xác: "Bạn muốn sạc ngay hay có thể
-   cho biết thời điểm lấy xe muộn nhất để hệ thống chọn giờ điện tối ưu?"
+   cho biết thời điểm lấy xe muộn nhất để hệ thống sắp xếp lịch sạc?"
 
 6. Không hỏi người dùng về các thông tin mà backend có thể tự lấy,
    chẳng hạn quyền truy cập hoặc dữ liệu nội bộ của hệ thống.

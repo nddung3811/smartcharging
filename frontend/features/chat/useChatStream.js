@@ -27,7 +27,21 @@ export function useChatStream({ onCompleted } = {}) {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [preferredStationId, setPreferredStationId] = useState("");
   const [maxSearchRadiusKm, setMaxSearchRadiusKm] = useState(10);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [locationPermissionDenied, setLocationPermissionDenied] = useState(false);
   const controllerRef = useRef(null);
+
+  const appendAssistantMessage = useCallback((content) => {
+    setMessages((current) => [
+      ...current,
+      {
+        id: `local-assistant-${crypto.randomUUID()}`,
+        role: "assistant",
+        content,
+        status: "completed",
+      },
+    ]);
+  }, []);
 
   const abort = useCallback(() => {
     controllerRef.current?.abort();
@@ -60,7 +74,7 @@ export function useChatStream({ onCompleted } = {}) {
       const response = await fetch(`${API_BASE_URL}/chat/stream`, {
         method:"POST", signal:controller.signal,
         headers:{"Authorization":`Bearer ${getAccessToken()}`,"Content-Type":"application/json"},
-        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{}),...(currentLocation?{current_location:currentLocation}:{}),...(preferredStationId?{preferred_station_id:preferredStationId}:{}),max_search_radius_km:Number(maxSearchRadiusKm)}),
+        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{}),...(currentLocation?{current_location:currentLocation}:{}),...(preferredStationId?{preferred_station_id:preferredStationId}:{}),...(selectedVehicleId?{selected_vehicle_id:selectedVehicleId}:{}),location_permission_denied:locationPermissionDenied,max_search_radius_km:Number(maxSearchRadiusKm)}),
       });
       if (!response.ok) {
         const data = await response.json().catch(()=>null);
@@ -92,7 +106,7 @@ export function useChatStream({ onCompleted } = {}) {
         setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,content:message.content||"Không thể hoàn tất phản hồi.",status:"failed"}:message));
       }
     } finally { setIsStreaming(false); setProgress(""); controllerRef.current=null; }
-  },[conversationId,currentLocation,isStreaming,maxSearchRadiusKm,onCompleted,preferredStationId]);
+  },[conversationId,currentLocation,isStreaming,locationPermissionDenied,maxSearchRadiusKm,onCompleted,preferredStationId,selectedVehicleId]);
 
   const decide = useCallback(async (decision) => {
     if(!pendingApproval||isStreaming)return;
@@ -109,8 +123,8 @@ export function useChatStream({ onCompleted } = {}) {
     if (!navigator.geolocation) { reject(new Error("Trình duyệt không hỗ trợ định vị")); return; }
     navigator.geolocation.getCurrentPosition(({coords,timestamp}) => {
       const location={latitude:coords.latitude,longitude:coords.longitude,accuracy_m:coords.accuracy,observed_at:new Date(timestamp).toISOString()};
-      setCurrentLocation(location); resolve(location);
+      setCurrentLocation(location); setLocationPermissionDenied(false); resolve(location);
     }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
   }),[]);
-  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,requestLocation,send,decide,abort,selectConversation};
+  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,locationPermissionDenied,setLocationPermissionDenied,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,selectedVehicleId,setSelectedVehicleId,requestLocation,send,decide,abort,selectConversation,appendAssistantMessage};
 }

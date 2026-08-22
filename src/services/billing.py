@@ -28,10 +28,12 @@ class BillingService:
     def calculate(session: ChargingSession, moment: datetime) -> tuple[Decimal, Decimal, Decimal]:
         rate = Decimal(str(session.pricing_snapshot["energy_rate_vnd_per_kwh"]))
         energy = (session.delivered_energy_kwh * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        idle_enabled = session.pricing_snapshot.get("idle_fee_enabled", True)
         idle = idle_fee_vnd(
             billable_minutes(
                 session.charging_completed_at
-                if (session.current_soc or Decimal("0")) >= Decimal("100")
+                if idle_enabled
+                and (session.current_soc or Decimal("0")) >= Decimal("100")
                 else None,
                 moment,
             ),

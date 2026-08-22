@@ -1,7 +1,7 @@
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
 from src.db.models.charging_session import ChargingSessionStatus
@@ -147,6 +147,23 @@ async def list_my_sessions(db: DatabaseSession, current_user: CurrentUser):
         if await service.vehicles.get_by_id_for_user(session.vehicle_id, current_user.id):
             owned.append(ChargingSessionResponse.model_validate(session))
     return owned
+
+
+@router.get("/mine/history", response_model=list[ChargingSessionResponse])
+async def list_my_session_history(
+    db: DatabaseSession,
+    current_user: CurrentUser,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=100),
+):
+    return [
+        ChargingSessionResponse.model_validate(item)
+        for item in await ChargingSessionService(db).list_history_for_user(
+            current_user.id,
+            offset=offset,
+            limit=limit,
+        )
+    ]
 
 
 @router.get("/{session_id}/summary", response_model=LiveChargingSummary)

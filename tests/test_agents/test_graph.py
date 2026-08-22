@@ -20,9 +20,10 @@ def test_agent_compiles_complete_charging_flow() -> None:
 def test_agent_compiles_station_discovery_branches() -> None:
     nodes = set(agent.get_graph().nodes)
 
-    assert {"find_nearby_stations", "get_station_realtime"} <= nodes
+    assert {"find_nearby_stations", "get_station_realtime", "get_directions"} <= nodes
     assert route_after_intent({"intent": "find_nearby_stations"}) == "find_nearby_stations"
     assert route_after_intent({"intent": "get_station_realtime"}) == "get_station_realtime"
+    assert route_after_intent({"intent": "get_directions"}) == "get_directions"
 
 
 def test_agent_compiles_in_place_update_branch() -> None:
