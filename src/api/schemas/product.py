@@ -6,7 +6,7 @@ from src.domain.charging import ConnectorType
 
 
 class ProductModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class ChatRequest(ProductModel):
@@ -38,3 +38,12 @@ class VehicleRequestDerivation(ProductModel):
     current_soc_percent: float = Field(ge=0, le=100)
     target_soc_percent: float = Field(ge=0, le=100)
     charging_mode: Literal["DC"] = "DC"
+
+
+class ChargingAdmissionRequest(ProductModel):
+    occurred_minute: int = Field(ge=0)
+
+
+class ChargingObservationRequest(ProductModel):
+    occurred_minute: int = Field(ge=0)
+    remaining_energy_kwh: float = Field(ge=0)
