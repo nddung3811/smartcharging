@@ -10,7 +10,7 @@ from random import Random
 
 from src.agents.m4.recommendation import RecommendationSettings
 from src.agents.m4.verdict import derive_verdict
-from src.domain import EVRequest, ScenarioConfig
+from src.domain import Charger, ChargerStatus, EVRequest, ScenarioConfig, Station
 from src.evaluation import ScenarioMetrics, ScenarioResult
 from src.network_offers.contracts import (
     InitialNetworkRequest,
@@ -97,8 +97,6 @@ def compare_scenario(
     recommender: OptimizedRecommender = recommend_initial_network,
 ) -> ComparisonReport:
     """Run the same deterministic workload through three baselines and M3 coordination."""
-    if config.charger_failure_events:
-        raise ValueError("four-policy E2E comparison covers the congestion flow, not fault recovery")
     if k <= 0 or not isfinite(acceptance_probability) or not 0.0 <= acceptance_probability <= 1.0:
         raise ValueError("comparison settings are invalid")
     acceptance_by_request = _acceptance_decisions(config, acceptance_probability)
@@ -261,7 +259,7 @@ def _station_state(
     obligations: tuple[_Obligation, ...],
     rolling_config: RollingOptimizationConfig,
 ) -> StationRuntimeState:
-    station = next(item for item in config.stations if item.id == station_id)
+    station = _station_at_minute(station_id, config, current_minute)
     sessions: list[RuntimeSession] = []
     for obligation in obligations:
         if obligation.station_id != station_id:
@@ -298,6 +296,35 @@ def _station_state(
         (),
         len(obligations),
         rolling_config,
+    )
+
+
+def _station_at_minute(station_id: str, config: ScenarioConfig, current_minute: int) -> Station:
+    """Project the frozen physical fault/recovery timeline into an isolated M3 snapshot."""
+    source = next(item for item in config.stations if item.id == station_id)
+    recovered = {
+        (event.station_id, event.charger_id)
+        for event in config.charger_recovery_events
+        if event.occurred_minute <= current_minute
+    }
+    faulted = {
+        (event.station_id, event.charger_id)
+        for event in config.charger_failure_events
+        if event.occurred_minute <= current_minute
+        and (event.station_id, event.charger_id) not in recovered
+    }
+    return Station(
+        source.id,
+        source.site_power_cap_kw,
+        [
+            Charger(
+                charger.id,
+                charger.connector_type,
+                charger.max_power_kw,
+                ChargerStatus.FAULTED if (source.id, charger.id) in faulted else charger.status,
+            )
+            for charger in source.chargers
+        ],
     )
 
 

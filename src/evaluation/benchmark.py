@@ -20,6 +20,7 @@ from src.application.e2e_comparison import (
     ComparisonReport,
     compare_scenario,
 )
+from src.data_pipeline.consumer_scenarios import build_profile_scenario
 from src.domain import (
     Charger,
     ChargerStatus,
@@ -35,7 +36,11 @@ from src.runtime.models import RollingOptimizationConfig
 
 SCHEMA_VERSION: Final = "1.0"
 DEFAULT_SEEDS: Final = (1, 2, 3, 4, 5)
-DEFAULT_OFFLINE_SOLVE_LIMIT_SECONDS: Final = 15.0
+# The benchmark is an offline regression harness, not a production request path.
+# Keep a bounded default so a single unresolved station model cannot make the
+# deterministic matrix take minutes per policy run. Callers can still raise it
+# explicitly through BenchmarkSettings or the CLI for an offline study.
+DEFAULT_OFFLINE_SOLVE_LIMIT_SECONDS: Final = 1.0
 BENCHMARK_POLICIES: Final = tuple(ComparisonPolicy)
 UNAVAILABLE_METRICS: Final = (
     "completion_kpi",
@@ -43,9 +48,15 @@ UNAVAILABLE_METRICS: Final = (
     "solver_runtime_seconds",
 )
 
+# Benchmark comparison is pure for a ScenarioConfig and BenchmarkSettings pair.
+# Keep this process-local cache to avoid repeatedly solving the same offline
+# regression scenario while still materializing a report for every requested run.
+_COMPARISON_CACHE: dict[str, ComparisonReport] = {}
+
 
 class BenchmarkProvenance(StrEnum):
     PURE_SYNTHETIC = "PURE_SYNTHETIC"
+    PROFILE_BACKED = "PROFILE_BACKED"
 
 
 class BenchmarkResultStatus(StrEnum):
@@ -77,6 +88,7 @@ class ScenarioFamily:
     scenario_id: str
     build: Callable[[int], ScenarioConfig]
     provenance: BenchmarkProvenance = BenchmarkProvenance.PURE_SYNTHETIC
+    build_generated: Callable[[int], object] | None = None
 
     def __post_init__(self) -> None:
         if not self.scenario_id:
@@ -89,6 +101,11 @@ class BenchmarkInstance:
     seed: int
     provenance: BenchmarkProvenance
     config: ScenarioConfig
+    profile_id: str = "legacy"
+    dataset_snapshot_id: str | None = None
+    generator_version: str | None = None
+    scenario_identity: str | None = None
+    fault_schedule_identity: str | None = None
 
     def __post_init__(self) -> None:
         if self.seed != self.config.seed:
@@ -128,6 +145,10 @@ class BenchmarkRunRecord:
     wait_minutes_by_request: tuple[tuple[str, int | None], ...]
     metrics: BenchmarkMetrics
     result_status: BenchmarkResultStatus = BenchmarkResultStatus.COMPLETED
+    profile_id: str = "legacy"
+    dataset_snapshot_id: str | None = None
+    generator_version: str | None = None
+    fault_schedule_identity: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,11 +202,7 @@ def default_benchmark_settings() -> BenchmarkSettings:
 
 
 def default_scenario_families() -> tuple[ScenarioFamily, ...]:
-    """Return every current canonical synthetic family supported by comparison.
-
-    CHARGER_FAILURE is intentionally absent: the canonical four-policy comparison
-    explicitly covers congestion and rejects fault-recovery configs.
-    """
+    """Return the canonical synthetic families used by the default quick matrix."""
     return (
         ScenarioFamily("normal-demand", _build_normal_demand),
         ScenarioFamily("uneven-demand", _build_uneven_demand),
@@ -218,11 +235,37 @@ def build_benchmark_matrix(
     instances = []
     for family in selected_families:
         for seed in normalized_seeds:
-            config = family.build(seed)
-            if config.charger_failure_events:
-                raise ValueError("four-policy benchmark does not support charger-failure configs")
-            instances.append(BenchmarkInstance(family.scenario_id, seed, family.provenance, config))
+            generated = family.build_generated(seed) if family.build_generated is not None else None
+            config = generated.config if generated is not None else family.build(seed)
+            instances.append(
+                BenchmarkInstance(
+                    family.scenario_id,
+                    seed,
+                    family.provenance,
+                    config,
+                    profile_id=family.scenario_id if family.build_generated is not None else "legacy",
+                    dataset_snapshot_id=generated.manifest.dataset_snapshot_id if generated is not None else None,
+                    generator_version=generated.manifest.generator_version if generated is not None else None,
+                    scenario_identity=generated.manifest.scenario_identity if generated is not None else None,
+                    fault_schedule_identity=(
+                        generated.manifest.fault_schedule_id if generated is not None else None
+                    ),
+                )
+            )
     return tuple(instances)
+
+
+def profile_benchmark_matrix(profile_id: str, seeds: Sequence[int] = DEFAULT_SEEDS) -> tuple[BenchmarkInstance, ...]:
+    """Materialize one prepared profile once per seed for fair policy comparison."""
+    if not profile_id or profile_id == "legacy":
+        raise ValueError("profile_benchmark_matrix requires a non-legacy profile")
+    family = ScenarioFamily(
+        profile_id,
+        lambda seed: build_profile_scenario(profile_id, seed).config,
+        BenchmarkProvenance.PROFILE_BACKED,
+        build_generated=lambda seed: build_profile_scenario(profile_id, seed),
+    )
+    return build_benchmark_matrix(seeds, families=(family,))
 
 
 def run_benchmark(
@@ -234,19 +277,7 @@ def run_benchmark(
         raise ValueError("benchmark requires at least one instance")
     records: list[BenchmarkRunRecord] = []
     for instance in instances:
-        comparison = compare_scenario(
-            instance.config,
-            k=settings.k,
-            acceptance_probability=settings.acceptance_probability,
-            recommendation_settings=RecommendationSettings(
-                settings.recommendation_top_k,
-                settings.per_station_solve_limit_seconds,
-            ),
-            rolling_config=RollingOptimizationConfig(
-                settings.slot_minutes,
-                settings.planning_horizon_minutes,
-            ),
-        )
+        comparison = _comparison_for(instance.config, settings)
         records.extend(records_from_comparison(instance, comparison, settings))
     frozen_records = tuple(records)
     scenario_ids = tuple(dict.fromkeys(instance.scenario_id for instance in instances))
@@ -257,7 +288,36 @@ def run_benchmark(
         seeds=seeds,
         runs=frozen_records,
         aggregate=aggregate_records(frozen_records),
+        provenance=instances[0].provenance,
     )
+
+
+def _comparison_for(config: ScenarioConfig, settings: BenchmarkSettings) -> ComparisonReport:
+    """Return deterministic comparison evidence, memoized within this process."""
+    cache_key = _stable_identity(
+        {
+            "scenario_config": scenario_config_to_dict(config),
+            "settings": asdict(settings),
+        }
+    )
+    cached = _COMPARISON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    comparison = compare_scenario(
+        config,
+        k=settings.k,
+        acceptance_probability=settings.acceptance_probability,
+        recommendation_settings=RecommendationSettings(
+            settings.recommendation_top_k,
+            settings.per_station_solve_limit_seconds,
+        ),
+        rolling_config=RollingOptimizationConfig(
+            settings.slot_minutes,
+            settings.planning_horizon_minutes,
+        ),
+    )
+    _COMPARISON_CACHE[cache_key] = comparison
+    return comparison
 
 
 def records_from_comparison(
@@ -304,10 +364,11 @@ def records_from_comparison(
             "settings": asdict(settings),
         }
     )
+    benchmark_scenario_identity = instance.scenario_identity or comparison.scenario_identity
     return tuple(
         BenchmarkRunRecord(
             scenario_id=instance.scenario_id,
-            scenario_identity=comparison.scenario_identity,
+            scenario_identity=benchmark_scenario_identity,
             seed=instance.seed,
             policy=result.policy,
             provenance=instance.provenance,
@@ -322,6 +383,10 @@ def records_from_comparison(
             request_statuses=result.request_statuses,
             wait_minutes_by_request=result.wait_minutes_by_request,
             metrics=_metrics_from_result(result.request_statuses, result.wait_minutes_by_request, result.metrics),
+            profile_id=instance.profile_id,
+            dataset_snapshot_id=instance.dataset_snapshot_id,
+            generator_version=instance.generator_version,
+            fault_schedule_identity=instance.fault_schedule_identity,
         )
         for result in comparison.results
     )
@@ -381,6 +446,10 @@ def write_csv(report: BenchmarkReport, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = (
         "scenario_id",
+        "profile_id",
+        "dataset_snapshot_id",
+        "generator_version",
+        "fault_schedule_identity",
         "scenario_identity",
         "seed",
         "policy",
@@ -414,6 +483,10 @@ def write_csv(report: BenchmarkReport, output_path: Path) -> None:
             writer.writerow(
                 {
                     "scenario_id": record.scenario_id,
+                    "profile_id": record.profile_id,
+                    "dataset_snapshot_id": record.dataset_snapshot_id,
+                    "generator_version": record.generator_version,
+                    "fault_schedule_identity": record.fault_schedule_identity,
                     "scenario_identity": record.scenario_identity,
                     "seed": record.seed,
                     "policy": record.policy.value,
@@ -479,6 +552,14 @@ def scenario_config_to_dict(config: ScenarioConfig) -> dict[str, Any]:
                 "occurred_minute": event.occurred_minute,
             }
             for event in config.charger_failure_events
+        ],
+        "charger_recovery_events": [
+            {
+                "station_id": event.station_id,
+                "charger_id": event.charger_id,
+                "occurred_minute": event.occurred_minute,
+            }
+            for event in config.charger_recovery_events
         ],
     }
 
@@ -604,6 +685,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/benchmark"))
     parser.add_argument("--format", choices=("json", "csv", "both"), default="both")
     parser.add_argument("--scenario-filter", action="append")
+    parser.add_argument("--profile", default="legacy")
     parser.add_argument("--k", type=int, default=1)
     parser.add_argument("--acceptance-probability", type=float, default=0.5)
     parser.add_argument("--recommendation-top-k", type=int, default=1)
@@ -627,9 +709,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         slot_minutes=args.slot_minutes,
         planning_horizon_minutes=args.planning_horizon_minutes,
     )
-    instances = build_benchmark_matrix(
-        args.seeds,
-        scenario_filter=args.scenario_filter,
+    instances = (
+        build_benchmark_matrix(args.seeds, scenario_filter=args.scenario_filter)
+        if args.profile == "legacy"
+        else profile_benchmark_matrix(args.profile, args.seeds)
     )
     report = run_benchmark(instances, settings)
     if args.format in ("json", "both"):

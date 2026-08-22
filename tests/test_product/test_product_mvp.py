@@ -18,6 +18,21 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+def _create_current_proposal(client: TestClient, request_id: str = "RQ-1042") -> tuple[dict, dict]:
+    recommendation = client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": request_id,
+            "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2.",
+        },
+    ).json()
+    acceptance = client.post(
+        f"/api/product/driver/requests/{request_id}/accept",
+        json={"utterance": "Accept station-c"},
+    ).json()
+    return recommendation, acceptance
+
+
 def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None:
     client = _client()
     client.post("/api/product/demo/control", json={"action": "reset"})
@@ -36,6 +51,133 @@ def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None
     assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
     assert accepted["outcome"]["proposal"]["non_binding"] is True
     assert "reservation" not in accepted["request"]["status"].lower()
+
+
+def test_current_proposal_is_bound_to_current_request_offer_and_source_version() -> None:
+    client = _client()
+    recommendation, acceptance = _create_current_proposal(client)
+
+    selected_offer = next(offer for offer in recommendation["offers"] if offer["station_id"] == "station-c")
+    request = acceptance["request"]
+    proposal = request["proposal"]
+    working_state = product_routes.service.requests["RQ-1042"].working_state
+
+    assert request["accepted_station_id"] == "station-c"
+    assert request["status"] == "ACTION_PROPOSAL_READY"
+    assert proposal["request_id"] == request["request_id"]
+    assert proposal["station_id"] == request["accepted_station_id"]
+    assert proposal["source_version"] == selected_offer["source_version"]
+    assert working_state is not None
+    assert working_state.latest_action_proposal == product_routes.service.requests["RQ-1042"].proposal
+
+
+def test_new_safe_failure_clears_old_current_artifacts() -> None:
+    client = _client()
+    recommendation, acceptance = _create_current_proposal(client)
+    old_offer_ids = {offer["offer_id"] for offer in recommendation["offers"]}
+    old_proposal = acceptance["request"]["proposal"]
+    old_accepted_station = acceptance["request"]["accepted_station_id"]
+
+    def failing_recommender(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("deterministic recommendation failure")
+
+    product_routes.service._recommender = failing_recommender
+    failed = client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-1042",
+            "utterance": "I need 20 kWh before 18:00 and prefer Station C, CCS2.",
+        },
+    ).json()
+
+    request = failed["request"]
+    assert request["status"] == "SAFE_FAILURE"
+    assert failed["offers"] == []
+    assert request["current_verified_alternatives"] == []
+    assert request["proposal"] is None
+    assert request["proposal"] != old_proposal
+    assert request["accepted_station_id"] is None
+    assert request["accepted_station_id"] != old_accepted_station
+    assert old_offer_ids.isdisjoint(offer["offer_id"] for offer in failed["offers"])
+
+
+def test_new_clarification_clears_old_current_artifacts() -> None:
+    client = _client()
+    recommendation, acceptance = _create_current_proposal(client)
+    old_offer_ids = {offer["offer_id"] for offer in recommendation["offers"]}
+    old_proposal = acceptance["request"]["proposal"]
+
+    clarification = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-1042", "utterance": "hello"},
+    ).json()
+
+    request = clarification["request"]
+    assert request["status"] == "CLARIFICATION_REQUIRED"
+    assert clarification["clarification"]
+    assert clarification["offers"] == []
+    assert request["current_verified_alternatives"] == []
+    assert request["accepted_station_id"] is None
+    assert request["proposal"] is None
+    assert request["proposal"] != old_proposal
+    assert old_offer_ids.isdisjoint(offer["offer_id"] for offer in clarification["offers"])
+
+
+def test_new_successful_recommendation_replaces_old_acceptance_context() -> None:
+    client = _client()
+    _, acceptance = _create_current_proposal(client)
+    old_proposal = acceptance["request"]["proposal"]
+
+    current = client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-1042",
+            "utterance": "I need 20 kWh before 18:00, CCS2, only Station A.",
+        },
+    ).json()
+
+    request = current["request"]
+    working_state = product_routes.service.requests["RQ-1042"].working_state
+    assert request["status"] == "OPTIONS_AVAILABLE"
+    assert {offer["station_id"] for offer in current["offers"]} == {"station-a"}
+    assert request["current_verified_alternatives"] == current["offers"]
+    assert request["accepted_station_id"] is None
+    assert request["proposal"] is None
+    assert request["proposal"] != old_proposal
+    assert working_state is not None
+    assert working_state.latest_action_proposal is None
+    assert {offer["source_version"] for offer in current["offers"]} == {
+        offer.source_sequence_or_version for offer in working_state.pending_offers
+    }
+
+
+def test_reset_clears_all_request_specific_current_artifacts() -> None:
+    client = _client()
+    _create_current_proposal(client)
+    fault = client.post("/api/product/demo/control", json={"action": "fault"}).json()
+    assert fault["notifications"]
+    assert fault["offers"]
+
+    reset = client.post("/api/product/demo/control", json={"action": "reset"}).json()
+
+    assert reset["mode"] == "normal"
+    assert reset["request"] is None
+    assert reset["offers"] == []
+    assert reset["notifications"] == []
+    assert not any(event["type"] in {"CHARGER_FAULTED", "DISRUPTED", "VERIFIED_ALTERNATIVE"} for event in reset["events"])
+    assert product_routes.service.requests == {}
+
+
+def test_fault_invalidation_clears_old_accepted_station_with_old_proposal() -> None:
+    client = _client()
+    _, acceptance = _create_current_proposal(client)
+    assert acceptance["request"]["accepted_station_id"] == "station-c"
+
+    fault = client.post("/api/product/demo/control", json={"action": "fault"}).json()
+
+    assert fault["request"]["status"] == "RECOVERY_REQUIRED"
+    assert fault["request"]["proposal"] is None
+    assert fault["request"]["accepted_station_id"] is None
 
 
 def test_fault_makes_old_acceptance_stale_and_requires_fresh_alternative() -> None:

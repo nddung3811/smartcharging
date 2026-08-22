@@ -22,6 +22,7 @@ from src.evaluation.benchmark import (
     aggregate_records,
     build_benchmark_matrix,
     default_benchmark_settings,
+    profile_benchmark_matrix,
     records_from_comparison,
     report_to_json,
     run_benchmark,
@@ -133,6 +134,41 @@ def test_all_policies_share_exact_config_workload_acceptance_and_denominator(rep
         for record in records
     )
     assert records[0].denominator == len(expected_request_ids)
+
+
+def test_fault_profile_benchmark_freezes_one_physical_timeline_for_all_policies() -> None:
+    instance = profile_benchmark_matrix("acn_osrm_fault_smoke", (1,))[0]
+    report = run_benchmark((instance,), default_benchmark_settings())
+
+    assert instance.fault_schedule_identity is not None
+    assert len(report.runs) == len(BENCHMARK_POLICIES)
+    assert {record.config_identity for record in report.runs} == {report.runs[0].config_identity}
+    assert {record.fault_schedule_identity for record in report.runs} == {instance.fault_schedule_identity}
+    assert all(record.canonical_config is report.runs[0].canonical_config for record in report.runs)
+    assert all(record.canonical_config["charger_failure_events"] for record in report.runs)
+    assert all(record.canonical_config["charger_recovery_events"] for record in report.runs)
+
+    expected_request_ids = tuple(
+        request.id for request in sorted(instance.config.workload, key=lambda item: (item.arrival_minute, item.id))
+    )
+    assert all(
+        tuple(request_id for request_id, _status in record.request_statuses) == expected_request_ids
+        for record in report.runs
+    )
+
+
+def test_fault_profile_benchmark_is_deterministic_without_requiring_equal_policy_impacts() -> None:
+    instance = profile_benchmark_matrix("acn_osrm_fault_smoke", (2,))[0]
+
+    first = run_benchmark((instance,), default_benchmark_settings())
+    repeated = run_benchmark((instance,), default_benchmark_settings())
+
+    assert first == repeated
+    assert {record.fault_schedule_identity for record in first.runs} == {instance.fault_schedule_identity}
+    # Policies may legitimately produce different outcomes because the same failed charger
+    # can be idle for one allocation and active for another. Fairness requires one timeline,
+    # not equal policy metrics.
+    assert tuple(record.policy for record in first.runs) == BENCHMARK_POLICIES
 
 
 def test_representative_normal_demand_seed_one_is_stable_across_ten_runs(representative_reports) -> None:
