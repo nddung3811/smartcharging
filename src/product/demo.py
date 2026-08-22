@@ -14,6 +14,7 @@ from src.agents.m4.grounding import GroundingProposal, ProposedConstraint, Propo
 from src.agents.m4.notifications import (
     InMemoryNotificationAdapter,
     NotificationChannel,
+    NotificationDeliveryResult,
     NotificationDispatcher,
     NotificationPolicy,
     NotificationRoute,
@@ -27,13 +28,19 @@ from src.agents.m4.reply_notes import ReplyNote
 from src.application.e2e import (
     NormalE2EFlow,
     RerouteAcceptanceInput,
-    RerouteAcceptanceKind,
     RerouteE2EFlow,
-    RerouteTurnInput,
     process_fault_and_notify,
 )
 from src.application.e2e_comparison import compare_scenario
 from src.application.e2e_state import InMemoryAuthoritativeNetworkState
+from src.application.runtime_disruption import (
+    RerouteWorkflowResult,
+    RuntimeDisruptionBridge,
+    RuntimeDisruptionResult,
+    RuntimeWorkflowStatus,
+)
+from src.data_pipeline.consumer_scenarios import build_profile_scenario
+from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
 from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
 from src.economics import EconomicInputProvenance, TariffSchedule, TariffWindow, evaluate_operating_cost
@@ -153,8 +160,21 @@ class DemoStateProvider:
 
 
 class ProductDemoService:
-    def __init__(self, recommender: NetworkRecommender = recommend_initial_network) -> None:
+    def __init__(
+        self,
+        recommender: NetworkRecommender = recommend_initial_network,
+        *,
+        data_profile: str | None = None,
+        data_seed: int = 1,
+        runtime_mode: str | None = None,
+    ) -> None:
         self._recommender = recommender
+        self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
+        self.data_seed = data_seed
+        self.runtime_mode = runtime_mode or os.getenv("P036_RUNTIME_MODE", "simulation")
+        if self.runtime_mode not in {"simulation", "telemetry_replay"}:
+            raise ValueError("Product demo supports simulation or telemetry_replay runtime mode")
+        self._profile_scenario = None
         self.reset()
 
     def reset(self) -> None:
@@ -175,8 +195,19 @@ class ProductDemoService:
         self._notification_service = ProactiveNotificationService(
             NotificationPolicy.mvp(), NotificationDispatcher(InMemoryNotificationAdapter())
         )
+        self._bind_runtime_integrations()
+
+    def _bind_runtime_integrations(self) -> None:
+        self._telemetry_ingestor = TelemetryRuntimeIngestor(self._owner)
+        self._runtime_disruption_bridge = RuntimeDisruptionBridge(
+            self._owner,
+            self._notification_service,
+            RecommendationSettings(3, 5.0),
+        )
 
     def _build_owner(self) -> InMemoryAuthoritativeNetworkState:
+        if self.data_profile != "legacy":
+            return self._build_profile_owner()
         states = self._stations()
         station_ids = tuple(state.station.id for state in states)
         travel = {
@@ -184,6 +215,57 @@ class ProductDemoService:
             **{source: {target: 0 if source == target else 5 for target in station_ids} for source in station_ids},
         }
         return InMemoryAuthoritativeNetworkState(states, travel)
+
+    def _build_profile_owner(self) -> InMemoryAuthoritativeNetworkState:
+        generated = build_profile_scenario(self.data_profile, self.data_seed)
+        self._profile_scenario = generated
+        station_aliases = {
+            station.id: f"station-{chr(ord('a') + index)}" for index, station in enumerate(generated.config.stations)
+        }
+        charger_aliases = {
+            station.id: ("C-02" if index == 2 else f"{chr(ord('A') + index)}-01")
+            for index, station in enumerate(generated.config.stations)
+        }
+        current_minute = 614
+        states = []
+        for station in generated.config.stations:
+            station_id = station_aliases[station.id]
+            charger = station.chargers[0]
+            mapped_station = Station(
+                station_id,
+                station.site_power_cap_kw,
+                [
+                    Charger(
+                        charger_aliases[station.id],
+                        charger.connector_type,
+                        charger.max_power_kw,
+                        ChargerStatus.AVAILABLE,
+                    )
+                ],
+            )
+            states.append(
+                StationRuntimeState(
+                    current_minute,
+                    mapped_station,
+                    (),
+                    ReferencePlan.empty(),
+                    PlanSource.NONE,
+                    GuaranteeStatus.NONE,
+                    (),
+                    1,
+                    RollingOptimizationConfig(15, 600),
+                )
+            )
+        travel: dict[str, dict[str, int]] = {}
+        source_rows = generated.config.travel_time_matrix.minutes_by_origin
+        for origin_id, station_minutes in source_rows.items():
+            mapped_origin = "origin-campus" if origin_id == "origin-001" else station_aliases.get(origin_id, origin_id)
+            travel[mapped_origin] = {
+                station_aliases[station_id]: minutes
+                for station_id, minutes in station_minutes.items()
+                if station_id in station_aliases
+            }
+        return InMemoryAuthoritativeNetworkState(tuple(states), travel)
 
     def _stations(self) -> tuple[StationRuntimeState, ...]:
         stations = (
@@ -213,6 +295,192 @@ class ProductDemoService:
 
     def authoritative_state(self) -> AuthoritativeNetworkState:
         return self._owner.latest_network_state("origin-campus")
+
+    def replay_telemetry(self, path: str = "data/demo/telemetry/ocpp_like_replay.jsonl") -> list[dict[str, str | None]]:
+        """Apply a recorded offline trace only; this method never opens a socket."""
+        if self.runtime_mode != "telemetry_replay":
+            raise ValueError("telemetry replay requires P036_RUNTIME_MODE=telemetry_replay")
+        events = replay_jsonl_events(path, snapshot_id="project-authored-telemetry-replay-phase6")
+        outcomes = []
+        for event in events:
+            outcome = self._telemetry_ingestor.ingest(event)
+            outcomes.append(outcome)
+            workflow = self._runtime_disruption_bridge.handle_telemetry(outcome)
+            if outcome.result is ReconciliationResult.APPLIED:
+                self.events.append(
+                    {
+                        "id": f"telemetry-{outcome.event_id[:12]}",
+                        "minute": max(state.current_minute for state in self._owner.station_states),
+                        "source": "TELEMETRY_REPLAY",
+                        "type": outcome.result.value,
+                        "message": outcome.reason or "Canonical telemetry event reconciled.",
+                    }
+                )
+            self._apply_runtime_disruption(workflow)
+            if outcome.result is ReconciliationResult.APPLIED:
+                self._invalidate_outdated_request_artifacts()
+        return [{"event_id": item.event_id, "result": item.result.value, "reason": item.reason} for item in outcomes]
+
+    def _apply_runtime_disruption(self, workflow: RuntimeDisruptionResult) -> None:
+        if workflow.status is RuntimeWorkflowStatus.NOT_TRIGGERED or workflow.transition is None:
+            return
+        transition = workflow.transition
+        station_id = transition.state.station.id
+        minute = transition.state.current_minute
+        manual = workflow.source == "SIMULATION"
+        event_prefix = "evt" if manual else f"telemetry-{workflow.correlation_id[:12]}"
+        is_recovery = workflow.status is RuntimeWorkflowStatus.RECOVERY_HANDLED
+        event_type = "CHARGER_RECOVERED" if is_recovery else "CHARGER_FAULTED"
+        runtime_event_id = "evt-fault" if manual and not is_recovery else f"{event_prefix}-runtime"
+        self.events.append(
+            {
+                "id": runtime_event_id,
+                "minute": minute,
+                "source": "RUNTIME",
+                "type": event_type,
+                "request_id": workflow.impacted_request_ids[0] if workflow.impacted_request_ids else None,
+                "station_id": station_id,
+                "canonical_event_id": workflow.correlation_id,
+                "message": "Committed runtime recovery applied." if is_recovery else "Committed charger fault applied.",
+            }
+        )
+        self._append_product_notification(
+            workflow.runtime_notification,
+            "CHARGER_RECOVERY" if is_recovery else "CHARGER_FAULT",
+            workflow,
+            workflow.impacted_request_ids[0] if workflow.impacted_request_ids else None,
+        )
+        if is_recovery:
+            return
+        for request_id in workflow.impacted_request_ids:
+            disrupted_id = "evt-disrupted" if manual else f"{event_prefix}-disrupted-{request_id}"
+            self.events.append(
+                {
+                    "id": disrupted_id,
+                    "minute": minute,
+                    "source": "WORKFLOW",
+                    "type": "DISRUPTED",
+                    "request_id": request_id,
+                    "station_id": station_id,
+                    "canonical_event_id": workflow.correlation_id,
+                    "message": "Charging workflow is disrupted; no vehicle movement was performed.",
+                }
+            )
+        for reroute in workflow.reroutes:
+            self._apply_reroute_workflow(reroute, workflow, minute, event_prefix)
+
+    def _apply_reroute_workflow(
+        self,
+        reroute: RerouteWorkflowResult,
+        workflow: RuntimeDisruptionResult,
+        minute: int,
+        prefix: str,
+    ) -> None:
+        item = self.requests.get(reroute.request_id)
+        if item is not None:
+            if reroute.offers is None:
+                if item.working_state is not None:
+                    self._sync_workflow_artifacts(
+                        item,
+                        replace(
+                            item.working_state,
+                            pending_offers=(),
+                            latest_action_proposal=None,
+                        ),
+                    )
+                else:
+                    item.proposal = None
+                    item.accepted_station_id = None
+                item.reroute_offers = None
+                item.last_offers = ()
+                item.last_reply = None
+                item.status = "NO_VERIFIED_ALTERNATIVE"
+            else:
+                offers = reroute.offers
+                self._sync_workflow_artifacts(item, offers.working_state)
+                item.reroute_offers = offers if offers.working_state.pending_offers else None
+                item.last_offers = tuple(self._offers_from_result(offers.result, offers.state))
+                item.last_reply = None
+                item.status = "RECOVERY_REQUIRED" if offers.working_state.pending_offers else "NO_VERIFIED_ALTERNATIVE"
+        notification_type = (
+            "VERIFIED_ALTERNATIVE" if reroute.offers and reroute.offers.working_state.pending_offers else "NO_VERIFIED_ALTERNATIVE"
+        )
+        self._append_product_notification(reroute.notification, notification_type, workflow, reroute.request_id)
+        if reroute.error is not None:
+            self.events.append(
+                {
+                    "id": f"{prefix}-reroute-failed-{reroute.request_id}",
+                    "minute": minute,
+                    "source": "WORKFLOW",
+                    "type": "REROUTE_FAILED",
+                    "request_id": reroute.request_id,
+                    "message": reroute.error,
+                }
+            )
+            return
+        if reroute.offers is None or not reroute.offers.working_state.pending_offers:
+            self.events.append(
+                {
+                    "id": f"{prefix}-no-alternative-{reroute.request_id}",
+                    "minute": minute,
+                    "source": "VERIFIER",
+                    "type": "NO_VERIFIED_ALTERNATIVE",
+                    "request_id": reroute.request_id,
+                    "message": "The reroute evaluation produced no verified alternative.",
+                }
+            )
+            return
+        station_id = reroute.offers.working_state.pending_offers[0].identity.station_id
+        verified_id = "evt-verified-alternative" if workflow.source == "SIMULATION" else f"{prefix}-verified-{reroute.request_id}"
+        acceptance_id = "evt-fresh-acceptance" if workflow.source == "SIMULATION" else f"{prefix}-accept-{reroute.request_id}"
+        self.events.extend(
+            [
+                {
+                    "id": verified_id,
+                    "minute": minute,
+                    "source": "VERIFIER",
+                    "type": "VERIFIED_ALTERNATIVE",
+                    "request_id": reroute.request_id,
+                    "station_id": station_id,
+                    "message": "A new verified alternative is available.",
+                },
+                {
+                    "id": acceptance_id,
+                    "minute": minute,
+                    "source": "WORKFLOW",
+                    "type": "FRESH_ACCEPTANCE_REQUIRED",
+                    "request_id": reroute.request_id,
+                    "message": "Fresh driver acceptance is required before revalidation.",
+                },
+            ]
+        )
+
+    def _append_product_notification(
+        self,
+        delivery: NotificationDeliveryResult | None,
+        notification_type: str,
+        workflow: RuntimeDisruptionResult,
+        request_id: str | None,
+    ) -> None:
+        notification = delivery.notification if delivery is not None else None
+        if notification is None:
+            return
+        notification_id = notification.event_id
+        if any(item["id"] == notification_id for item in self.notifications):
+            return
+        self.notifications.append(
+            {
+                "id": notification_id,
+                "severity": notification.severity.value,
+                "requires_user_action": notification.requires_user_action,
+                "type": notification_type,
+                "request_id": request_id,
+                "source": workflow.source,
+                "canonical_event_id": workflow.correlation_id,
+                "runtime_transition_version": notification.source_sequence_or_version,
+                "message": notification.message.rendered_message,
+            }
+        )
 
     def _agent(self) -> RecommendationAgent:
         provider: GroundingProvider = DeterministicGroundingProvider()
@@ -362,7 +630,7 @@ class ProductDemoService:
 
         result = self._normal_flow(capture_recommendation).recommend(RecommendationTurnInput(request_id, utterance))
         item = self.requests.setdefault(request_id, ProductRequest(request_id, utterance))
-        item.working_state = result.working_state
+        self._sync_workflow_artifacts(item, result.working_state)
         item.utterance = utterance
         item.status = (
             "OPTIONS_AVAILABLE"
@@ -386,6 +654,8 @@ class ProductDemoService:
         item.last_offers = tuple(offers)
         item.last_reply = result.reply.rendered_text if result.reply else None
         item.reroute_offers = None
+        item.agent_evidence = ()
+        item.agent_summary = None
         self.events.append(
             {
                 "id": f"evt-{len(self.events) + 100}",
@@ -428,12 +698,10 @@ class ProductDemoService:
             reroute_result = RerouteE2EFlow(self._owner, RecommendationSettings(3, 5.0)).accept(
                 RerouteAcceptanceInput(request_id, pending.identity), item.reroute_offers
             )
-            item.working_state = reroute_result.working_state
-            item.proposal = reroute_result.action_proposal
-            item.accepted_station_id = station_id
+            self._sync_workflow_artifacts(item, reroute_result.working_state)
             item.status = (
                 "ACTION_PROPOSAL_READY"
-                if reroute_result.kind is RerouteAcceptanceKind.ACTION_PROPOSAL_CREATED
+                if item.proposal is not None
                 else reroute_result.kind.value
             )
             if reroute_result.action_proposal is not None:
@@ -467,9 +735,8 @@ class ProductDemoService:
                 )
             return {"request": self.request_payload(item), "outcome": self._reroute_payload(reroute_result)}
         result = self._normal_flow().respond(ConversationTurnInput(request_id, utterance, item.working_state))
+        self._sync_workflow_artifacts(item, result.working_state)
         if result.action_proposal is not None:
-            item.proposal = result.action_proposal
-            item.accepted_station_id = result.action_proposal.offer_identity.station_id
             item.status = "ACTION_PROPOSAL_READY"
             self.events.extend(
                 [
@@ -500,11 +767,64 @@ class ProductDemoService:
                 ]
             )
         else:
-            item.status = "RECOVERY_REQUIRED" if result.recovery_offers else result.kind.value
+            item.status = (
+                "ACTION_PROPOSAL_READY"
+                if item.proposal is not None
+                else ("RECOVERY_REQUIRED" if result.recovery_offers else result.kind.value)
+            )
             if result.recovery_offers:
-                item.working_state = result.working_state
                 item.last_offers = tuple(self._offers_from_state(result.working_state))
         return {"request": self.request_payload(item), "outcome": self._conversation_payload(result)}
+
+    @staticmethod
+    def _sync_workflow_artifacts(item: ProductRequest, working_state: AgentWorkingState) -> None:
+        """Keep Product's current acceptance mirror bound to Workflow-owned state."""
+        item.working_state = working_state
+        item.proposal = working_state.latest_action_proposal
+        item.accepted_station_id = (
+            working_state.latest_action_proposal.offer_identity.station_id
+            if working_state.latest_action_proposal is not None
+            else None
+        )
+
+    def _invalidate_outdated_request_artifacts(self) -> None:
+        """Remove current artifacts whose exact authoritative source version has changed."""
+        state = self.authoritative_state()
+        current_version = state.source_sequence_or_version
+        for item in self.requests.values():
+            pending_offers = item.working_state.pending_offers if item.working_state is not None else ()
+            offers_are_stale = any(offer.get("source_version") != current_version for offer in item.last_offers)
+            pending_offers_are_stale = any(
+                offer.source_sequence_or_version != current_version for offer in pending_offers
+            )
+            proposal_is_stale = item.proposal is not None and item.proposal.is_stale(
+                state.current_minute,
+                current_version,
+            )
+            if not (offers_are_stale or pending_offers_are_stale or proposal_is_stale):
+                continue
+            if item.working_state is not None:
+                self._sync_workflow_artifacts(
+                    item,
+                    replace(
+                        item.working_state,
+                        pending_clarification=None,
+                        latest_referenced_result=None,
+                        pending_approval=None,
+                        pending_offers=(),
+                        latest_action_proposal=None,
+                        pending_approvals=(),
+                    ),
+                )
+            else:
+                item.proposal = None
+                item.accepted_station_id = None
+            item.last_offers = ()
+            item.reroute_offers = None
+            item.last_reply = None
+            item.agent_evidence = ()
+            item.agent_summary = None
+            item.status = "STATE_CHANGED"
 
     def inject_fault(self) -> dict[str, Any]:
         current = self._owner.station_state("station-c")
@@ -536,87 +856,31 @@ class ProductDemoService:
                 "station-c": {"station-a": 12, "station-b": 5, "station-c": 0},
             },
         )
+        self._bind_runtime_integrations()
         current = self._owner.station_state("station-c")
+        message = ChargerFaulted(
+            current.current_minute + 1,
+            current.last_event_sequence + 1,
+            RuntimeObservation(current.current_minute + 1, {"RQ-1042": 18.0}),
+            "station-c",
+            current.station.chargers[0].id,
+        )
         fault = process_fault_and_notify(
             self._owner,
-            ChargerFaulted(
-                current.current_minute + 1,
-                current.last_event_sequence + 1,
-                RuntimeObservation(current.current_minute + 1, {"RQ-1042": 18.0}),
-                "station-c",
-                current.station.chargers[0].id,
-            ),
+            message,
             self._notification_service,
             NotificationRoute("driver-RQ-1042", NotificationChannel.IN_MEMORY),
             event_id="evt-fault",
             request_id="RQ-1042",
         )
-        notification = fault.delivery.notification
-        self.notifications = [
-            {
-                "id": "note-1",
-                "severity": notification.severity.value if notification else "warning",
-                "requires_user_action": notification.requires_user_action if notification else True,
-                "type": "CHARGER_FAULT",
-                "message": "Station C C-02 faulted; RQ-1042 is disrupted. Fresh acceptance is required for any alternative.",
-            }
-        ]
-        self.events.extend(
-            [
-                {
-                    "id": "evt-fault",
-                    "minute": 623,
-                    "source": "RUNTIME",
-                    "type": "CHARGER_FAULTED",
-                    "request_id": "RQ-1042",
-                    "station_id": "station-c",
-                    "message": "Station C C-02 entered BLOCKED_BY_FAULT.",
-                },
-                {
-                    "id": "evt-disrupted",
-                    "minute": 623,
-                    "source": "WORKFLOW",
-                    "type": "DISRUPTED",
-                    "request_id": "RQ-1042",
-                    "station_id": "station-c",
-                    "message": "Charging workflow is disrupted; no vehicle movement was performed.",
-                },
-            ]
+        workflow = self._runtime_disruption_bridge.handle_committed(
+            fault.transition,
+            message,
+            correlation_id="evt-fault",
+            source="SIMULATION",
+            runtime_notification=fault.delivery,
         )
-        for item in self.requests.values():
-            if item.working_state is None:
-                continue
-            reroute = RerouteE2EFlow(self._owner, RecommendationSettings(3, 5.0)).recommend(
-                RerouteTurnInput(item.request_id, "station-c")
-            )
-            if reroute.working_state.pending_offers:
-                item.working_state = reroute.working_state
-                item.reroute_offers = reroute
-                item.status = "RECOVERY_REQUIRED"
-                item.proposal = None
-                item.last_offers = tuple(self._offers_from_result(reroute.result, reroute.state))
-                item.last_reply = None
-                self.events.extend(
-                    [
-                        {
-                            "id": "evt-verified-alternative",
-                            "minute": current.current_minute + 1,
-                            "source": "VERIFIER",
-                            "type": "VERIFIED_ALTERNATIVE",
-                            "request_id": item.request_id,
-                            "station_id": item.last_offers[0]["station_id"],
-                            "message": "A new verified alternative is available.",
-                        },
-                        {
-                            "id": "evt-fresh-acceptance",
-                            "minute": current.current_minute + 1,
-                            "source": "WORKFLOW",
-                            "type": "FRESH_ACCEPTANCE_REQUIRED",
-                            "request_id": item.request_id,
-                            "message": "Fresh driver acceptance is required before revalidation.",
-                        },
-                    ]
-                )
+        self._apply_runtime_disruption(workflow)
         return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:
@@ -670,7 +934,26 @@ class ProductDemoService:
             "notifications": list(self.notifications),
             "request": self.request_payload(active) if active else None,
             "offers": list(active.last_offers) if active else [],
-            "provenance": "PURE_SYNTHETIC demo fixture",
+            "provenance": (
+                "PURE_SYNTHETIC demo fixture"
+                if self.data_profile == "legacy"
+                else "prepared profile-backed scenario; generated workload is not ACN replay"
+            ),
+            "data_profile": {
+                "profile_id": self.data_profile,
+                "seed": self.data_seed,
+                "scenario_identity": self._profile_scenario.manifest.scenario_identity
+                if self._profile_scenario is not None
+                else None,
+                "dataset_snapshot_id": self._profile_scenario.manifest.dataset_snapshot_id
+                if self._profile_scenario is not None
+                else None,
+                "generator_version": self._profile_scenario.manifest.generator_version
+                if self._profile_scenario is not None
+                else None,
+                "runtime_mode": self.runtime_mode,
+                "telemetry_state_source": "REPLAY" if self.runtime_mode == "telemetry_replay" else "SIMULATION",
+            },
         }
 
     def copilot(self, request_id: str, utterance: str) -> dict[str, Any]:

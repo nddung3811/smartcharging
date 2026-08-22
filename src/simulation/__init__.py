@@ -10,6 +10,7 @@ from src.simulation.runner import run_all_baselines, run_scenario
 from src.simulation.transitions import (
     advance_clock,
     apply_charger_failure,
+    apply_charger_recovery,
     commit_candidate,
     enqueue_request,
     finalize_queued_request,
@@ -23,6 +24,7 @@ __all__ = [
     "TransitionResult",
     "advance_clock",
     "apply_charger_failure",
+    "apply_charger_recovery",
     "commit_candidate",
     "enqueue_request",
     "finalize_queued_request",

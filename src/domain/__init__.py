@@ -9,12 +9,19 @@ from src.domain.recommendation import (
     StationRecommendation,
     ValidationResult,
 )
-from src.domain.scenario import ChargerFailureEvent, ScenarioConfig, ScenarioKind, TravelTimeMatrix
+from src.domain.scenario import (
+    ChargerFailureEvent,
+    ChargerRecoveryEvent,
+    ScenarioConfig,
+    ScenarioKind,
+    TravelTimeMatrix,
+)
 
 __all__ = [
     "AcceptedPlan",
     "Charger",
     "ChargerFailureEvent",
+    "ChargerRecoveryEvent",
     "ChargerStatus",
     "ConnectorType",
     "ConstraintViolation",

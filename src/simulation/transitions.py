@@ -1,6 +1,6 @@
 """Atomic in-memory M1.2 state transitions."""
 
-from src.domain import AcceptedPlan, ChargerFailureEvent, ChargerStatus, EVRequest, NetworkState
+from src.domain import AcceptedPlan, ChargerFailureEvent, ChargerRecoveryEvent, ChargerStatus, EVRequest, NetworkState
 from src.simulation.models import (
     CommitCandidateResult,
     ReplanPreparationResult,
@@ -59,6 +59,24 @@ def apply_charger_failure(state: NetworkState, event: ChargerFailureEvent) -> Tr
     charger.status = ChargerStatus.FAULTED
     state.current_minute = event.occurred_minute
     return TransitionResult.success(affected_request_ids=affected_request_ids)
+
+
+def apply_charger_recovery(state: NetworkState, event: ChargerRecoveryEvent) -> TransitionResult:
+    """Restore a charger only after its deterministic fault interval has started."""
+    station = state.stations.get(event.station_id)
+    if station is None:
+        return TransitionResult.failure(TransitionFailureCode.STATION_NOT_FOUND)
+    charger = next((item for item in station.chargers if item.id == event.charger_id), None)
+    if charger is None:
+        return TransitionResult.failure(TransitionFailureCode.CHARGER_NOT_FOUND)
+    if event.occurred_minute < state.current_minute:
+        return TransitionResult.failure(TransitionFailureCode.EVENT_IN_PAST)
+    if charger.status is not ChargerStatus.FAULTED:
+        return TransitionResult.failure(TransitionFailureCode.CHARGER_NOT_FAULTED)
+
+    charger.status = ChargerStatus.AVAILABLE
+    state.current_minute = event.occurred_minute
+    return TransitionResult.success()
 
 
 def commit_candidate(state: NetworkState, candidate: CandidatePlan) -> CommitCandidateResult:

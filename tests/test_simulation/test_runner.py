@@ -3,6 +3,7 @@ import pytest
 from src.domain import (
     Charger,
     ChargerFailureEvent,
+    ChargerRecoveryEvent,
     ConnectorType,
     ConstraintViolation,
     ConstraintViolationCode,
@@ -151,6 +152,25 @@ def test_recovery_preserves_superseded_history_and_auto_accepts_without_rng(monk
     assert draws == [0.0]
 
 
+def test_fault_replan_uses_only_the_energy_remaining_after_delivered_power(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _config(failures=(ChargerFailureEvent("station-a", "charger-a", 6),))
+    from src.simulation.runner import recommend_top_k as real_recommend_top_k
+
+    recovery_demands: list[float] = []
+
+    def record_recovery_demand(state: object, request: EVRequest, *args: object) -> tuple[object, ...]:
+        if request.origin_id == "station-a":
+            recovery_demands.append(request.required_energy_kwh)
+        return real_recommend_top_k(state, request, *args)
+
+    monkeypatch.setattr("src.simulation.runner.recommend_top_k", record_recovery_demand)
+
+    result = run_scenario(config, BaselinePolicy.NEAREST_STATION, 1, 1.0)
+
+    assert result.outcomes[0].final_status == "SERVED"
+    assert recovery_demands == [pytest.approx(5.0)]
+
+
 def test_recovery_commit_failure_after_exact_option_is_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config(failures=(ChargerFailureEvent("station-a", "charger-a", 1),))
     from src.simulation.runner import commit_candidate as real_commit_candidate
@@ -194,6 +214,27 @@ def test_failure_precedes_arrival_at_the_same_minute() -> None:
 
     assert result.outcomes[0].final_status == "SERVED"
     assert result.outcomes[0].plan_history[0].station_id == "station-b"
+
+
+def test_recovery_restores_the_same_charger_for_later_arrivals() -> None:
+    original = _config(
+        workload=(_request(arrival=2),),
+        failures=(ChargerFailureEvent("station-a", "charger-a", 0),),
+    )
+    config = ScenarioConfig(
+        kind=original.kind,
+        seed=original.seed,
+        stations=original.stations,
+        travel_time_matrix=original.travel_time_matrix,
+        workload=original.workload,
+        charger_failure_events=original.charger_failure_events,
+        charger_recovery_events=(ChargerRecoveryEvent("station-a", "charger-a", 1),),
+    )
+
+    result = run_scenario(config, BaselinePolicy.NEAREST_STATION, 1, 1.0)
+
+    assert result.outcomes[0].final_status == "SERVED"
+    assert result.outcomes[0].plan_history[0].station_id == "station-a"
 
 
 def test_same_minute_failures_are_fully_recovered_in_canonical_sequence(monkeypatch: pytest.MonkeyPatch) -> None:
