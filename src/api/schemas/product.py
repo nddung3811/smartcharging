@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain.charging import ConnectorType
+
 
 class ProductModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -18,3 +20,14 @@ class AcceptRequest(ProductModel):
 
 class DemoControlRequest(ProductModel):
     action: Literal["reset", "fault"]
+
+
+class LocationRecommendationRequest(ProductModel):
+    request_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*")
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    connector_type: ConnectorType
+    required_energy_kwh: float = Field(gt=0)
+    max_power_kw: float = Field(gt=0)
+    energy_deadline_minute: int = Field(gt=614)
+    candidate_limit: int = Field(default=10, ge=1, le=10)

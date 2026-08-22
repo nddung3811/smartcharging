@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from src.agents.m4.authoritative_state import AuthoritativeNetworkState
@@ -40,6 +41,8 @@ from src.application.runtime_disruption import (
     RuntimeWorkflowStatus,
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
+from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoutingProvider, RoutingError
+from src.data_pipeline.station_registry import RegistryStation, load_registry, spatial_preselect
 from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
 from src.domain import EVRequest, ScenarioConfig, ScenarioKind, TravelTimeMatrix
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
@@ -55,6 +58,7 @@ from src.network_offers.contracts import (
     RerouteNetworkRequest,
     StationDiagnostic,
     StationOffer,
+    StationTravelTime,
 )
 from src.network_offers.coordinator import recommend_disrupted_session_reroute, recommend_initial_network
 from src.optimization.contracts import ChargingSlice, OptimizationStatus, SessionAssignment, VerificationStatus
@@ -134,6 +138,31 @@ class DeterministicGroundingProvider(GroundingProvider):
         )
 
 
+@dataclass(frozen=True)
+class LocationGroundingProvider(GroundingProvider):
+    connector_type: ConnectorType
+    required_energy_kwh: float
+    max_power_kw: float
+    energy_deadline_minute: int
+
+    def propose_grounding(self, request: GroundingRequest) -> GroundingProposal:
+        del request
+        return GroundingProposal(
+            "NETWORK_RECOMMENDATION",
+            (
+                ProposedConstraint("origin_id", "driver-location", "HARD"),
+                ProposedConstraint("connector_type", self.connector_type.value, "HARD"),
+                ProposedConstraint("required_energy_kwh", self.required_energy_kwh, "HARD"),
+                ProposedConstraint("max_power_kw", self.max_power_kw, "HARD"),
+                ProposedConstraint("energy_deadline_minute", self.energy_deadline_minute, "HARD"),
+            ),
+            None,
+            (),
+            ReplyNote.EVIDENCE_ONLY.value,
+            (),
+        )
+
+
 @dataclass
 class ProductRequest:
     request_id: str
@@ -147,6 +176,14 @@ class ProductRequest:
     reroute_offers: Any | None = None
     agent_evidence: tuple[str, ...] = ()
     agent_summary: str | None = None
+
+
+@dataclass(frozen=True)
+class LocationRecommendationContext:
+    origin_id: str
+    owner: InMemoryAuthoritativeNetworkState
+    travel_times: tuple[StationTravelTime, ...]
+    source_version: str
 
 
 class DemoStateProvider:
@@ -167,11 +204,17 @@ class ProductDemoService:
         data_profile: str | None = None,
         data_seed: int = 1,
         runtime_mode: str | None = None,
+        station_registry_path: str | None = None,
+        routing_provider: RoadRoutingProvider | None = None,
     ) -> None:
         self._recommender = recommender
         self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
         self.data_seed = data_seed
         self.runtime_mode = runtime_mode or os.getenv("P036_RUNTIME_MODE", "simulation")
+        registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH")
+        self._station_registry = load_registry(Path(registry_path)) if registry_path else ()
+        routing_url = os.getenv("P036_OSRM_BASE_URL")
+        self._routing_provider = routing_provider or (OSRMTableRoutingProvider(routing_url) if routing_url else None)
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
             raise ValueError("Product demo supports simulation or telemetry_replay runtime mode")
         self._profile_scenario = None
@@ -180,6 +223,9 @@ class ProductDemoService:
     def reset(self) -> None:
         self.mode = "normal"
         self.requests: dict[str, ProductRequest] = {}
+        self._location_contexts: dict[str, LocationRecommendationContext] = {}
+        self.__dict__.pop("_location_station_ids", None)
+        self.__dict__.pop("_active_origin_id", None)
         self.events: list[dict[str, Any]] = [
             {
                 "id": "evt-100",
@@ -294,7 +340,7 @@ class ProductDemoService:
         return tuple(result)
 
     def authoritative_state(self) -> AuthoritativeNetworkState:
-        return self._owner.latest_network_state("origin-campus")
+        return self._owner.latest_network_state(getattr(self, "_active_origin_id", "origin-campus"))
 
     def replay_telemetry(self, path: str = "data/demo/telemetry/ocpp_like_replay.jsonl") -> list[dict[str, str | None]]:
         """Apply a recorded offline trace only; this method never opens a socket."""
@@ -491,15 +537,20 @@ class ProductDemoService:
         state_provider = DemoStateProvider(self)
         return RecommendationAgent(provider, state_provider, RecommendationSettings(3, 5.0), self._product_recommender)
 
-    def _normal_flow(self, recommender: NetworkRecommender | None = None) -> NormalE2EFlow:
-        provider: GroundingProvider = DeterministicGroundingProvider()
-        if os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
-            provider = OpenAIGroundingProvider.from_langchain(
+    def _normal_flow(
+        self,
+        recommender: NetworkRecommender | None = None,
+        owner: InMemoryAuthoritativeNetworkState | None = None,
+        provider: GroundingProvider | None = None,
+    ) -> NormalE2EFlow:
+        grounding_provider = provider or DeterministicGroundingProvider()
+        if provider is None and os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
+            grounding_provider = OpenAIGroundingProvider.from_langchain(
                 os.getenv("OPENAI_API_KEY", ""), os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
             )
         return NormalE2EFlow.compose(
-            provider,
-            self._owner,
+            grounding_provider,
+            owner or self._owner,
             RecommendationSettings(3, 5.0),
             recommender or self._recommender,
         )
@@ -670,7 +721,105 @@ class ProductDemoService:
         )
         return self._recommendation_payload(item, result, offers)
 
+    def recommend_location(
+        self, request_id: str, *, latitude: float, longitude: float, connector_type: ConnectorType,
+        required_energy_kwh: float, max_power_kw: float, energy_deadline_minute: int, candidate_limit: int = 10,
+    ) -> dict[str, Any]:
+        """Discover bounded nearby supply, then evaluate it through the frozen M3 path."""
+        if not self._station_registry:
+            raise ValueError("real station registry is not configured")
+        if self._routing_provider is None:
+            raise ValueError("road routing provider is not configured")
+        preselected = spatial_preselect(self._station_registry, latitude=latitude, longitude=longitude,
+                                        connector_type=connector_type, limit=50)
+        if not preselected:
+            raise ValueError("no connector-compatible stations are available in the real registry")
+        try:
+            routes = self._routing_provider.route_table(
+                latitude, longitude, tuple((station.station_id, station.latitude, station.longitude) for station, _ in preselected)
+            )
+        except RoutingError as error:
+            raise ValueError(f"road routing failed: {error}") from error
+        station_by_id = {station.station_id: station for station, _ in preselected}
+        candidates = tuple((station_by_id[route.station_id], route) for route in sorted(
+            routes, key=lambda route: (route.travel_time_min, route.road_distance_km, route.station_id)
+        )[:candidate_limit])
+        current_minute = 614
+        states = tuple(self._registry_runtime_state(station, connector_type, current_minute) for station, _ in candidates)
+        self._location_station_ids = {station.station_id for station, _ in candidates}
+        travel = tuple(
+            StationTravelTime(station.station_id, route.travel_time_min) for station, route in candidates
+        )
+        travel_by_station = {item.station_id: item.travel_minutes for item in travel}
+        station_ids = tuple(state.station.id for state in states)
+        location_owner = InMemoryAuthoritativeNetworkState(
+            states,
+            {"driver-location": travel_by_station,
+             **{station_id: {target: 0 if station_id == target else 5 for target in station_ids} for station_id in station_ids}},
+        )
+        captured_result: NetworkRecommendationResult | None = None
+
+        def capture_recommendation(
+            snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
+        ) -> NetworkRecommendationResult:
+            nonlocal captured_result
+            captured_result = self._recommender(snapshot, request, k)
+            return captured_result
+
+        workflow_result = self._normal_flow(
+            capture_recommendation,
+            location_owner,
+            LocationGroundingProvider(
+                connector_type,
+                required_energy_kwh,
+                max_power_kw,
+                energy_deadline_minute,
+            ),
+        ).recommend(RecommendationTurnInput(request_id, "location-aware recommendation"))
+        location_state = workflow_result.observed_state
+        if workflow_result.reply is None or location_state is None or captured_result is None:
+            raise RuntimeError("location recommendation must publish through the canonical workflow")
+        self._location_contexts[request_id] = LocationRecommendationContext(
+            "driver-location", location_owner, travel, location_state.source_sequence_or_version
+        )
+        result = captured_result
+        state = location_state
+        metadata = {station.station_id: (station, route) for station, route in candidates}
+        offers = self._offers_from_result(result, state)
+        item = self.requests.setdefault(request_id, ProductRequest(request_id, "location-aware recommendation"))
+        self._sync_workflow_artifacts(item, workflow_result.working_state)
+        item.status, item.last_offers = "OPTIONS_AVAILABLE", tuple(offers)
+        item.last_reply = workflow_result.reply.rendered_text
+        for offer in offers:
+            station, route = metadata[offer["station_id"]]
+            offer["road_distance_km"] = route.road_distance_km
+            offer["travel_time_min"] = route.travel_time_min
+            offer["routing_source"] = route.routing_source
+            offer["connector_provenance"] = station.connector_provenance
+            offer["operational_state_provenance"] = "P036_SIMULATED"
+            offer["station"] = {"name": station.name, "address": station.address, "latitude": station.latitude,
+                                "longitude": station.longitude, "province_code": station.province_code,
+                                "site_power_kw": station.site_power_kw, "provenance": station.provenance}
+        return {"request_id": request_id, "candidate_count": len(candidates), "candidates": [
+            {"station_id": station.station_id, "name": station.name, "address": station.address,
+             "latitude": station.latitude, "longitude": station.longitude, "road_distance_km": route.road_distance_km,
+             "travel_time_min": route.travel_time_min, "routing_source": route.routing_source,
+             "provenance": station.provenance, "connector_provenance": station.connector_provenance,
+             "operational_state_provenance": "P036_SIMULATED"} for station, route in candidates
+        ], "offers": offers, "driver_location": {"latitude": latitude, "longitude": longitude}, "diagnostics": [item.station_id for item in result.diagnostics]}
+
+    @staticmethod
+    def _registry_runtime_state(station: RegistryStation, connector_type: ConnectorType, current_minute: int) -> StationRuntimeState:
+        if connector_type not in station.connector_types:
+            raise ValueError("station does not support requested simulated connector")
+        chargers = [Charger(f"{station.station_id}-{index}", connector_type, station.charger_power_kw, ChargerStatus.AVAILABLE)
+                    for index in range(1, station.charger_count + 1)]
+        return StationRuntimeState(current_minute, Station(station.station_id, station.site_power_kw, chargers), (),
+                                   ReferencePlan.empty(), PlanSource.NONE, GuaranteeStatus.NONE, (), 1,
+                                   RollingOptimizationConfig(15, 600))
+
     def accept(self, request_id: str, utterance: str = "Accept this option") -> dict[str, Any]:
+        self._invalidate_outdated_request_artifacts()
         item = self.requests.get(request_id)
         if item is None or item.working_state is None:
             raise ValueError("no pending offer")
@@ -734,7 +883,8 @@ class ProductDemoService:
                     ]
                 )
             return {"request": self.request_payload(item), "outcome": self._reroute_payload(reroute_result)}
-        result = self._normal_flow().respond(ConversationTurnInput(request_id, utterance, item.working_state))
+        context = self._location_contexts.get(request_id)
+        result = self._normal_flow(owner=context.owner if context else None).respond(ConversationTurnInput(request_id, utterance, item.working_state))
         self._sync_workflow_artifacts(item, result.working_state)
         if result.action_proposal is not None:
             item.status = "ACTION_PROPOSAL_READY"
@@ -789,9 +939,10 @@ class ProductDemoService:
 
     def _invalidate_outdated_request_artifacts(self) -> None:
         """Remove current artifacts whose exact authoritative source version has changed."""
-        state = self.authoritative_state()
-        current_version = state.source_sequence_or_version
         for item in self.requests.values():
+            context = self._location_contexts.get(item.request_id)
+            state = context.owner.latest_network_state(context.origin_id) if context else self.authoritative_state()
+            current_version = state.source_sequence_or_version
             pending_offers = item.working_state.pending_offers if item.working_state is not None else ()
             offers_are_stale = any(offer.get("source_version") != current_version for offer in item.last_offers)
             pending_offers_are_stale = any(
@@ -1145,7 +1296,8 @@ class ProductDemoService:
             station_id = item.proposal.offer_identity.station_id
         elif item.accepted_station_id:
             station_id = item.accepted_station_id
-        for station in self._owner.station_states:
+        owner = self._location_contexts.get(item.request_id).owner if item.request_id in self._location_contexts else self._owner
+        for station in owner.station_states:
             session = next((session for session in station.sessions if session.request_id == item.request_id), None)
             if session is not None:
                 station_id = station.station.id
@@ -1157,7 +1309,7 @@ class ProductDemoService:
                 }
         if station_id is None:
             return None
-        state = self._owner.station_state(station_id)
+        state = owner.station_state(station_id)
         charger_id = next(
             (
                 offer["charger_id"]
@@ -1323,8 +1475,8 @@ class ProductDemoService:
             ),
             None,
         )
-        tariff = self._tariff_for_station(offer.station_id)
-        evaluation = evaluate_operating_cost(offer.candidate_charging_slices, tariff=tariff)
+        tariff = None if offer.station_id in getattr(self, "_location_station_ids", set()) else self._tariff_for_station(offer.station_id)
+        evaluation = evaluate_operating_cost(offer.candidate_charging_slices, tariff=tariff) if tariff else None
         payload: dict[str, Any] = {
             "offer_id": f"{offer.station_id}:{state.source_sequence_or_version}",
             "station_id": offer.station_id,
@@ -1343,17 +1495,17 @@ class ProductDemoService:
             "preference": "PREFERRED" if offer.station_id == preferred_station_id else "ALTERNATIVE",
             "source_version": state.source_sequence_or_version,
             "economic": {
-                "availability": evaluation.status.value,
+                "availability": evaluation.status.value if evaluation else "UNAVAILABLE",
                 "estimated_procurement_cost": (
-                    _format_procurement_cost(evaluation.total_cost) if evaluation.total_cost is not None else None
+                    _format_procurement_cost(evaluation.total_cost) if evaluation and evaluation.total_cost is not None else None
                 ),
-                "currency": evaluation.currency,
-                "provenance": tariff.provenance.value,
+                "currency": evaluation.currency if evaluation else None,
+                "provenance": tariff.provenance.value if tariff else None,
                 "proof_state": "EVIDENCE_ONLY",
-                "reason": evaluation.unavailable_reason.value if evaluation.unavailable_reason else None,
+                "reason": evaluation.unavailable_reason.value if evaluation and evaluation.unavailable_reason else "NO_TRUSTWORTHY_TARIFF",
             },
         }
-        if evaluation.total_cost is not None:
+        if evaluation and evaluation.total_cost is not None:
             payload["_economic_sort_cost"] = evaluation.total_cost
         return payload
 
@@ -1399,7 +1551,7 @@ class ProductDemoService:
     def _tariff_for_station(self, station_id: str) -> TariffSchedule:
         prices = {"station-a": Decimal("0.30"), "station-b": Decimal("0.10"), "station-c": Decimal("0.20")}
         return TariffSchedule(
-            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices[station_id]),), EconomicInputProvenance.PURE_SYNTHETIC
+            "TEST_CURRENCY", (TariffWindow(0, 24 * 60, prices.get(station_id, Decimal("0.20"))),), EconomicInputProvenance.PURE_SYNTHETIC
         )
 
     def _current_offer_explanation(self, item: ProductRequest, utterance: str) -> tuple[str | None, str | None]:

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
-from src.api.schemas.product import AcceptRequest, ChatRequest, DemoControlRequest
+from src.api.schemas.product import AcceptRequest, ChatRequest, DemoControlRequest, LocationRecommendationRequest
 from src.product.demo import ProductDemoService
 
 service = ProductDemoService()
@@ -15,6 +15,14 @@ def snapshot() -> dict:
 @router.post("/driver/chat")
 def driver_chat(request: ChatRequest) -> dict:
     return service.recommend(request.request_id, request.utterance)
+
+
+@router.post("/driver/location-recommendations")
+def driver_location_recommendations(request: LocationRecommendationRequest) -> dict:
+    try:
+        return service.recommend_location(**request.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.post("/driver/requests/{request_id}/accept")
