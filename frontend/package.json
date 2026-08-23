@@ -11,7 +11,8 @@
     "test:a11y": "playwright test e2e/accessibility.spec.js",
     "test:keyboard": "playwright test e2e/keyboard.spec.js",
     "test:visual": "playwright test e2e/visual-regression.spec.js",
-    "test:cross-browser": "playwright test --config=playwright.cross-browser.config.mjs"
+    "test:cross-browser": "playwright test --config=playwright.cross-browser.config.mjs",
+    "test:acceptance": "playwright test e2e/final-acceptance.spec.js"
   },
   "dependencies": {
     "next": "15.5.23",
