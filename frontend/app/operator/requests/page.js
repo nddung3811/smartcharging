@@ -88,7 +88,7 @@ function OfferRow({ offer, selectedStationId }) {
         <span>{offer.recommendation_label || "Phương án đã xác minh"}</span>
         <Link href={`/operator/stations/${offer.station_id}`}>{offer.station?.name || offer.station_id}</Link>
         <small>{offer.station?.address || "Chưa có địa chỉ chi tiết"}</small>
-        <small>{offer.charger_id || "Bộ sạc chưa xác định"} · {formatNumber(offer.charger_power_kw, 0)} kW · tải hiện tại chưa có nguồn runtime</small>
+        <small>{offer.charger_id || "Bộ sạc chưa xác định"} · {formatNumber(offer.charger_power_kw, 0)} kW</small>
       </div>
       <dl>
         <div><dt>Di chuyển</dt><dd>{formatNumber(offer.travel_time_min ?? offer.travel_minutes, 0)} phút</dd></div>
@@ -117,7 +117,7 @@ function PolicyComparison({ projection }) {
       <header><div><span>SO SÁNH CÙNG DỮ LIỆU ĐẦU VÀO</span><h2 id="policy-comparison-title">Hiệu quả các cách điều phối</h2></div><small>{rows.length ? `${rows.length} chính sách` : "Chưa đánh giá"}</small></header>
       {rows.length ? <div className={styles.policyRows}>{rows.map((row) => <article key={row.policy_id} data-primary={row.policy_id === "P036" || undefined}>
         <div><strong>{row.label}</strong><small>{row.available ? "Đã đánh giá" : "Chưa đủ dữ liệu tải trạm"}</small></div>
-        {row.available ? <><dl><div><dt>Trạm</dt><dd>{row.metrics.selected_station_id || "—"}</dd></div><div><dt>Di chuyển</dt><dd>{formatNumber(row.metrics.travel_time_min, 0)} phút</dd></div><div><dt>Chi phí</dt><dd>{formatMoney(row.metrics.estimated_cost_vnd)}</dd></div></dl><span className={styles.policyDelta}>{row.policy_id === "P036" ? "Mốc so sánh" : baseline ? `Chênh ${formatNumber(Number(row.metrics.travel_time_min) - Number(baseline.travel_time_min), 0)} phút · ${formatMoney(Number(row.metrics.estimated_cost_vnd) - Number(baseline.estimated_cost_vnd))}` : "Chưa có mốc P-036"}</span></> : <span className={styles.unavailablePolicy}>Không suy diễn khi thiếu runtime load</span>}
+        {row.available ? <><dl><div><dt>Trạm</dt><dd>{row.metrics.selected_station_id || "—"}</dd></div><div><dt>Di chuyển</dt><dd>{formatNumber(row.metrics.travel_time_min, 0)} phút</dd></div><div><dt>Chi phí</dt><dd>{formatMoney(row.metrics.estimated_cost_vnd)}</dd></div></dl><span className={styles.policyDelta}>{row.policy_id === "P036" ? "Mốc so sánh" : baseline ? `Chênh ${formatNumber(Number(row.metrics.travel_time_min) - Number(baseline.travel_time_min), 0)} phút · ${formatMoney(Number(row.metrics.estimated_cost_vnd) - Number(baseline.estimated_cost_vnd))}` : "Chưa có mốc P-036"}</span></> : <span className={styles.unavailablePolicy}>Không suy diễn khi thiếu dữ liệu tải tức thời</span>}
       </article>)}</div> : <p className={styles.emptyState}>Lần chạy này chưa lưu so sánh chính sách trên cùng snapshot. Hệ thống không dựng số liệu minh họa để lấp chỗ trống.</p>}
     </section>
   );
@@ -229,7 +229,7 @@ export default function OperatorRequestsPage() {
         <section className={styles.kpiGrid} aria-label="Tổng quan hàng chờ">
           <KpiCard label="Yêu cầu đang theo dõi" value={kpis.total} note="Nguồn: yêu cầu đã lưu" />
           <KpiCard label="Cần người vận hành" value={kpis.attention} note="Lỗi, không có nghiệm hoặc cần xem lại" tone={kpis.attention ? "danger" : "good"} />
-          <KpiCard label="Đang tính toán" value={kpis.processing} note="Worker đang tối ưu hoặc kiểm tra lại" tone="working" />
+          <KpiCard label="Đang tính toán" value={kpis.processing} note="Bộ xử lý đang tối ưu hoặc kiểm tra lại" tone="working" />
           <KpiCard label="Có phương án" value={kpis.ready} note="Đã có kết quả để tài xế xem xét" tone="good" />
         </section>
         <div className={styles.workspaceGrid}>
@@ -246,7 +246,7 @@ export default function OperatorRequestsPage() {
                 <dl className={styles.requestFacts}><div><dt>Năng lượng cần</dt><dd>{formatNumber(canonical.required_energy_kwh)} kWh</dd></div><div><dt>Đầu nối</dt><dd>{canonical.connector_type || "Chưa có"}</dd></div><div><dt>Hạn hoàn tất</dt><dd>{formatDateTime(canonical.energy_deadline_at)}</dd></div><div><dt>Lựa chọn tài xế</dt><dd>{selectedStationId || "Chưa chọn"}</dd></div></dl>
                 <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Nguồn kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có snapshot"}</code></details></div>
               </section>
-              <section className={styles.offerCard} aria-labelledby="verified-offers-title"><header><div><span>KẾT QUẢ HIỆN TẠI</span><h2 id="verified-offers-title">Phương án đã xác minh</h2></div><strong>{offers.length}</strong></header><div className={styles.offerRows}>{offers.length ? offers.slice(0, 3).map((offer) => <OfferRow key={offer.offer_id || offer.station_id} offer={offer} selectedStationId={selectedStationId} />) : <p className={styles.emptyState}>{selected.status === "OPTIMIZING" ? "Worker đang tính toán trên dữ liệu đã lưu." : "Chưa có phương án đã xác minh."}</p>}</div><Link className={styles.detailLink} href={`/operator/requests/${selected.request_id}`}>Mở hồ sơ đầy đủ</Link></section>
+              <section className={styles.offerCard} aria-labelledby="verified-offers-title"><header><div><span>KẾT QUẢ HIỆN TẠI</span><h2 id="verified-offers-title">Phương án đã xác minh</h2></div><strong>{offers.length}</strong></header>{offers.length > 0 && <p className={styles.runtimeNotice}>Chưa kết nối dữ liệu tải tức thời của trạm; hệ thống không tự ước đoán phần còn thiếu.</p>}<div className={styles.offerRows}>{offers.length ? offers.slice(0, 3).map((offer) => <OfferRow key={offer.offer_id || offer.station_id} offer={offer} selectedStationId={selectedStationId} />) : <p className={styles.emptyState}>{selected.status === "OPTIMIZING" ? "Bộ xử lý đang tính toán trên dữ liệu đã lưu." : "Chưa có phương án đã xác minh."}</p>}</div><Link className={styles.detailLink} href={`/operator/requests/${selected.request_id}`}>Mở hồ sơ đầy đủ</Link></section>
               <ContextAssistant request={selected} onRequestUpdate={setSelected} />
             </> : <section className={styles.requestHero}><p className={styles.emptyState}>Chọn một yêu cầu trong hàng chờ để xem chi tiết.</p></section>}
           </main>

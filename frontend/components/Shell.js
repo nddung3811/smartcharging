@@ -41,7 +41,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       </Link>
       <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        <span className="live-indicator"><i aria-hidden="true" />{simulation ? "Phòng mô phỏng" : operator ? "Dữ liệu đã lưu" : "Dữ liệu trực tuyến"}</span>
+        <span className="live-indicator"><i aria-hidden="true" />{simulation ? "Phòng mô phỏng" : "Dữ liệu đã lưu"}</span>
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
         <nav aria-label="Chuyển giao diện">
           <Link className="role-switch" href={operator ? "/driver" : "/operator"}>

@@ -532,10 +532,41 @@ export default function DriverPage() {
     || offers.length
     || ["SUBMITTED", "OPTIMIZING", "REVALIDATING"].includes(durableRequest?.status)
   );
+  const activeCharging = (data?.charging_sessions || []).find((item) => item.request_id === request?.request_id) || null;
+  const hasDecisionContent = Boolean(
+    recoveryActive
+    || hasOperationalRequest
+    || request?.projection?.selection_intent?.station_id
+    || request?.proposal
+    || activeCharging
+  );
 
   useEffect(() => {
     if (offers.length) setSetupExpanded(false);
   }, [offers.length]);
+
+  const conversationPanel = (
+    <ConversationPanel
+      messages={messages}
+      input={input}
+      onInput={setInput}
+      onSubmit={handleComposerSubmit}
+      busy={busy}
+      disabled={interactionDisabled}
+      operation={operation}
+      error={error}
+      onRetry={handleRetry}
+      canRetry={Boolean(lastAttempt)}
+      onSuggestion={setInput}
+    >
+      <StructuredRequestDisclosure
+        values={structured}
+        onChange={(field, value) => setStructured((current) => ({ ...current, [field]: value }))}
+        onSubmit={handleStructuredSubmit}
+        disabled={interactionDisabled}
+      />
+    </ConversationPanel>
+  );
 
   return (
     <Shell role="driver" onRefresh={refresh} refreshDisabled={interactionDisabled}>
@@ -568,16 +599,7 @@ export default function DriverPage() {
           </div>
         )}
 
-        <DemoControls
-          mode={data?.mode}
-          hasRequest={Boolean(request)}
-          hasActiveSession={Boolean((data?.charging_sessions || []).some((item) => item.request_id === request?.request_id && item.session))}
-          disabled={interactionDisabled}
-          onFault={() => runDemoAction("fault")}
-          onReset={() => runDemoAction("reset")}
-        />
-
-        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""} ${offers.length && !recoveryActive ? styles.resultReadyLayout : ""}`}>
+        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""} ${offers.length && !recoveryActive ? styles.resultReadyLayout : ""} ${!hasDecisionContent ? styles.draftLayout : ""}`}>
           <div className={styles.conversationArea}>
             {offers.length && !setupExpanded ? (
               <section className={styles.collapsedSetup}>
@@ -592,32 +614,10 @@ export default function DriverPage() {
                 conversationDraft={conversationDraft}
               />
             )}
-            <details className={styles.conversationDisclosure} open={!offers.length}>
-              {offers.length && <summary>Trao đổi thêm với P-036</summary>}
-              <ConversationPanel
-                messages={messages}
-                input={input}
-                onInput={setInput}
-                onSubmit={handleComposerSubmit}
-                busy={busy}
-                disabled={interactionDisabled}
-                operation={operation}
-                error={error}
-                onRetry={handleRetry}
-                canRetry={Boolean(lastAttempt)}
-                onSuggestion={setInput}
-              >
-                <StructuredRequestDisclosure
-                  values={structured}
-                  onChange={(field, value) => setStructured((current) => ({ ...current, [field]: value }))}
-                  onSubmit={handleStructuredSubmit}
-                  disabled={interactionDisabled}
-                />
-              </ConversationPanel>
-            </details>
+            {offers.length ? <details className={styles.conversationDisclosure}><summary>Trao đổi thêm với P-036</summary>{conversationPanel}</details> : conversationPanel}
           </div>
 
-          <div className={styles.decisionArea}>
+          {hasDecisionContent && <div className={styles.decisionArea}>
             <FaultNotice snapshot={data} request={request} offers={offers} operation={operation} />
             {((!offers.length && !conversationNeedsInput && hasOperationalRequest) || recoveryActive) && (
               <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
@@ -638,11 +638,11 @@ export default function DriverPage() {
             />
             <ChargingLifecycle
               request={request}
-              charging={(data?.charging_sessions || []).find((item) => item.request_id === request?.request_id) || null}
+              charging={activeCharging}
               onAction={runChargingAction}
               busy={interactionDisabled}
             />
-          </div>
+          </div>}
 
         </div>
         <RecommendationOverlay
@@ -656,6 +656,14 @@ export default function DriverPage() {
           onWhy={explainOffer}
           onAccept={acceptOffer}
           recovery={recoveryActive}
+        />
+        <DemoControls
+          mode={data?.mode}
+          hasRequest={Boolean(request)}
+          hasActiveSession={Boolean(activeCharging?.session)}
+          disabled={interactionDisabled}
+          onFault={() => runDemoAction("fault")}
+          onReset={() => runDemoAction("reset")}
         />
       </div>
     </Shell>

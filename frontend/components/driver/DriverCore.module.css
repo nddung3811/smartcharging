@@ -1256,6 +1256,13 @@
   width: min(980px, 100%);
   margin-inline: auto;
 }
+.driverLayout.draftLayout {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "conversation";
+  width: min(1120px, 100%);
+  margin-inline: auto;
+}
+.driverPage > .demoControls { margin-top: 22px; margin-bottom: 0; opacity: .78; }
 .collapsedSetup > div,
 .resultDock > div { display: grid; gap: 4px; }
 .collapsedSetup span,

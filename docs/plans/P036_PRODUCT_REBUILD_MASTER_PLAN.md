@@ -1033,7 +1033,7 @@ Cho LLM đủ không gian hội thoại/suy luận nhưng giữ authority bounda
 **Status:** `IN_PROGRESS`
 
 - Started at: `2026-08-24`.
-- Base commit: P7 checkpoint đang chuẩn bị commit.
+- Base commit: `8268b6d`.
 
 ### Mục tiêu
 
@@ -1041,7 +1041,7 @@ Dọn toàn bộ technical clutter, duplicate UI và polish responsive sau khi d
 
 ### Tasks
 
-- [ ] `P8-01` Content inventory: keep/merge/remove cho mọi primary surface.
+- [x] `P8-01` Content inventory: keep/merge/remove cho mọi primary surface (`docs/ui_ux/P8_CONTENT_INVENTORY.md`).
 - [ ] `P8-02` Việt hóa primary UI và centralized copy mapping.
 - [ ] `P8-03` Technical details disclosure thống nhất.
 - [ ] `P8-04` Loading/empty/error/stale/offline/reconnect states.
@@ -1429,6 +1429,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8 polish conversation surface; P9 thêm auth/role enforcement trước production.
 - Status: Fixed in P7.
 
+### D-023 — Empty decision column và default `<details>` làm Driver UI trông hỏng
+
+- Date: `2026-08-24`.
+- Found during phase/task: P8-01 visual inventory sau P7 screenshot.
+- Severity: High.
+- Evidence: draft request không render decision component nhưng grid vẫn chừa cột phải; `<details>` không có `<summary>` render nhãn trình duyệt “Chi tiết”, còn `{offers.length && …}` render literal `0`.
+- Impact: khoảng trắng lớn, nội dung vô nghĩa và hierarchy bị vỡ ngay trong luồng demo chính.
+- Decision: render Conversation trực tiếp khi chưa có offer, chỉ mount decision column khi có nội dung, dùng one-column draft layout và chuyển demo controls xuống cuối trang.
+- Plan change: P8-01/P8-06/P8-07.
+- Status: Fixed in P8-01.
+
 ---
 
 ## 16. Decision log
@@ -1501,6 +1512,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-046` | 2026-08-24 | P7 Operator conversation | Browser question + follow-up + reload-safe projection | first answer grounded to Vinhomes Times City; “phương án thứ 2” returns HTV GREENWAY and 04:04; audit feed records assistant events | P7 working tree |
 | `E-047` | 2026-08-24 | P7 LLM guardrails | mocked Responses API structured-output tests | natural rephrase accepted only when every displayed number exists in deterministic draft; invented number falls back; `store:false`, timeout and explicit paid opt-in | P7 working tree |
 | `E-048` | 2026-08-24 | P7 quality gate | full backend + targeted ruff + frontend unit/lint/build | backend `1004 passed, 1 warning` in `363.62s`; targeted P7 `31 passed`; frontend `29 passed`; lint pass; 10-route build pass; Driver `136 kB`, Operator `118 kB` | P7 working tree |
+| `E-049` | 2026-08-24 | P8-01 content inventory + first cleanup | Browser DOM/visual review + frontend unit/lint | content inventory recorded; removed literal `0`/default “Chi tiết”, empty rail column and repeated runtime sentence; `29 passed`, lint pass; screenshot `docs/ui_ux/evidence/p8/driver-draft-clean-desktop.png` | `8268b6d` + P8 working tree |
 
 ---
 
