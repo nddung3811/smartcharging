@@ -1,16 +1,20 @@
 import { defineConfig } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const frontendRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(frontendRoot, "..");
-const python = process.platform === "win32" ? ".\\.venv\\Scripts\\python.exe" : "./.venv/bin/python";
+const venvPython = process.platform === "win32" ? path.join(repoRoot, ".venv", "Scripts", "python.exe") : path.join(repoRoot, ".venv", "bin", "python");
+const python = fs.existsSync(venvPython) ? venvPython : "python";
 
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
-  workers: 1,
-  retries: 2,
+  // Product demo state is shared by the browser and API; keep the default
+  // deterministic while allowing an explicit worker override for isolated runs.
+  workers: Number(process.env.P036_E2E_WORKERS || 1),
+  retries: process.env.CI ? 2 : 0,
   timeout: 180_000,
   expect: { timeout: 60_000 },
   reporter: [["list"], ["html", { open: "never" }]],
@@ -29,6 +33,7 @@ export default defineConfig({
       cwd: repoRoot,
       url: "http://127.0.0.1:8000/api/product/snapshot",
       timeout: 180_000,
+      gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,
       env: {
         ...process.env,
@@ -39,11 +44,18 @@ export default defineConfig({
       },
     },
     {
-      command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
+      command: process.platform === "win32"
+        ? "node node_modules\\next\\dist\\bin\\next dev --hostname 127.0.0.1 --port 3000"
+        : "node_modules/.bin/next dev --hostname 127.0.0.1 --port 3000",
       cwd: frontendRoot,
       url: "http://127.0.0.1:3000/driver",
       timeout: 180_000,
+      gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,
+      env: {
+        ...process.env,
+        NEXT_PUBLIC_API_URL: process.env.P036_E2E_API_URL || "http://127.0.0.1:8000",
+      },
     },
   ],
 });

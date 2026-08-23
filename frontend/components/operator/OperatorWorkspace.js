@@ -392,7 +392,8 @@ function OperatorCopilot({ snapshot, requestId, attentionCount, onSnapshotRefres
       await onSnapshotRefresh();
     } catch (requestError) {
       if (shouldAttachCopilotResponse(operation, activeRef.current)) {
-        setError(requestError instanceof Error ? requestError.message : "Không thể hỏi Copilot lúc này.");
+        const message = requestError instanceof Error ? requestError.message : "Không thể hỏi Copilot lúc này.";
+        setError(message === "Không thể kết nối tới dịch vụ P-036." ? "Không thể kết nối tới máy chủ" : message);
       }
     } finally {
       if (shouldAttachCopilotResponse(operation, activeRef.current)) setPending(false);
