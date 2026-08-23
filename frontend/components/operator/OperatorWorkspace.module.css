@@ -381,3 +381,93 @@
 @media (prefers-reduced-motion: reduce) {
   .copilotHistory { scroll-behavior: auto; }
 }
+
+/* EVCS-inspired control room layer. */
+.operatorPage {
+  --operator-border: rgba(43, 61, 52, .13);
+  --operator-surface: #fff;
+  --operator-subtle: #f3f7f1;
+  --operator-ink: #172033;
+  --operator-secondary: #566278;
+  --operator-muted: #6b7688;
+  --operator-accent: #58a719;
+}
+
+.pageHeader {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 24px;
+  padding: 30px 32px;
+  border: 1px solid rgba(68, 117, 40, .14);
+  border-radius: 22px;
+  background: linear-gradient(112deg, #fff 0%, #fff 58%, #efffd7 100%);
+  box-shadow: 0 18px 48px rgba(35, 67, 42, .075);
+}
+
+.pageHeader::after {
+  position: absolute;
+  z-index: -1;
+  top: -110px;
+  right: -80px;
+  width: 290px;
+  height: 290px;
+  border: 40px solid rgba(117, 204, 21, .12);
+  border-radius: 50%;
+  content: "";
+}
+
+.pageHeader > div:first-child > span,
+.surfaceHeading > div > span,
+.detailHeading > div > span,
+.proposal > span,
+.disruptedStrip > div > span { color: #598536; }
+.pageHeader h1 { font-size: clamp(31px, 3.2vw, 42px); }
+.pageHeader p { color: #566278; }
+
+.workspaceGrid { gap: 22px; }
+.surface,
+.demoControls {
+  border-color: var(--operator-border);
+  border-radius: 18px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 2px 4px rgba(30,48,39,.035), 0 16px 40px rgba(30,48,39,.06);
+}
+.surfaceHeading { padding: 19px 20px 16px; }
+.surfaceHeading h2 { color: var(--operator-ink); font-size: 19px; letter-spacing: -.015em; }
+.attentionSurface { border-top: 4px solid var(--operator-fault); }
+.stationRow,
+.attentionItem { padding: 17px 20px; }
+.stationRow:hover { background: #f7faf4; }
+.stationRow[data-selected="true"] { background: #f1f9e9; }
+
+.attentionItem > button,
+.affectedWork > button,
+.detailLink,
+.suggestions button,
+.demoControls button,
+.staleBanner button { border-radius: 10px; }
+
+.copilotHistory { border-radius: 13px; background: linear-gradient(180deg, #f8faf6, #f1f6ee); }
+.copilotMessage { border-radius: 13px; }
+.agentMessage { border-left-color: #70c51e; }
+.operatorMessage { border-color: rgba(88,167,25,.18); background: #edf8e4; }
+.copilotComposer textarea { border-radius: 11px; background: #f4f7f2; }
+.copilotComposer button {
+  border-radius: 11px;
+  background: linear-gradient(110deg, #79cf00, #4b9e20);
+  box-shadow: 0 8px 18px rgba(78,151,31,.2);
+}
+.copilotComposer button:hover { background: linear-gradient(110deg, #6fc300, #397c15); }
+
+.proposal { border-color: rgba(71,143,34,.28); border-radius: 13px; background: linear-gradient(135deg, #fff, #f3fbe9); box-shadow: inset 4px 0 0 #6fc51d; }
+.authorityChip { border-radius: 999px; background: #f4f7f2; }
+.tableScroller { border-radius: 13px; background: white; }
+
+@media (max-width: 767px) {
+  .pageHeader { margin: -4px -2px 22px; padding: 25px 21px 27px; border-radius: 20px; }
+  .pageHeader::after { top: -125px; right: -130px; }
+  .pageHeader h1 { font-size: clamp(29px, 9vw, 36px); }
+  .surface,
+  .demoControls { border-radius: 15px; }
+}

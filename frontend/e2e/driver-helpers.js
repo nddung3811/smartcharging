@@ -21,7 +21,7 @@ export async function submitRecommendation(page, text = REQUEST_TEXT) {
   await page.locator("#driver-message").fill(text);
   await page.getByRole("button", { name: "Gửi tới P-036" }).click();
   await expect(page.getByText("Đang đánh giá mạng sạc…")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "So sánh phương án hiện hành" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
   await expect(page.getByTestId("option-station-b")).toBeVisible();
 }
 
@@ -43,7 +43,7 @@ export async function triggerFault(page) {
   await controls.getByRole("button", { name: "Kích hoạt lỗi bộ sạc C-02" }).click();
   await expect(page.getByText("Đang kiểm tra phương án thay thế…")).toBeVisible();
   await expect(page.getByTestId("fault-notice")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Phương án thay thế đã xác minh" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Phương án thay thế đã kiểm tra" })).toBeVisible();
 }
 
 export async function ensureDemoControlsOpen(controls) {

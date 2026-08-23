@@ -5,7 +5,6 @@ import { Shell } from "../../components/Shell";
 import {
   ConversationPanel,
   CurrentDecision,
-  EconomicComparison,
   StructuredRequestDisclosure,
   VerifiedOptions,
 } from "../../components/driver/DriverCore";
@@ -123,7 +122,7 @@ export default function DriverPage() {
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
-      setError(requestError instanceof Error ? requestError.message : "Không thể tải trạng thái Product.");
+      setError(requestError instanceof Error ? requestError.message : "Không thể tải trạng thái yêu cầu.");
       setLastAttempt({ type: "refresh" });
     } finally {
       if (sequence === requestSequence.current) setInitializing(false);
@@ -164,14 +163,14 @@ export default function DriverPage() {
       const offers = applyProductResult(result);
       appendMessage(
         "agent",
-        agentMessageForResponse(result, offers),
+        agentMessageForResponse(result, offers, why),
         productResponseKind(result),
         why && Boolean(result.reply),
       );
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
-      setError(requestError instanceof Error ? requestError.message : "Không thể gửi yêu cầu tới Product.");
+      setError(requestError instanceof Error ? requestError.message : "Không thể gửi yêu cầu tới P-036.");
     } finally {
       if (sequence === requestSequence.current) {
         setBusy(false);
@@ -200,7 +199,7 @@ export default function DriverPage() {
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
-      setError(`${requestError instanceof Error ? requestError.message : "Không thể gửi lựa chọn tới Workflow."} Hãy tải lại state hiện hành; hệ thống sẽ không tự gửi lại acceptance.`);
+      setError(`${requestError instanceof Error ? requestError.message : "Không thể gửi lựa chọn để kiểm tra."} Hãy tải lại trạng thái hiện tại; hệ thống sẽ không tự gửi lại lựa chọn của bạn.`);
       setLastAttempt({ type: "refresh" });
     } finally {
       if (sequence === requestSequence.current) {
@@ -244,7 +243,7 @@ export default function DriverPage() {
       setData(snapshot);
       setLocationResult(result);
       setSelectedMapStationId(result.offers?.[0]?.station_id || null);
-      appendMessage("agent", `Product đã đánh giá ${result.candidate_count} trạm với road routing và chỉ xuất bản phương án đã được xác minh.`, "response");
+      appendMessage("agent", `P-036 đã đánh giá ${result.candidate_count} trạm theo thời gian di chuyển đường bộ và chỉ hiển thị phương án đã kiểm tra khả năng phục vụ.`, "response");
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
@@ -275,11 +274,12 @@ export default function DriverPage() {
       const snapshot = await productApi("/api/product/snapshot");
       if (sequence !== requestSequence.current) return;
       setData(snapshot);
-      appendMessage("agent", `Runtime đã ghi nhận ${action} trên trạng thái có thẩm quyền hiện hành.`, "response");
-      if (result.session?.phase === "BLOCKED_BY_FAULT") setAnnouncement("Runtime fault đã làm gián đoạn phiên. Product đang trình bày trạng thái recovery hiện hành.");
+      const actionLabels = { admit: "mở phiên sạc", connect: "kết nối xe", observe: "cập nhật phiên sạc", depart: "xác nhận xe rời đi", fault: "ghi nhận lỗi bộ sạc" };
+      appendMessage("agent", `Hệ thống vận hành đã ${actionLabels[action] || "cập nhật trạng thái"}.`, "response");
+      if (result.session?.phase === "BLOCKED_BY_FAULT") setAnnouncement("Lỗi bộ sạc đã làm gián đoạn phiên. P-036 đang hiển thị phương án khôi phục hiện tại.");
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
-      setError(requestError instanceof Error ? requestError.message : "Runtime không thể áp dụng transition này.");
+      setError(requestError instanceof Error ? requestError.message : "Hệ thống vận hành không thể cập nhật trạng thái này.");
       setLastAttempt({ type: "refresh" });
     } finally {
       if (sequence === requestSequence.current) {
@@ -312,12 +312,12 @@ export default function DriverPage() {
         setSelectedMapStationId(null);
         setResetToken((value) => value + 1);
         setLastAttempt(null);
-        setAnnouncement("Demo state đã được reset. Không còn request, offer, acceptance hoặc ActionProposal hiện hành.");
+        setAnnouncement("Dữ liệu thử nghiệm đã được đặt lại. Không còn yêu cầu, phương án, lựa chọn hoặc đề xuất hiện tại.");
       }
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
-      setError(`${requestError instanceof Error ? requestError.message : "Không thể cập nhật Demo/Runtime state."} Hãy tải lại state hiện hành; hệ thống sẽ không tự chạy lại Runtime control.`);
+      setError(`${requestError instanceof Error ? requestError.message : "Không thể cập nhật dữ liệu thử nghiệm."} Hãy tải lại trạng thái hiện tại; hệ thống sẽ không tự chạy lại thao tác trước.`);
       setLastAttempt({ type: "refresh" });
     } finally {
       if (sequence === requestSequence.current) {
@@ -364,11 +364,11 @@ export default function DriverPage() {
         <div className={styles.srOnly} role="status" aria-live="polite">{announcement}</div>
         <header className={styles.pageHeader}>
           <div>
-            <span className="eyebrow">DRIVER · CURRENT CHARGING DECISION</span>
-            <h1>Tìm phương án sạc bằng bằng chứng hiện hành</h1>
-            <p>Trò chuyện tự nhiên để P-036 đánh giá mạng sạc, sau đó so sánh Top-K theo thời gian, bằng chứng xác minh và economics từ Product.</p>
+            <span className="eyebrow">DÀNH CHO NGƯỜI LÁI · PHƯƠNG ÁN SẠC HIỆN TẠI</span>
+            <h1>Tìm phương án sạc phù hợp với nhu cầu hiện tại</h1>
+            <p>Cho P-036 biết nhu cầu của bạn để so sánh các phương án theo thời gian, khả năng phục vụ và chi phí điện ước tính.</p>
           </div>
-          <div className={styles.pageHeaderMeta}>Offer không phải reservation · ActionProposal không phải commit</div>
+          <div className={styles.pageHeaderMeta}>Phương án chưa giữ chỗ · Lựa chọn chưa phải cam kết bắt đầu phiên sạc</div>
         </header>
 
         <DemoControls
@@ -432,7 +432,7 @@ export default function DriverPage() {
             />
           </div>
 
-          <div className={styles.optionsArea}>
+          <div className={`${styles.optionsArea} ${locationResult && offers.length ? styles.optionsAreaWithMap : ""}`}>
             <VerifiedOptions
               offers={offers}
               onWhy={(stationId) => submitChat(`Tại sao ${stationName(stationId)}?`)}
@@ -442,16 +442,13 @@ export default function DriverPage() {
               recovery={recoveryActive}
               selectedMapStationId={selectedMapStationId}
               onFocusStation={setSelectedMapStationId}
+              locationResult={locationResult}
             />
-          </div>
-
-          <div className={styles.economicsArea}>
             <LocationRecommendationMap
               locationResult={locationResult}
               selectedStationId={selectedMapStationId}
               onSelectStation={setSelectedMapStationId}
             />
-            <EconomicComparison offers={offers} />
           </div>
         </div>
       </div>

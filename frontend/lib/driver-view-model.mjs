@@ -2,7 +2,7 @@ export const DRIVER_REQUEST_ID = "RQ-1042";
 
 const OFFER_STATUS = {
   VERIFIED_FEASIBLE: {
-    label: "Khả thi — đã xác minh",
+    label: "Đã kiểm tra khả năng phục vụ",
     tone: "verified",
     description: "Phương án có bằng chứng xác minh khả thi trong trạng thái nguồn hiện hành.",
   },
@@ -23,7 +23,7 @@ const REQUEST_STATUS = {
   CLARIFICATION_REQUIRED: "Cần thêm thông tin",
   SAFE_FAILURE: "Chưa có phương án đủ bằng chứng",
   STATE_CHANGED: "Bằng chứng trước đã hết hiệu lực",
-  ACTION_PROPOSAL_READY: "ActionProposal hiện hành",
+  ACTION_PROPOSAL_READY: "Phương án đã sẵn sàng để xem xét",
   RECOVERY_REQUIRED: "Cần xem xét phương án thay thế",
   NO_VERIFIED_ALTERNATIVE: "Chưa có phương án thay thế đủ bằng chứng",
 };
@@ -38,7 +38,75 @@ export function formatMinute(minute) {
 }
 
 export function formatTravel(minutes) {
-  return Number.isFinite(minutes) ? `${minutes} phút` : null;
+  return Number.isFinite(minutes) ? `Khoảng ${minutes} phút di chuyển` : null;
+}
+
+const VI_NUMBER = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+const VI_DONG = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
+
+export function formatDriverNumber(value, unit, maximumFractionDigits = 1) {
+  if (!hasValue(value)) return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  const formatted = maximumFractionDigits === 1
+    ? VI_NUMBER.format(number)
+    : new Intl.NumberFormat("vi-VN", { maximumFractionDigits }).format(number);
+  return `${formatted} ${unit}`;
+}
+
+export function formatDriverMoney(value, currency) {
+  if (!hasValue(value) || !hasValue(currency)) return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  if (String(currency).toUpperCase() === "VND") return `${VI_DONG.format(Math.round(number))} đ`;
+  return `${String(value)} ${currency}`;
+}
+
+export function googleMapsDirectionsUrl({ origin, destination, destinationLabel } = {}) {
+  const destinationCoordinates = Number.isFinite(destination?.latitude) && Number.isFinite(destination?.longitude)
+    ? `${destination.latitude},${destination.longitude}`
+    : destinationLabel;
+  if (!destinationCoordinates) return null;
+  const params = new URLSearchParams({ api: "1", destination: destinationCoordinates, travelmode: "driving" });
+  if (Number.isFinite(origin?.latitude) && Number.isFinite(origin?.longitude)) {
+    params.set("origin", `${origin.latitude},${origin.longitude}`);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+export function evidenceSourceLabel(value) {
+  const labels = {
+    PURE_SYNTHETIC: "Dữ liệu mô phỏng",
+    CALIBRATED_SYNTHETIC: "Dữ liệu mô phỏng đã hiệu chỉnh",
+  };
+  return labels[value] || (value ? "Nguồn dữ liệu đã ghi nhận" : "Không có thông tin");
+}
+
+export function proofStateLabel(value) {
+  const labels = {
+    EVIDENCE_ONLY: "Chỉ dựa trên bằng chứng đã ghi nhận",
+    EXISTING_COMPLETION: "Dựa trên phiên sạc đang hoàn tất",
+  };
+  return labels[value] || (value ? "Đã ghi nhận bằng chứng" : "Không có thông tin");
+}
+
+export function runtimePhaseLabel(value) {
+  const labels = {
+    WAITING: "Đang chờ kết nối xe",
+    CONNECTED_CHARGING: "Đang sạc",
+    CONNECTED_COMPLETE: "Đã sạc xong, xe chưa rời trạm",
+    BLOCKED_BY_FAULT: "Bị gián đoạn do lỗi",
+    VEHICLE_DEPARTED: "Xe đã rời trạm",
+  };
+  return labels[value] || (value ? "Đang được hệ thống xử lý" : "Chưa bắt đầu");
+}
+
+export function serviceStatusLabel(value) {
+  const labels = {
+    PROTECTED: "Đang được bảo vệ",
+    DISRUPTED: "Bị gián đoạn",
+  };
+  return labels[value] || (value ? "Đang được theo dõi" : "Không có thông tin");
 }
 
 export function stationName(stationId) {
@@ -48,14 +116,14 @@ export function stationName(stationId) {
 
 export function offerStatusMeta(status) {
   return OFFER_STATUS[status] || {
-    label: status ? String(status).replaceAll("_", " ") : "Chưa có trạng thái",
+    label: status ? "Đang cập nhật khả năng phục vụ" : "Chưa có trạng thái",
     tone: "neutral",
-    description: "Backend chưa cung cấp diễn giải bổ sung cho trạng thái này.",
+    description: "Hệ thống chưa cung cấp diễn giải bổ sung cho trạng thái này.",
   };
 }
 
 export function requestStatusLabel(status) {
-  return REQUEST_STATUS[status] || (status ? String(status).replaceAll("_", " ") : "Chưa có yêu cầu");
+  return REQUEST_STATUS[status] || (status ? "Trạng thái đang được cập nhật" : "Chưa có yêu cầu");
 }
 
 export function isOfferSelectable(offer) {
@@ -128,42 +196,48 @@ export function verifiedDecisionRail(request, offers = [], operation = null, pen
   return [
     {
       stage: "REQUEST",
-      label: "Yêu cầu hiện hành",
-      authority: "DRIVER / AGENT",
+      stageLabel: "YÊU CẦU",
+      label: "Yêu cầu hiện tại",
+      authority: "NGƯỜI LÁI / TRỢ LÝ",
       status: request ? "passed" : recommendationRunning ? "running" : "pending",
     },
     {
       stage: "OPTIMIZER",
-      label: "Phương án từ bộ tối ưu",
-      authority: "OPTIMIZER",
+      stageLabel: "TÌM PHƯƠNG ÁN",
+      label: "Đã tìm được phương án phù hợp",
+      authority: "BỘ TỐI ƯU",
       status: verified ? "passed" : recommendationRunning ? "running" : request ? "blocked" : "pending",
     },
     {
       stage: "VERIFIER",
-      label: "Bằng chứng khả thi",
-      authority: "VERIFIER",
+      stageLabel: "KIỂM TRA KHẢ NĂNG PHỤC VỤ",
+      label: "Đã kiểm tra khả năng phục vụ",
+      authority: "BỘ KIỂM CHỨNG",
       status: verified ? "passed" : recommendationRunning ? "running" : request ? "blocked" : "pending",
     },
     {
       stage: "DRIVER CHOICE",
+      stageLabel: "LỰA CHỌN CỦA BẠN",
       label: choicePassed
         ? `Bạn đã chọn ${stationName(request.accepted_station_id)}`
         : pendingStationId
           ? `Bạn đã chọn ${stationName(pendingStationId)}`
           : "Chờ lựa chọn rõ ràng",
-      authority: "DRIVER",
+      authority: "NGƯỜI LÁI",
       status: choicePassed ? "passed" : accepting && pendingStationId ? "running" : "pending",
     },
     {
       stage: "LATEST STATE",
-      label: revalidationPassed ? "Đã kiểm tra trạng thái mới nhất" : "Latest-state revalidation",
-      authority: "RUNTIME + WORKFLOW",
+      stageLabel: "TRẠNG THÁI MỚI NHẤT",
+      label: revalidationPassed ? "Đã kiểm tra trạng thái mới nhất" : "Chờ kiểm tra trạng thái mới nhất",
+      authority: "HỆ THỐNG VẬN HÀNH + QUY TRÌNH",
       status: revalidationPassed ? "passed" : accepting ? "running" : "pending",
     },
     {
       stage: "ACTION PROPOSAL",
-      label: proposal.state === "current" ? "ActionProposal sẵn sàng" : "Chưa có đề xuất hiện hành",
-      authority: "WORKFLOW",
+      stageLabel: "PHƯƠNG ÁN TIẾP THEO",
+      label: proposal.state === "current" ? "Phương án đã sẵn sàng để xem xét" : "Chưa có phương án tiếp theo",
+      authority: "QUY TRÌNH",
       status: proposal.state === "current" ? "passed" : proposal.state === "invalidated" ? "stale" : "pending",
     },
   ];
@@ -185,13 +259,13 @@ export function recoveryDecisionRail(snapshot, request, offers = [], operation =
   const accepting = operation === "acceptance";
   const freshAccepted = proposal.state === "current";
   return [
-    { stage: "FAULT", label: recovery ? "Runtime fault đã ghi nhận" : "Đang chờ Runtime phản hồi", authority: "RUNTIME", status: recovery ? "passed" : operation === "fault" ? "running" : "pending" },
-    { stage: "DISRUPTED", label: "Phiên bị ảnh hưởng", authority: "RUNTIME + WORKFLOW", status: disrupted ? "passed" : recovery ? "running" : "pending" },
-    { stage: "ALTERNATIVES", label: offers.length ? "Phương án thay thế đã xuất bản" : "Đang đánh giá phương án thay thế", authority: "WORKFLOW", status: offers.length ? "passed" : operation === "fault" ? "running" : recovery ? "blocked" : "pending" },
-    { stage: "VERIFIED", label: verified ? "Fresh alternatives đã xác minh" : "Chờ bằng chứng mới", authority: "VERIFIER", status: verified ? "passed" : operation === "fault" ? "running" : recovery ? "blocked" : "pending" },
-    { stage: "FRESH ACCEPTANCE", label: freshAccepted ? `Bạn đã chọn lại ${stationName(request.accepted_station_id)}` : pendingStationId ? `Bạn đã chọn lại ${stationName(pendingStationId)}` : "Bạn cần chọn lại", authority: "DRIVER", status: freshAccepted ? "passed" : accepting && pendingStationId ? "running" : "pending" },
-    { stage: "REVALIDATION", label: freshAccepted ? "Đã xác minh lại trên latest state" : "Chờ fresh acceptance", authority: "VERIFIER + WORKFLOW", status: freshAccepted ? "passed" : accepting ? "running" : "pending" },
-    { stage: "NEW ACTION PROPOSAL", label: freshAccepted ? "ActionProposal mới sẵn sàng" : "Chưa có proposal mới", authority: "WORKFLOW", status: freshAccepted ? "passed" : proposal.state === "invalidated" ? "stale" : "pending" },
+    { stage: "FAULT", stageLabel: "GHI NHẬN LỖI", label: recovery ? "Đã ghi nhận lỗi bộ sạc" : "Đang chờ hệ thống vận hành phản hồi", authority: "HỆ THỐNG VẬN HÀNH", status: recovery ? "passed" : operation === "fault" ? "running" : "pending" },
+    { stage: "DISRUPTED", stageLabel: "PHIÊN BỊ ẢNH HƯỞNG", label: "Phiên sạc bị ảnh hưởng", authority: "HỆ THỐNG VẬN HÀNH + QUY TRÌNH", status: disrupted ? "passed" : recovery ? "running" : "pending" },
+    { stage: "ALTERNATIVES", stageLabel: "PHƯƠNG ÁN THAY THẾ", label: offers.length ? "Đã có phương án thay thế" : "Đang đánh giá phương án thay thế", authority: "QUY TRÌNH", status: offers.length ? "passed" : operation === "fault" ? "running" : recovery ? "blocked" : "pending" },
+    { stage: "VERIFIED", stageLabel: "KIỂM TRA KHẢ NĂNG PHỤC VỤ", label: verified ? "Đã kiểm tra các phương án thay thế" : "Chờ bằng chứng mới", authority: "BỘ KIỂM CHỨNG", status: verified ? "passed" : operation === "fault" ? "running" : recovery ? "blocked" : "pending" },
+    { stage: "FRESH ACCEPTANCE", stageLabel: "LỰA CHỌN LẠI", label: freshAccepted ? `Bạn đã chọn lại ${stationName(request.accepted_station_id)}` : pendingStationId ? `Bạn đã chọn lại ${stationName(pendingStationId)}` : "Bạn cần chọn lại", authority: "NGƯỜI LÁI", status: freshAccepted ? "passed" : accepting && pendingStationId ? "running" : "pending" },
+    { stage: "REVALIDATION", stageLabel: "KIỂM TRA LẠI", label: freshAccepted ? "Đã kiểm tra lại trạng thái mới nhất" : "Chờ bạn xác nhận lựa chọn mới", authority: "BỘ KIỂM CHỨNG + QUY TRÌNH", status: freshAccepted ? "passed" : accepting ? "running" : "pending" },
+    { stage: "NEW ACTION PROPOSAL", stageLabel: "PHƯƠNG ÁN TIẾP THEO", label: freshAccepted ? "Phương án mới đã sẵn sàng để xem xét" : "Chưa có phương án mới", authority: "QUY TRÌNH", status: freshAccepted ? "passed" : proposal.state === "invalidated" ? "stale" : "pending" },
   ];
 }
 
@@ -244,9 +318,29 @@ export function productResponseKind(result) {
   return "response";
 }
 
-export function agentMessageForResponse(result, offers = currentOffersFromResponse(result)) {
+function clarificationCopy(value) {
+  const text = String(value || "");
+  if (/identify the exact current station/i.test(text)) {
+    return "Vui lòng cho biết chính xác trạm bạn muốn hỏi.";
+  }
+  const fieldText = text.match(/recommendation can be requested:\s*(.+)$/i)?.[1];
+  if (fieldText) {
+    const fieldLabels = {
+      current_minute: "thời điểm hiện tại",
+      charger_availability: "tình trạng bộ sạc",
+      travel_times: "thời gian di chuyển",
+      origin_id: "vị trí bắt đầu",
+      station_constraint_strength: "mức độ ưu tiên trạm",
+    };
+    const fields = fieldText.split(",").map((field) => fieldLabels[field.trim()] || "thông tin yêu cầu");
+    return `Vui lòng xác nhận: ${[...new Set(fields)].join(", ")}.`;
+  }
+  return "Vui lòng bổ sung thông tin còn thiếu để P-036 có thể đánh giá phương án.";
+}
+
+export function agentMessageForResponse(result, offers = currentOffersFromResponse(result), explainCurrentOffer = false) {
   if (result?.clarification) {
-    return `P-036 cần thêm thông tin để đánh giá phương án. ${result.clarification}`;
+    return `P-036 cần thêm thông tin để đánh giá phương án. ${clarificationCopy(result.clarification)}`;
   }
   if (result?.verdict === "PROVEN_INFEASIBLE" && offers.length === 0) {
     return "Hiện chưa có phương án đã xác minh để đề xuất. Các phương án được đánh giá đã được chứng minh không đáp ứng ràng buộc hiện hành; bạn có thể điều chỉnh thời hạn hoặc yêu cầu sạc rồi thử lại.";
@@ -259,12 +353,25 @@ export function agentMessageForResponse(result, offers = currentOffersFromRespon
   }
   const proposal = result?.outcome?.proposal || result?.request?.proposal;
   if (proposal) {
-    return `Bạn đã chọn ${stationName(proposal.station_id)}. Workflow đã đọc trạng thái mới nhất, Verifier đã xác minh lại và tạo một ActionProposal không ràng buộc.`;
+    return `Bạn đã chọn ${stationName(proposal.station_id)}. Hệ thống vận hành đã đọc trạng thái mới nhất, bộ kiểm chứng đã kiểm tra lại và chuẩn bị một phương án không ràng buộc.`;
   }
-  if (result?.reply && !String(result.reply).startsWith("request_id=")) return result.reply;
-  if (result?.outcome?.reply && !String(result.outcome.reply).includes("request_id=")) return result.outcome.reply;
+  const explanation = result?.reply || result?.outcome?.reply;
+  if (explainCurrentOffer && explanation && String(explanation).includes("VERIFIED_FEASIBLE")) {
+    const explainedOffer = offers.find((offer) => String(explanation).includes(offer.station_id)) || offers[0];
+    if (explainedOffer) {
+      const economics = economicEvidence(explainedOffer);
+      const parts = [
+        `${stationName(explainedOffer.station_id)} đã được kiểm tra khả năng phục vụ`,
+        formatTravel(explainedOffer.travel_minutes),
+        explainedOffer.charger_id ? `bộ sạc ${explainedOffer.charger_id}` : null,
+        formatMinute(explainedOffer.completion_minute) ? `dự kiến hoàn tất lúc ${formatMinute(explainedOffer.completion_minute)}` : null,
+      ].filter(Boolean);
+      const cost = economics ? ` Chi phí điện ước tính là ${formatDriverMoney(economics.cost, economics.currency)}.` : "";
+      return `${parts.join(" · ")}.${cost} Giải thích này chỉ áp dụng cho phương án đang hiển thị.`;
+    }
+  }
   if (offers.length > 0) {
-    return `Đã nhận ${offers.length} phương án hiện hành từ Product. Hãy xem bằng chứng và các khác biệt bên dưới.`;
+    return `Đã tìm thấy ${offers.length} phương án hiện tại. Hãy xem thời gian, chi phí và bằng chứng kiểm tra bên dưới.`;
   }
-  return "Product đã cập nhật trạng thái yêu cầu nhưng chưa xuất bản phương án hiện hành.";
+  return "Hệ thống đã cập nhật yêu cầu nhưng chưa có phương án để hiển thị.";
 }

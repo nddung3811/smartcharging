@@ -3,21 +3,48 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { statusLabel } from "../lib/copy";
 
+const NAV_ITEMS = {
+  operator: [
+    ["/operator", "Tổng quan", "dashboard"],
+    ["/operator/stations/station-c", "Trạm sạc", "station"],
+    ["/operator/requests/RQ-1042", "Yêu cầu", "request"],
+    ["/operator/events", "Sự kiện", "events"],
+  ],
+  driver: [["/driver", "Yêu cầu sạc", "charge"]],
+};
+
+function Icon({ name }) {
+  const paths = {
+    dashboard: <><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></>,
+    station: <><path d="M7 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16" /><path d="M5 21h15M10 7h5v4h-5zM18 8h1.2a2 2 0 0 1 2 2v4.5a1.5 1.5 0 0 1-3 0V12" /></>,
+    request: <><path d="M6 3h12a2 2 0 0 1 2 2v16l-4-2-4 2-4-2-4 2V5a2 2 0 0 1 2-2Z" /><path d="M8 8h8M8 12h6" /></>,
+    events: <><path d="M12 22a9 9 0 1 0-9-9" /><path d="M3 4v6h6M12 7v6l4 2" /></>,
+    charge: <><path d="M13 2 5 14h7l-1 8 8-12h-7z" /></>,
+    assistant: <><path d="M12 3a8 8 0 0 0-8 8c0 2.3 1 4.4 2.7 5.9L6 21l4.1-2.2c.6.1 1.2.2 1.9.2a8 8 0 0 0 0-16Z" /><path d="M9 11h.01M12 11h.01M15 11h.01" /></>,
+    refresh: <><path d="M20 6v5h-5" /><path d="M18.5 15a7 7 0 1 1 .8-7.8L20 11" /></>,
+    switch: <><path d="M7 7h11l-3-3M17 17H6l3 3" /></>,
+  };
+  return <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+
 export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   const pathname = usePathname();
   const operator = role === "operator";
-  const links = operator ? [["/operator", "Tổng quan"], ["/operator/stations/station-c", "Trạm sạc"], ["/operator/requests/RQ-1042", "Yêu cầu"], ["/operator/events", "Sự kiện"]] : [["/driver", "Yêu cầu sạc"]];
+  const links = operator ? NAV_ITEMS.operator : NAV_ITEMS.driver;
   return <div className={`app ${operator ? "operator-app" : "driver-app"}`}>
     <a className="skip-link" href="#main-content">Bỏ qua điều hướng</a>
     <header className="topbar">
-      <Link className="brand" href={operator ? "/operator" : "/driver"} aria-label={`P-036 · ${operator ? "Operator" : "Driver"}`}>
-        <span className="brand-mark" aria-hidden="true">P</span><span>P-036</span>
+      <Link className="brand" href={operator ? "/operator" : "/driver"} aria-label={`P-036 · ${operator ? "Operator" : "Người lái"}`}>
+        <span className="brand-mark" aria-hidden="true"><Icon name="charge" /></span>
+        <span className="brand-copy"><strong>P-036</strong><small>EV ENERGY</small></span>
       </Link>
-      <span className="product-name">Điều phối vận hành năng lượng</span>
+      <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}>Làm mới</button>}
+        <span className="live-indicator"><i aria-hidden="true" />Dữ liệu trực tuyến</span>
+        {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
         <nav aria-label="Chuyển giao diện">
           <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
+            <Icon name="switch" />
             <span className="role-label-long">{operator ? "Giao diện tài xế" : "Giao diện vận hành"}</span>
             <span className="role-label-short" aria-hidden="true">{operator ? "Tài xế" : "Vận hành"}</span>
           </Link>
@@ -27,21 +54,22 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
     <div className="layout">
       {operator && (
         <aside className="sidebar">
-          <div className="sidebar-kicker">VẬN HÀNH NĂNG LƯỢNG</div>
+          <div className="sidebar-kicker">TRUNG TÂM VẬN HÀNH</div>
           <nav aria-label="Điều hướng Operator">
-            {links.map(([href, label]) => (
+            {links.map(([href, label, icon]) => (
               <Link
                 aria-current={pathname === href ? "page" : undefined}
                 className={pathname === href ? "nav-item active" : "nav-item"}
                 href={href}
                 key={href}
               >
-                {label}
+                <Icon name={icon} /><span>{label}</span>
               </Link>
             ))}
             <div className="sidebar-rule" />
-            <Link className="nav-item" href="/operator?copilot=1">Trợ lý vận hành</Link>
+            <Link className="nav-item" href="/operator?copilot=1"><Icon name="assistant" /><span>Trợ lý vận hành</span></Link>
           </nav>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Hệ thống ổn định</span><small>Giám sát theo thời gian thực</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>

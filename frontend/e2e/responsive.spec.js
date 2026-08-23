@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resetProduct } from "./driver-helpers.js";
+import { resetProduct, submitRecommendation } from "./driver-helpers.js";
 
 const VIEWPORTS = [
   { width: 1440, height: 1000 },
@@ -32,6 +32,43 @@ test("Driver remains usable without page overflow at the Phase 4 viewport matrix
     const composer = await page.locator("#driver-message").boundingBox();
     expect(composer?.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("Driver decision cards remain in document flow while scrolling on desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/driver");
+  await submitRecommendation(page);
+
+  const decision = page.locator("aside:has(#current-decision-title)");
+  const rail = page.getByTestId("decision-rail");
+  await expect(rail).toBeVisible();
+  const optionHeights = await page.locator('[data-testid^="option-"]').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().height));
+  expect(Math.max(...optionHeights)).toBeLessThan(220);
+  const before = await page.evaluate(() => {
+    const decisionRect = document.querySelector("aside:has(#current-decision-title)").getBoundingClientRect();
+    const railRect = document.querySelector('[data-testid="decision-rail"]').getBoundingClientRect();
+    return {
+      decisionTop: decisionRect.top,
+      decisionBottom: decisionRect.bottom,
+      railTop: railRect.top,
+    };
+  });
+
+  expect(before.decisionBottom).toBeLessThanOrEqual(before.railTop);
+  await page.evaluate(() => window.scrollBy(0, 600));
+  await expect(decision).not.toBeInViewport();
+  const after = await page.evaluate(() => {
+    const decisionRect = document.querySelector("aside:has(#current-decision-title)").getBoundingClientRect();
+    const railRect = document.querySelector('[data-testid="decision-rail"]').getBoundingClientRect();
+    return {
+      decisionTop: decisionRect.top,
+      decisionBottom: decisionRect.bottom,
+      railTop: railRect.top,
+    };
+  });
+
+  expect(after.decisionTop).toBeLessThan(before.decisionTop - 500);
+  expect(after.decisionBottom).toBeLessThanOrEqual(after.railTop);
 });
 
 test("Operator remains usable without page overflow at the Phase 4 viewport matrix", async ({ page }) => {

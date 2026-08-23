@@ -41,7 +41,7 @@ test("Driver composer can submit a request and expose its truthful outcome by ke
 
   await expect(page.getByText("Đang đánh giá mạng sạc…")).toBeVisible();
   await expect(page.getByText("Đang đánh giá mạng sạc…")).toHaveCount(0, { timeout: 90_000 });
-  await expect(page.getByText("P-036 Agent").last()).toBeVisible();
+  await expect(page.getByText("Trợ lý P-036").last()).toBeVisible();
 });
 
 test("Driver evidence and verified acceptance are keyboard operable", async ({ page, request, browserName }) => {
@@ -54,12 +54,15 @@ test("Driver evidence and verified acceptance are keyboard operable", async ({ p
 
   await page.goto("/driver");
 
-  await expect(page.getByRole("heading", { name: "So sánh phương án hiện hành" })).toBeVisible();
-  await tabUntil(page, { selector: "summary", text: "Bằng chứng", withinTestId: "option-station-b" });
+  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
+  await tabUntil(page, { selector: "button", text: "Xem chi tiết", withinTestId: "option-station-b" });
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("option-station-b").getByRole("dialog")).toBeVisible();
+  await tabUntil(page, { selector: "summary", text: "Xem chi tiết kỹ thuật", withinTestId: "option-station-b" });
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("option-station-b").locator("details")).toHaveAttribute("open", "");
 
-  await tabUntil(page, { selector: "button", text: "Chọn Trạm B", withinTestId: "option-station-b" });
+  await tabUntil(page, { selector: 'button[aria-label="Chọn Trạm B"]', withinTestId: "option-station-b" });
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("action-proposal")).toBeVisible();
   await expect(page.getByTestId("rail-driver-choice").getByText("Bạn đã chọn Trạm B", { exact: true })).toBeVisible();

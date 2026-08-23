@@ -9,6 +9,7 @@ import {
   triggerFault,
 } from "./driver-helpers";
 import { copilotAnswer } from "../lib/copy";
+import { formatDriverMoney } from "../lib/driver-view-model.mjs";
 import { copilotEvidenceRefs } from "../lib/operator-view-model.mjs";
 
 test.setTimeout(600_000);
@@ -33,21 +34,24 @@ function minuteLabel(minute) {
 async function expectOfferEvidence(page, offer) {
   const card = page.getByTestId(`option-${offer.station_id}`);
   await expect(card).toBeVisible();
-  await expect(card).toContainText("Khả thi — đã xác minh");
+  await card.getByRole("button", { name: "Xem chi tiết" }).click();
+  const dialog = card.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Đã kiểm tra khả năng phục vụ");
 
   for (const field of ["charger_id", "connector"]) {
     if (offer[field] !== null && offer[field] !== undefined) {
-      await expect(card).toContainText(String(offer[field]));
+      await expect(dialog).toContainText(String(offer[field]));
     }
   }
   expect(offer.travel_minutes, "travel_minutes must come from the Product offer").not.toBeUndefined();
   if (offer.travel_minutes !== null) await expect(card).toContainText(`${offer.travel_minutes} phút`);
   for (const field of ["arrival_minute", "charging_start_minute", "completion_minute"]) {
     expect(offer[field], `${field} must come from the Product offer`).not.toBeUndefined();
-    if (offer[field] !== null) await expect(card).toContainText(minuteLabel(offer[field]));
+    if (offer[field] !== null) await expect(dialog).toContainText(minuteLabel(offer[field]));
   }
 
-  const evidence = card.locator("details").first();
+  const evidence = dialog.locator("details").first();
   await evidence.locator("summary").click();
   for (const field of ["optimization_status", "verification_status", "highest_proven_stage", "source_version"]) {
     if (offer[field] !== null && offer[field] !== undefined) {
@@ -61,16 +65,12 @@ async function expectOfferEvidence(page, offer) {
     expect(economic.currency).not.toBeNull();
     expect(economic.provenance).not.toBeNull();
     expect(economic.proof_state).not.toBeNull();
-    await expect(card).toContainText(String(economic.estimated_procurement_cost));
-    await expect(card).toContainText(String(economic.currency));
-    await expect(card).toContainText(String(economic.provenance));
-    await expect(card).toContainText(String(economic.proof_state));
-    if (economic.economic_rank !== null && economic.economic_rank !== undefined) {
-      await expect(card).toContainText(`Hạng kinh tế ${economic.economic_rank}`);
-    }
+    await expect(dialog).toContainText(formatDriverMoney(economic.estimated_procurement_cost, economic.currency));
+    if (economic.currency === "VND") await expect(card).not.toContainText(`${economic.estimated_procurement_cost} VND`);
   } else {
     await expect(card).not.toContainText(/(?:^|\s)0(?:\.0+)?\s+[A-Z_]+/);
   }
+  await dialog.getByRole("button", { name: /Đóng chi tiết/ }).click();
 }
 
 test("P-036 final UI acceptance — Driver decision, fault recovery, Operator evidence, reset and repeat", async ({ page, request }, testInfo) => {
@@ -105,11 +105,12 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
     evidence.initialSource = selectedOffer.source_version;
     evidence.initialOfferIds = initial.offers.map((offer) => offer.offer_id);
     await expectOfferEvidence(page, selectedOffer);
-    await expect(page.getByRole("heading", { name: "Chi phí điện ước tính" })).toBeVisible();
 
     const offerIdsBeforeWhy = initial.offers.map((offer) => offer.offer_id);
-    await page.getByTestId("option-station-c").getByRole("button", { name: "Tại sao phương án này?" }).click();
-    await expect(page.getByText(/station-c is currently VERIFIED_FEASIBLE/)).toBeVisible();
+    const card = page.getByTestId("option-station-c");
+    await card.getByRole("button", { name: "Xem chi tiết" }).click();
+    await card.getByRole("dialog").getByRole("button", { name: "Tại sao phương án này?" }).click();
+    await expect(page.getByText(/Trạm C đã được kiểm tra khả năng phục vụ/)).toBeVisible();
     const afterWhy = await snapshot(request);
     expect(afterWhy.request.request_id).toBe(initial.request.request_id);
     expect(afterWhy.offers.map((offer) => offer.offer_id)).toEqual(offerIdsBeforeWhy);
@@ -132,7 +133,7 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
     evidence.oldProposalId = oldProposal.proposal_id;
     await expect(page.getByTestId("rail-driver-choice")).toHaveAttribute("data-state", "passed");
     await expect(page.getByTestId("rail-latest-state")).toHaveAttribute("data-state", "passed");
-    await expect(page.getByTestId("action-proposal")).toContainText("Đây là đề xuất không ràng buộc");
+    await expect(page.getByTestId("action-proposal")).toContainText("Phương án này chưa giữ chỗ");
     await expect(page.getByText("Đặt chỗ thành công")).toHaveCount(0);
     await expect(page.getByText("Đã commit phiên sạc")).toHaveCount(0);
   });
@@ -156,7 +157,7 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
       "VERIFIED_ALTERNATIVE",
     ]));
     await expect(page.getByTestId("action-proposal")).toHaveCount(0);
-    await expect(page.getByTestId("affected-session")).toContainText("BLOCKED_BY_FAULT");
+    await expect(page.getByTestId("affected-session")).toContainText("Bị gián đoạn do lỗi");
     const affected = faultState.stations.flatMap((station) => station.affected_work || [])
       .find((work) => work.request_id === evidence.requestId);
     expect(affected).toBeTruthy();
