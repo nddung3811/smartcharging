@@ -67,7 +67,7 @@ test("E — reset after fault restores the clean Driver state", async ({ page, r
   await ensureDemoControlsOpen(controls);
   await controls.getByRole("button", { name: "Đặt lại dữ liệu thử nghiệm" }).click();
 
-  await expect(page.getByText("Bạn cần sạc bao nhiêu năng lượng và trước thời điểm nào?")).toBeVisible();
+  await expect(page.getByText("Hãy cho mình biết xe, mức pin và thời điểm bạn cần sạc xong")).toBeVisible();
   await expect(page.getByTestId("fault-notice")).toHaveCount(0);
   await expect(page.getByTestId("action-proposal")).toHaveCount(0);
   await expect(page.getByTestId("option-station-b")).toHaveCount(0);

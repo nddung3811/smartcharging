@@ -45,6 +45,7 @@ from src.application.runtime_disruption import (
     RuntimeWorkflowStatus,
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
+from src.data_pipeline.geocoding import GeocodingError, GeocodingProvider, NominatimGeocodingProvider
 from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoute, RoadRoutingProvider, RoutingError
 from src.data_pipeline.station_registry import (
     DEFAULT_MVP_STATION_REGISTRY_PATH,
@@ -103,52 +104,91 @@ class ProductChargingError(ValueError):
         self.code = code
 
 
+def _deadline_minute_from_conversation(text: str) -> int | None:
+    """Parse common Vietnamese/English clock phrases without deciding feasibility."""
+    midnight = re.search(r"(?:trước|before|by)\s*12\s*(?:giờ)?\s*(?:đêm|khuya|midnight)", text)
+    if midnight:
+        return 24 * 60
+    match = re.search(
+        r"(?:before|by|deadline|trước)\s*(\d{1,2})(?:(?::|\s*giờ\s*)(\d{1,2}))?",
+        text,
+    )
+    if match is None:
+        return None
+    hour = int(match.group(1))
+    minute = int(match.group(2) or 0)
+    tail = text[match.end() : match.end() + 16]
+    if ("pm" in tail or "tối" in tail or "chiều" in tail) and hour < 12:
+        hour += 12
+    if ("am" in tail or "sáng" in tail) and hour == 12:
+        hour = 0
+    if hour > 24 or minute > 59 or (hour == 24 and minute):
+        return None
+    return hour * 60 + minute
+
+
+def _clarification_message_vi(fields: tuple[str, ...]) -> str:
+    labels = {
+        "required_energy_kwh": "mẫu xe và mức pin hiện tại/mục tiêu, hoặc số kWh cần sạc",
+        "energy_deadline_minute": "ngày giờ cần sạc xong",
+        "max_power_kw": "mẫu xe để xác định công suất sạc phù hợp",
+        "connector_type": "mẫu xe để xác định chuẩn đầu sạc",
+        "origin_id": "vị trí hiện tại hoặc địa chỉ xuất phát",
+        "station_constraint_strength": "trạm đó là bắt buộc hay chỉ được ưu tiên",
+    }
+    details = [labels.get(field, "thông tin còn thiếu") for field in fields]
+    unique = list(dict.fromkeys(details))
+    return "Mình đã ghi nhớ các thông tin trước. Bạn cho mình biết thêm: " + "; ".join(unique) + "."
+
+
 class DeterministicGroundingProvider(GroundingProvider):
     """Small provider-independent parser used for demos and tests."""
 
     def propose_grounding(self, request: GroundingRequest) -> GroundingProposal:
         text = request.utterance.lower()
-        energy_match = re.search(r"(\d+(?:\.\d+)?)\s*kwh", text)
-        deadline_match = re.search(r"(?:before|by|deadline|trước)\s*(\d{1,2})(?::(\d{2}))?", text)
-        if energy_match is None or deadline_match is None:
+        energy_match = re.search(r"(\d+(?:[.,]\d+)?)\s*kwh", text)
+        power_matches = re.findall(r"(\d+(?:[.,]\d+)?)\s*kw\b", text)
+        deadline = _deadline_minute_from_conversation(text)
+        connector = "CHADEMO" if "chademo" in text else "CCS2"
+        known_constraints = [
+            ProposedConstraint("origin_id", "origin-campus", "HARD"),
+            ProposedConstraint("connector_type", connector, "HARD"),
+            ProposedConstraint(
+                "max_power_kw",
+                float(power_matches[-1].replace(",", ".")) if power_matches else 60.0,
+                "HARD",
+            ),
+        ]
+        if energy_match is not None:
+            known_constraints.append(
+                ProposedConstraint("required_energy_kwh", float(energy_match.group(1).replace(",", ".")), "HARD")
+            )
+        if deadline is not None:
+            known_constraints.append(ProposedConstraint("energy_deadline_minute", deadline, "HARD"))
+        if energy_match is None or deadline is None:
             missing = tuple(
                 field
                 for field, present in (
                     ("required_energy_kwh", energy_match is not None),
-                    ("energy_deadline_minute", deadline_match is not None),
+                    ("energy_deadline_minute", deadline is not None),
                 )
                 if not present
             )
             return GroundingProposal(
                 "NETWORK_RECOMMENDATION",
-                (),
+                tuple(known_constraints),
                 None,
                 missing,
                 ReplyNote.EVIDENCE_ONLY.value,
                 (),
             )
-        if deadline_match:
-            hour = int(deadline_match.group(1))
-            minute = int(deadline_match.group(2) or 0)
-            if "pm" in text and hour < 12:
-                hour += 12
-            deadline = hour * 60 + minute
-        else:
-            deadline = 18 * 60
-        connector = "CHADEMO" if "chademo" in text else "CCS2"
         station_id = None
         for letter in ("a", "b", "c"):
             if re.search(rf"station\s*{letter}\b|trạm\s*{letter}\b", text):
                 station_id = f"station-{letter}"
                 break
         strength = "HARD" if re.search(r"\bonly\b|\bonly\s+station|chỉ", text) else "PREFERENCE"
-        constraints = (
-            ProposedConstraint("origin_id", "origin-campus", "HARD"),
-            ProposedConstraint("connector_type", connector, "HARD"),
-            ProposedConstraint("required_energy_kwh", float(energy_match.group(1)) if energy_match else 20.0, "HARD"),
-            ProposedConstraint("max_power_kw", 60.0, "HARD"),
-            ProposedConstraint("energy_deadline_minute", deadline, "HARD"),
-        )
+        constraints = tuple(known_constraints)
         mention = ProposedStationMention(station_id, strength) if station_id else None
         return GroundingProposal(
             "NETWORK_RECOMMENDATION",
@@ -202,6 +242,7 @@ class ProductRequest:
     admitted_charger_id: str | None = None
     current_fault_id: str | None = None
     runtime_evidence: tuple[str, ...] = ()
+    conversation_history: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -236,6 +277,7 @@ class ProductDemoService:
         now_provider: Any | None = None,
         station_registry_path: str | None = None,
         routing_provider: RoadRoutingProvider | None = None,
+        geocoding_provider: GeocodingProvider | None = None,
         vehicle_catalog: VehicleCatalog | None = None,
         tariff_provider: TariffProvider | None = None,
         reroute_recommender: RerouteRecommender = recommend_disrupted_session_reroute,
@@ -256,6 +298,12 @@ class ProductDemoService:
         if not routing_url and app_env in {"development", "test"}:
             routing_url = DEFAULT_DEVELOPMENT_OSRM_URL
         self._routing_provider = routing_provider or (OSRMTableRoutingProvider.from_environment(routing_url) if routing_url else None)
+        geocoding_url = os.getenv("P036_GEOCODER_BASE_URL")
+        if not geocoding_url and app_env in {"development", "test"}:
+            geocoding_url = "https://nominatim.openstreetmap.org"
+        self._geocoding_provider = geocoding_provider or (
+            NominatimGeocodingProvider(geocoding_url) if geocoding_url else None
+        )
         self._vehicle_catalog = vehicle_catalog or VehicleCatalog()
         self._tariff_provider = tariff_provider or TariffProvider()
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
@@ -812,6 +860,87 @@ class ProductDemoService:
         )
         return NetworkRecommendationResult(tuple(offers[:k]), tuple(diagnostics), None)
 
+    def _conversation_transcript(
+        self, existing: ProductRequest | None, utterance: str
+    ) -> tuple[tuple[tuple[str, str], ...], str]:
+        continuing = existing is not None and existing.status in {"CLARIFICATION_REQUIRED", "SAFE_FAILURE"}
+        history = existing.conversation_history if continuing else ()
+        history = (*history, ("driver", utterance.strip()))[-10:]
+        transcript = "\n".join(
+            f"{'TÀI XẾ' if role == 'driver' else 'TRỢ LÝ'}: {text}" for role, text in history
+        )
+        return history, self._append_catalog_vehicle_facts(transcript)
+
+    def _append_catalog_vehicle_facts(self, transcript: str) -> str:
+        """Resolve vehicle/SOC mentions against catalog truth before M4 grounding."""
+        folded = unicodedata.normalize("NFKD", transcript).encode("ascii", "ignore").decode().casefold()
+        compact = re.sub(r"[^a-z0-9]", "", folded)
+        matches = []
+        for vehicle in self._vehicle_catalog.list():
+            model = re.sub(r"[^a-z0-9]", "", vehicle.model.casefold())
+            variant = re.sub(r"[^a-z0-9]", "", vehicle.variant.casefold())
+            if model in compact and (not variant or variant in compact):
+                matches.append(vehicle)
+        percentages = [float(value.replace(",", ".")) for value in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", transcript)]
+        if len(matches) != 1 or len(percentages) < 2:
+            return transcript
+        current_soc, target_soc = percentages[-2:]
+        try:
+            derived = self._vehicle_catalog.derive_request(
+                matches[0].vehicle_id, current_soc, target_soc, "DC"
+            )
+        except ValueError:
+            return transcript
+        return (
+            transcript
+            + "\nDỮ LIỆU ĐÃ ĐỐI CHIẾU TỪ DANH MỤC XE: "
+            + f"{derived.required_energy_kwh:.3f} kWh, {derived.max_charge_power_kw:.1f} kW, "
+            + f"{derived.connector_type.value}."
+        )
+
+    @staticmethod
+    def _address_query(utterance: str) -> str | None:
+        matches = re.findall(
+            r"(?:vị\s*trí(?:\s+của\s+tôi)?(?:\s+đang\s+đứng)?\s*(?:là|ở)|"
+            r"địa\s*chỉ(?:\s+của\s+tôi)?\s*(?:là|ở)?|tôi\s+đang(?:\s+đứng)?\s+ở)\s+([^.!?\n]+)",
+            utterance,
+            flags=re.IGNORECASE,
+        )
+        return matches[-1].strip(" ,") if matches else None
+
+    @staticmethod
+    def _typed_conversation_facts(text: str) -> tuple[float, float, ConnectorType, int] | None:
+        energy = re.findall(r"(\d+(?:[.,]\d+)?)\s*kwh\b", text, flags=re.IGNORECASE)
+        power = re.findall(r"(\d+(?:[.,]\d+)?)\s*kw\b", text, flags=re.IGNORECASE)
+        deadline = _deadline_minute_from_conversation(text.casefold())
+        if not energy or not power or deadline is None:
+            return None
+        connector = ConnectorType.CHADEMO if "chademo" in text.casefold() else ConnectorType.CCS2
+        return float(energy[-1].replace(",", ".")), float(power[-1].replace(",", ".")), connector, deadline
+
+    def _location_clarification(
+        self,
+        request_id: str,
+        utterance: str,
+        history: tuple[tuple[str, str], ...],
+        message: str,
+    ) -> dict[str, Any]:
+        item = self.requests.setdefault(request_id, ProductRequest(request_id, utterance))
+        item.utterance = utterance
+        item.status = "CLARIFICATION_REQUIRED"
+        item.last_offers = ()
+        item.proposal = None
+        item.conversation_history = (*history, ("assistant", message))[-10:]
+        return {
+            "request": self.request_payload(item),
+            "offers": [],
+            "reply": None,
+            "clarification": message,
+            "clarification_fields": ["location_coordinates"],
+            "failure_reason": "LOCATION_GEOCODING_REQUIRED",
+            "verdict": None,
+        }
+
     def recommend(self, request_id: str, utterance: str) -> dict[str, Any]:
         self._refresh_idle_realtime_clock()
         existing = self.requests.get(request_id)
@@ -831,11 +960,59 @@ class ProductDemoService:
             return self.accept(request_id, utterance)
         if request_id in self._charging_demos:
             raise ProductChargingError("CHARGING_REQUEST_ALREADY_ADMITTED")
-        # A non-explanation/non-acceptance turn starts a fresh decision for this
-        # request identity. Do not let a prior location owner or proposal leak
-        # into the new recommendation composition.
-        self.requests.pop(request_id, None)
-        self._location_contexts.pop(request_id, None)
+        history, contextual_utterance = self._conversation_transcript(existing, utterance)
+        continuing = existing is not None and existing.status in {"CLARIFICATION_REQUIRED", "SAFE_FAILURE"}
+        # A new request invalidates the prior decision. A clarification answer keeps
+        # only conversational facts; it never keeps offers, proposals or runtime ownership.
+        if not continuing:
+            self.requests.pop(request_id, None)
+            self._location_contexts.pop(request_id, None)
+        address_query = self._address_query(utterance)
+        typed_facts = self._typed_conversation_facts(contextual_utterance)
+        if address_query and typed_facts is not None:
+            if self._geocoding_provider is None:
+                return self._location_clarification(
+                    request_id,
+                    utterance,
+                    history,
+                    "Mình đã nhớ nhu cầu sạc và địa chỉ, nhưng dịch vụ đổi địa chỉ thành tọa độ chưa được cấu hình.",
+                )
+            try:
+                location = self._geocoding_provider.geocode(address_query)
+                energy, power, connector, deadline = typed_facts
+                payload = self.recommend_location(
+                    request_id,
+                    latitude=location.latitude,
+                    longitude=location.longitude,
+                    connector_type=connector,
+                    required_energy_kwh=energy,
+                    max_power_kw=power,
+                    energy_deadline_minute=deadline,
+                )
+            except (GeocodingError, RoutingError, ValueError):
+                return self._location_clarification(
+                    request_id,
+                    utterance,
+                    history,
+                    "Mình chưa xác định được chính xác địa chỉ này để tính đường đi. Bạn hãy bổ sung quận/thành phố hoặc dùng vị trí trình duyệt.",
+                )
+            item = self.requests[request_id]
+            item.utterance = utterance
+            item.conversation_history = (
+                *history,
+                ("assistant", f"Mình đã xác định vị trí {location.label} và kiểm tra các trạm có thể phục vụ."),
+            )[-10:]
+            return {
+                "request": self.request_payload(item),
+                "offers": payload["offers"],
+                "reply": item.last_reply,
+                "clarification": None,
+                "clarification_fields": [],
+                "failure_reason": None,
+                "verdict": "VERIFIED_FEASIBLE" if payload["offers"] else "UNRESOLVED",
+                "candidates": payload["candidates"],
+                "driver_location": payload["driver_location"],
+            }
         captured_result: NetworkRecommendationResult | None = None
         captured_request: InitialNetworkRequest | None = None
 
@@ -847,10 +1024,22 @@ class ProductDemoService:
             captured_result = self._recommender(snapshot, request, k)
             return captured_result
 
-        result = self._normal_flow(capture_recommendation).recommend(RecommendationTurnInput(request_id, utterance))
+        result = self._normal_flow(capture_recommendation).recommend(
+            RecommendationTurnInput(request_id, contextual_utterance)
+        )
         item = self.requests.setdefault(request_id, ProductRequest(request_id, utterance))
         self._sync_workflow_artifacts(item, result.working_state)
         item.utterance = utterance
+        assistant_turn = (
+            result.reply.grounded_message.rendered_message
+            if result.reply
+            else (
+                _clarification_message_vi(result.clarification.missing_fields)
+                if result.clarification
+                else "Không thể hoàn tất lượt hội thoại này."
+            )
+        )
+        item.conversation_history = (*history, ("assistant", assistant_turn))[-10:]
         item.status = (
             "OPTIONS_AVAILABLE"
             if result.reply
@@ -1811,6 +2000,9 @@ class ProductDemoService:
         return {
             "request_id": item.request_id,
             "utterance": item.utterance,
+            "conversation": [
+                {"role": role, "text": text} for role, text in item.conversation_history
+            ],
             "canonical_request": self._canonical_request_payload(item.canonical_request),
             "status": item.status,
             "accepted_station_id": item.accepted_station_id,
@@ -2226,6 +2418,8 @@ class ProductDemoService:
             "offers": offers,
             "reply": result.reply.grounded_message.rendered_message if result.reply else None,
             "clarification": result.clarification.question if result.clarification else None,
+            "clarification_fields": list(result.clarification.missing_fields) if result.clarification else [],
+            "failure_reason": result.failure_reason,
             "verdict": result.reply.verdict.value if result.reply else None,
         }
 

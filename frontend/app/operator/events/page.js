@@ -35,14 +35,15 @@ export default function EventsPage() {
   return (
     <Shell role="operator" onRefresh={load} refreshDisabled={loading}>
       <div className="page-heading">
-        <div><span className="eyebrow">SỰ KIỆN</span><h1>Dòng thời gian sự kiện đáng tin cậy</h1><p>Bằng chứng dễ đọc, giữ nguyên nguồn có thẩm quyền của từng sự kiện.</p></div>
+        <div><span className="eyebrow">NHẬT KÝ HỆ THỐNG</span><h1>Thay đổi và quyết định đã ghi nhận</h1><p>Dùng để truy vết điều gì đã xảy ra, vào lúc nào và nguồn nào xác nhận. Trang này chỉ để xem, không trực tiếp điều khiển trạm.</p></div>
         <label className="visually-hidden" htmlFor="event-authority-filter">Lọc sự kiện theo nguồn</label>
         <select id="event-authority-filter" value={filter} onChange={(event) => setFilter(event.target.value)}>
           <option value="ALL">Tất cả</option><option value="RUNTIME">Vận hành</option><option value="VERIFIER">Kiểm chứng</option><option value="WORKFLOW">Quy trình</option><option value="AGENT">Trợ lý</option>
         </select>
       </div>
       {error && <div className="panel error" role="alert">{error} {stale ? "Sự kiện bên dưới có thể đã cũ." : "Không có dữ liệu để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
-      <Section title="Luồng sự kiện">
+      <div className="panel muted">Sự kiện vận hành như lỗi hoặc khôi phục bộ sạc có thể làm hệ thống tính lại trạng thái và phương án. Sự kiện kiểm chứng, quy trình và trợ lý là dấu vết quyết định để đối chiếu; bản thân danh sách này không tạo hành động mới.</div>
+      <Section title="Nhật ký theo thời gian">
         <div className="panel timeline" aria-live="polite">{!data && loading ? <div className="muted" role="status">Đang tải luồng sự kiện…</div> : events.length ? events.map((event) => <div className="timeline-row" key={event.id}><time>{formatDatedMinute(event.minute, data?.clock?.anchor_date || data?.clock?.date)}</time><span className="source">{authorityLabel(event.source)}</span><span>{eventMessage(event)}</span></div>) : <div className="muted">Chưa có sự kiện phù hợp với bộ lọc.</div>}</div>
       </Section>
     </Shell>

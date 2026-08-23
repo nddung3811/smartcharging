@@ -7,6 +7,8 @@ import {
   authorityDescription,
   copilotAnswer,
   eventMessage,
+  powerSourceLabel,
+  requestDescription,
   stationName,
   workflowLabel,
   workflowStatusLabel,
@@ -39,7 +41,7 @@ function formatVnd(value) {
 }
 
 function sourceLabel(value) {
-  return ({ REFERENCE_PLAN: "Kế hoạch hiện hành", RUNTIME_STATE: "Trạng thái vận hành" })[value] || value;
+  return powerSourceLabel(value);
 }
 
 function AuthorityChip({ authority }) {
@@ -146,11 +148,12 @@ function NetworkNow({ snapshot, loading, error, onSelect }) {
   return (
     <section className={styles.surface} aria-labelledby="network-title" data-testid="network-now">
       <SurfaceHeading
-        eyebrow="MẠNG LƯỚI HIỆN TẠI"
-        title="Trạng thái mạng hiện tại"
+        eyebrow="MẠNG THỬ NGHIỆM A / B / C"
+        title="Trạng thái các trạm mô phỏng"
         id="network-title"
         meta={minute === null ? null : `${snapshot?.clock?.mode === "realtime" ? "Cập nhật" : "Đồng hồ mô phỏng"}: ${formatClockMinute(minute)}${snapshot?.clock?.date ? ` · ${snapshot.clock.date.split("-").reverse().join("/")}` : ""}`}
       />
+      <p className={styles.contextNote}>Các trạm A, B, C chỉ là tài nguyên của kịch bản điều phối. Danh sách trạm theo địa chỉ ở giao diện tài xế là dữ liệu tìm kiếm riêng, chưa có trạng thái vận hành trực tiếp trên màn này.</p>
       {error && <SurfaceState kind="error" role="alert">Không thể đọc trạng thái trạm và bộ sạc hiện tại.</SurfaceState>}
       {!snapshot && loading ? <SurfaceState role="status">Đang tải trạng thái vận hành…</SurfaceState> : (
         <div className={styles.stationList}>
@@ -229,7 +232,7 @@ function OperationsTimeline({ snapshot, requestId }) {
               <strong>{eventMessage({ type: event.type }).replace(/\.$/, "")}</strong>
               <p>{eventMessage({ type: event.type })}</p>
               <small>{[event.requestId, event.stationId && stationName(event.stationId)].filter(Boolean).join(" · ")}</small>
-              {event.canonicalEventId && <code>{event.canonicalEventId}</code>}
+              {event.canonicalEventId && <details className={styles.notificationDetails}><summary>Mã đối chiếu kỹ thuật</summary><code>{event.canonicalEventId}</code></details>}
             </li>
           ))}
         </ol>
@@ -266,7 +269,7 @@ function RequestSessionDetail({ snapshot, requestId, loading }) {
       />
       <div className={styles.detailBody}>
         <div className={styles.requestSummary}>
-          <div><span>Yêu cầu</span><strong>{detail.utterance}</strong></div>
+          <div><span>Yêu cầu</span><strong>{requestDescription(detail.utterance)}</strong></div>
           <div><span>Quy trình hiện tại</span><strong>{workflowLabel(detail.workflow?.stage)}</strong></div>
           <div><span>Lựa chọn của tài xế</span><strong data-testid="operator-accepted-station">{detail.acceptedStationId ? stationName(detail.acceptedStationId) : "Chưa có lựa chọn hiện hành"}</strong></div>
           <div><span>Trạng thái vận hành</span><strong>{detail.operationalState?.station_id ? stationName(detail.operationalState.station_id) : "Chưa có trạng thái vận hành"}</strong><small>{[detail.operationalState?.charger_id, serviceStatusLabel(detail.operationalState?.service_status)].filter(Boolean).join(" · ")}</small></div>

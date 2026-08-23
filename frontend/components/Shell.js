@@ -6,7 +6,7 @@ import { statusLabel } from "../lib/copy";
 const NAV_ITEMS = {
   operator: [
     ["/operator", "Tổng quan", "dashboard"],
-    ["/operator/stations/station-c", "Trạm sạc", "station"],
+    ["/operator/stations", "Trạm mô phỏng", "station"],
     ["/operator/requests/RQ-1042", "Yêu cầu", "request"],
     ["/operator/events", "Sự kiện", "events"],
   ],
@@ -34,13 +34,13 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   return <div className={`app ${operator ? "operator-app" : "driver-app"}`}>
     <a className="skip-link" href="#main-content">Bỏ qua điều hướng</a>
     <header className="topbar">
-      <Link className="brand" href={operator ? "/operator" : "/driver"} aria-label={`P-036 · ${operator ? "Operator" : "Người lái"}`}>
+      <Link className="brand" href={operator ? "/operator" : "/driver"} aria-label={`P-036 · ${operator ? "Người vận hành" : "Người lái"}`}>
         <span className="brand-mark" aria-hidden="true"><Icon name="charge" /></span>
         <span className="brand-copy"><strong>P-036</strong><small>EV ENERGY</small></span>
       </Link>
       <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        <span className="live-indicator"><i aria-hidden="true" />Dữ liệu trực tuyến</span>
+        <span className="live-indicator"><i aria-hidden="true" />{operator ? "Môi trường mô phỏng" : "Dữ liệu trực tuyến"}</span>
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
         <nav aria-label="Chuyển giao diện">
           <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
@@ -55,11 +55,11 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       {operator && (
         <aside className="sidebar">
           <div className="sidebar-kicker">TRUNG TÂM VẬN HÀNH</div>
-          <nav aria-label="Điều hướng Operator">
+          <nav aria-label="Điều hướng người vận hành">
             {links.map(([href, label, icon]) => (
               <Link
-                aria-current={pathname === href ? "page" : undefined}
-                className={pathname === href ? "nav-item active" : "nav-item"}
+                aria-current={pathname === href || (href !== "/operator" && pathname.startsWith(`${href}/`)) ? "page" : undefined}
+                className={pathname === href || (href !== "/operator" && pathname.startsWith(`${href}/`)) ? "nav-item active" : "nav-item"}
                 href={href}
                 key={href}
               >
@@ -69,7 +69,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
             <div className="sidebar-rule" />
             <Link className="nav-item" href="/operator?copilot=1"><Icon name="assistant" /><span>Trợ lý vận hành</span></Link>
           </nav>
-          <div className="sidebar-foot"><span><i aria-hidden="true" />Hệ thống ổn định</span><small>Giám sát theo thời gian thực</small></div>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Bản trình diễn điều phối</span><small>Không phải dữ liệu trạm thực tế</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>
