@@ -3,12 +3,13 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 
 from src.api.schemas.product_v2 import CreateDriverRequest, ResetDriverDemo, SubmitDriverSelection
 from src.product.persistence import DurableRequestService, database_from_url
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
 from src.product.persistence.service import RequestAccessError
+from src.product.persistence.station_catalog import StationCatalogRepository
 from src.product.session_tokens import AnonymousSessionSigner, InvalidSessionTokenError
 
 router = APIRouter(prefix="/api/product/v2", tags=["product-v2"])
@@ -132,3 +133,75 @@ def get_operator_request(request_id: str) -> dict:
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     return request
+
+
+@router.get("/stations")
+def list_stations(
+    q: str | None = Query(default=None, max_length=120),
+    province_code: str | None = Query(default=None, max_length=30),
+    connector_type: str | None = Query(default=None, pattern=r"^(CCS2|CHADEMO)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+) -> dict:
+    with durable_request_service().database.transaction() as session:
+        result = StationCatalogRepository(session).list_stations(
+            query=q,
+            province_code=province_code,
+            connector_type=connector_type,
+            page=page,
+            page_size=page_size,
+        )
+    return {
+        "stations": result.items,
+        "page": result.page,
+        "page_size": result.page_size,
+        "total": result.total,
+        "snapshot_version": result.snapshot_version,
+    }
+
+
+@router.get("/stations/nearby")
+def nearby_stations(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+    connector_type: str = Query(default="CCS2", pattern=r"^(CCS2|CHADEMO)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> dict:
+    with durable_request_service().database.transaction() as session:
+        repository = StationCatalogRepository(session)
+        stations = repository.nearby(
+            latitude=latitude,
+            longitude=longitude,
+            connector_type=connector_type,
+            limit=limit,
+        )
+        snapshot_version = repository.current_snapshot_version()
+    return {"stations": stations, "snapshot_version": snapshot_version}
+
+
+@router.get("/stations/{station_id}")
+def get_station(station_id: str) -> dict:
+    with durable_request_service().database.transaction() as session:
+        station = StationCatalogRepository(session).get_station(station_id)
+    if station is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="station not found")
+    return station
+
+
+@router.get("/providers/status")
+def provider_status() -> dict:
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    routing_url = os.getenv("P036_OSRM_BASE_URL")
+    geocoder_url = os.getenv("P036_GEOCODER_BASE_URL")
+    development_fallback = app_env in {"development", "test"}
+    return {
+        "routing": {
+            "configured": bool(routing_url or development_fallback),
+            "mode": "configured_endpoint" if routing_url else "development_public_fallback" if development_fallback else "unavailable",
+        },
+        "geocoding": {
+            "configured": bool(geocoder_url or development_fallback),
+            "mode": "configured_endpoint" if geocoder_url else "development_public_fallback" if development_fallback else "unavailable",
+        },
+        "live_traffic": False,
+    }

@@ -144,24 +144,10 @@ export function StructuredRequestDisclosure({ values, onChange, onSubmit, disabl
               <option value="CHADEMO">CHADEMO</option>
             </select>
           </label>
-          <label>
-            <span>Quan hệ ưu tiên</span>
-            <select value={values.preference} onChange={(event) => onChange("preference", event.target.value)}>
-              <option value="ANY">Bất kỳ trạm phù hợp</option>
-              <option value="PREFER">Ưu tiên một trạm</option>
-              <option value="ONLY">Chỉ trạm đã chọn</option>
-            </select>
-          </label>
-          {values.preference !== "ANY" && (
-            <label className={styles.formWide}>
-              <span>Trạm</span>
-              <select value={values.station} onChange={(event) => onChange("station", event.target.value)}>
-                <option value="station-a">Trạm A</option>
-                <option value="station-b">Trạm B</option>
-                <option value="station-c">Trạm C</option>
-              </select>
-            </label>
-          )}
+          <div className={styles.formWide}>
+            <span>Phạm vi tìm kiếm</span>
+            <strong>Tự động tìm các trạm phù hợp với vị trí và đầu nối</strong>
+          </div>
         </div>
         <div className={styles.formAction}>
           <button type="submit" disabled={disabled}>Gửi cùng luồng hội thoại</button>

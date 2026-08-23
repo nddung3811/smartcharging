@@ -45,8 +45,8 @@ const INITIAL_STRUCTURED_REQUEST = {
   energy: "20",
   deadline: "18:00",
   connector: "CCS2",
-  preference: "PREFER",
-  station: "station-c",
+  preference: "ANY",
+  station: "",
 };
 
 function clearedBusinessState(previous) {

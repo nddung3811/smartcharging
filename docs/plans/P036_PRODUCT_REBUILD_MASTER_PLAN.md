@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P3 — Real station catalog và truthful operational status` |
+| Phase hiện hành | `P4 — Event-driven optimization và realtime projections` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P3-01 — Tạo station catalog schema/import command có snapshot version` |
-| Phase hoàn thành gần nhất | `P2 — Request identity, lifecycle và refresh consistency` |
+| Việc tiếp theo duy nhất | `P4-01 — Tạo optimization job/run/offer/policy result schemas và migrations` |
+| Phase hoàn thành gần nhất | `P3 — Real station catalog và truthful operational status` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -832,7 +832,7 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 
 ## P3 — Real station catalog và truthful operational status
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -840,14 +840,14 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 
 ### Tasks
 
-- [ ] `P3-01` Tạo station catalog schema/import command có snapshot version.
-- [ ] `P3-02` Index text, connector, province và bounded geo preselection.
-- [ ] `P3-03` Station list/detail/search API có pagination.
-- [ ] `P3-04` Operator `Trạm sạc` list/map dùng registry thật.
-- [ ] `P3-05` Driver structured input bỏ lựa chọn A/B/C; preference đi qua candidate thật.
-- [ ] `P3-06` Tách registry capability, simulated runtime và telemetry unknown trong UI/API.
-- [ ] `P3-07` Giữ A/B/C chỉ trong tests và Simulation Lab namespace.
-- [ ] `P3-08` Verify OSRM/geocoder deployment contract và failure UI.
+- [x] `P3-01` Tạo station catalog schema/import command có snapshot version.
+- [x] `P3-02` Index text, connector, province và bounded geo preselection.
+- [x] `P3-03` Station list/detail/search API có pagination.
+- [x] `P3-04` Operator `Trạm sạc` list/map dùng registry thật.
+- [x] `P3-05` Driver structured input bỏ lựa chọn A/B/C; preference đi qua candidate thật.
+- [x] `P3-06` Tách registry capability, simulated runtime và telemetry unknown trong UI/API.
+- [x] `P3-07` Giữ A/B/C chỉ trong tests và Simulation Lab namespace.
+- [x] `P3-08` Verify OSRM/geocoder deployment contract và failure UI.
 
 ### Quality gate
 
@@ -856,9 +856,18 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 - Registry-only station không hiển thị xanh `Bình thường` nếu không có telemetry.
 - Map không render toàn bộ marker ngoài viewport.
 
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: `2026-08-24`
+- Base commit: `d51a424`
+- Completion commit: `PENDING_CHECKPOINT`
+- Evidence IDs: `E-023` đến `E-026`
+- Remaining risks: PostgreSQL runtime gate vẫn chờ môi trường CI/release (`D-011`); OSM public tiles có thể bị chặn nên UI có degraded background trung thực; connector/power provenance mô phỏng tiếp tục được theo dõi qua `D-014`/`R-016`.
+
 ## P4 — Event-driven optimization và realtime projections
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1118,6 +1127,7 @@ Một task chỉ được check khi:
 | `R-013` | Conversation growth tăng cost/latency | Medium | Summary + recent turns + bounded retrieval | P7 | Open |
 | `R-014` | Comparison thiên lệch do khác workload/denominator | Critical | Persist shared snapshot and fairness contract | P4/P6 | Open |
 | `R-015` | UI redesign trước data flow dẫn đến làm lại | High | Enforce phase dependencies; P5/P6 chỉ sau P1–P4 gates | All | Open |
+| `R-016` | Connector/power profile mô phỏng bị hiểu nhầm là telemetry hay capability đã xác minh | Critical | Gắn provenance riêng, label “cấu hình mô phỏng”, không suy diễn online/availability | P3/P4/P6 | Mitigated, monitor |
 
 ---
 
@@ -1280,6 +1290,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P4-01 đến P4-06 là điều kiện xóa compatibility singleton.
 - Status: Open.
 
+### D-014 — Vị trí registry là dữ liệu nguồn nhưng connector profile hiện dùng cho mô phỏng
+
+- Date: `2026-08-24`.
+- Found during phase/task: P3 station catalog import và live UI review.
+- Severity: Critical nếu trình diễn sai nguồn.
+- Evidence: snapshot 5.850 trạm có provenance vị trí `vinfast_official+evcs.vn`; `connector_provenance.confidence=P036_SIMULATED` cho cấu hình connector/power được Product dùng để chạy demo.
+- Impact: không được gọi connector/power là telemetry live hoặc tình trạng đã xác minh; registry station cũng không được tự động gắn nhãn online/rảnh/bình thường.
+- Decision: API giữ provenance tách biệt; Operator detail dùng nhãn “Năng lực và cấu hình mô phỏng”, operational status mặc định `TELEMETRY_UNKNOWN`; P4 network snapshot phải giữ cùng ranh giới nguồn.
+- Plan change: thêm `R-016`; P4-04/P6-01 phải hiển thị freshness/source và không hợp nhất registry với runtime.
+- Status: Mitigated in P3, monitor through P4/P6.
+
 ---
 
 ## 16. Decision log
@@ -1326,6 +1347,10 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-020` | 2026-08-24 | P2 regression | `python -m pytest -q` | `973 passed, 1 warning` in `375.95s` | P2 working tree |
 | `E-021` | 2026-08-24 | P2 frontend | unit + lint + production build | `26 passed`; lint pass; 9 routes build pass | P2 working tree |
 | `E-022` | 2026-08-24 | P2 checkpoint | staged-file audit + commit | request lifecycle committed; `.env`, local SQLite DB and Playwright artifacts excluded | `d41586d` |
+| `E-023` | 2026-08-24 | P3 persistence/API | station import, migration and Product API targeted tests | `23 passed, 1 warning`; local Alembic upgrade and idempotent import produced 5.850 stations | P3 working tree |
+| `E-024` | 2026-08-24 | P3 frontend | frontend unit + lint + production build | `26 passed`; lint pass; 10-route build pass including `/operator/simulation` | P3 working tree |
+| `E-025` | 2026-08-24 | P3 browser | Chrome desktop/mobile: catalog → search “Bà Triệu” → Vincom detail → default Operator redirect | 5.850 loaded; 6 search results; detail/map responsive; `/operator` redirected to durable request queue | P3 working tree |
+| `E-026` | 2026-08-24 | P3 regression | `python -m pytest -q` after replacing obsolete A/B/C UI assertion | `976 passed, 1 warning` in `375.27s` | P3 working tree |
 
 ---
 

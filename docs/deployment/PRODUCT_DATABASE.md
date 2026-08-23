@@ -24,6 +24,14 @@ python -m alembic downgrade -1
 
 Application workers do not run migrations during boot. This avoids concurrent DDL and keeps rollback ownership explicit.
 
+Import the versioned station snapshot after migration (the operation is idempotent for an unchanged snapshot):
+
+```powershell
+python -m scripts.import_station_catalog
+```
+
+The importer stores the source snapshot separately from any future live telemetry. A successful import does not imply that a station is online, available, or healthy.
+
 ## Local PostgreSQL
 
 When a Docker-compatible daemon is available:

@@ -63,7 +63,12 @@ def driver_location_recommendations(request: LocationRecommendationRequest) -> d
     try:
         return service.recommend_location(**request.model_dump())
     except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        detail = str(error)
+        if detail == "road routing provider is not configured":
+            detail = "Chưa cấu hình dịch vụ tính đường đi; chưa thể xác minh khoảng cách và thời gian di chuyển."
+        elif detail.startswith("road routing failed"):
+            detail = "Không thể tính đường đi lúc này; chưa có khoảng cách giả nào được sử dụng."
+        raise HTTPException(status_code=409, detail=detail) from error
 
 
 @router.post("/driver/requests/{request_id}/accept")

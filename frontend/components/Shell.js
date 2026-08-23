@@ -5,10 +5,10 @@ import { statusLabel } from "../lib/copy";
 
 const NAV_ITEMS = {
   operator: [
-    ["/operator", "Tổng quan", "dashboard"],
-    ["/operator/stations", "Trạm mô phỏng", "station"],
     ["/operator/requests", "Yêu cầu", "request"],
+    ["/operator/stations", "Trạm sạc", "station"],
     ["/operator/events", "Sự kiện", "events"],
+    ["/operator/simulation", "Phòng mô phỏng", "dashboard"],
   ],
   driver: [["/driver", "Yêu cầu sạc", "charge"]],
 };
@@ -30,6 +30,7 @@ function Icon({ name }) {
 export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   const pathname = usePathname();
   const operator = role === "operator";
+  const simulation = operator && pathname.startsWith("/operator/simulation");
   const links = operator ? NAV_ITEMS.operator : NAV_ITEMS.driver;
   return <div className={`app ${operator ? "operator-app" : "driver-app"}`}>
     <a className="skip-link" href="#main-content">Bỏ qua điều hướng</a>
@@ -40,7 +41,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       </Link>
       <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        <span className="live-indicator"><i aria-hidden="true" />{operator ? "Môi trường mô phỏng" : "Dữ liệu trực tuyến"}</span>
+        <span className="live-indicator"><i aria-hidden="true" />{simulation ? "Phòng mô phỏng" : operator ? "Dữ liệu đã lưu" : "Dữ liệu trực tuyến"}</span>
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
         <nav aria-label="Chuyển giao diện">
           <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
@@ -67,9 +68,9 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
               </Link>
             ))}
             <div className="sidebar-rule" />
-            <Link className="nav-item" href="/operator?copilot=1"><Icon name="assistant" /><span>Trợ lý vận hành</span></Link>
+            <Link className="nav-item" href="/operator/simulation?copilot=1"><Icon name="assistant" /><span>Trợ lý mô phỏng</span></Link>
           </nav>
-          <div className="sidebar-foot"><span><i aria-hidden="true" />Bản trình diễn điều phối</span><small>Không phải dữ liệu trạm thực tế</small></div>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Bản trình diễn điều phối</span><small>Snapshot trạm và trạng thái mô phỏng được tách riêng</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>

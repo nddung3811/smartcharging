@@ -293,6 +293,9 @@
 }
 
 .formWide { grid-column: 1 / -1; }
+.formGrid .formWide { display: grid; gap: 6px; min-width: 0; }
+.formGrid .formWide > span { color: var(--driver-secondary); font-size: 11px; font-weight: 700; }
+.formGrid .formWide > strong { min-height: 44px; padding: 12px; border: 1px solid var(--driver-border); border-radius: 10px; background: var(--driver-subtle); color: var(--driver-ink); font-size: 12px; font-weight: 650; }
 .formAction { display: flex; justify-content: flex-end; margin-top: 14px; }
 .formAction button { min-height: 44px; border: 0; background: var(--driver-accent); padding: 10px 16px; color: white; font-size: 12px; font-weight: 750; }
 

@@ -93,3 +93,40 @@ class IdempotencyRow(Base):
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     response_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class StationCatalogSnapshotRow(Base):
+    __tablename__ = "station_catalog_snapshots"
+
+    snapshot_version: Mapped[str] = mapped_column(String(80), primary_key=True)
+    source_checksum: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    source_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    station_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class StationCatalogRow(Base):
+    __tablename__ = "station_catalog"
+    __table_args__ = (
+        Index("ix_station_catalog_province_name", "province_code", "name"),
+        Index("ix_station_catalog_coordinates", "latitude", "longitude"),
+    )
+
+    station_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    snapshot_version: Mapped[str] = mapped_column(
+        ForeignKey("station_catalog_snapshots.snapshot_version", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latitude: Mapped[float] = mapped_column(nullable=False)
+    longitude: Mapped[float] = mapped_column(nullable=False)
+    connector_types: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    charger_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    charger_power_kw: Mapped[float] = mapped_column(nullable=False)
+    site_power_kw: Mapped[float] = mapped_column(nullable=False)
+    province_code: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+    commune_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    provenance: Mapped[str] = mapped_column(Text, nullable=False)
+    config_src: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connector_provenance: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    operational_status: Mapped[str] = mapped_column(String(40), nullable=False, default="TELEMETRY_UNKNOWN")

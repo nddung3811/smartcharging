@@ -371,11 +371,16 @@ def test_frontend_binds_product_ui_compliance_fields() -> None:
 
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     station_page = (frontend / "app/operator/stations/[stationId]/page.js").read_text(encoding="utf-8")
+    operator_page = (frontend / "app/operator/page.js").read_text(encoding="utf-8")
+    simulation_page = (frontend / "app/operator/simulation/page.js").read_text(encoding="utf-8")
     request_page = (frontend / "app/operator/requests/[requestId]/page.js").read_text(encoding="utf-8")
     driver_page = (frontend / "app/driver/page.js").read_text(encoding="utf-8")
 
-    for field in ("site_power", "current_load_kw", "capacity_kw", "affected_work", "events", "session"):
+    for field in ("connector_types", "site_power_kw", "provenance", "snapshot_version"):
         assert field in station_page
+    assert "Chưa kết nối telemetry" in station_page
+    assert 'redirect("/operator/requests")' in operator_page
+    assert "OperatorWorkspace" in simulation_page
     for field in (
         "current_workflow",
         "driver_action",
