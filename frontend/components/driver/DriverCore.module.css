@@ -463,6 +463,8 @@
 .optionPrimary { padding: 23px 24px; border-color: #9cbcaf; box-shadow: inset 4px 0 0 var(--driver-accent); }
 .optionAlternative { padding: 19px 20px; }
 .optionSelected { outline: 2px solid var(--driver-accent); outline-offset: 2px; }
+.optionMapSelected { border-color: var(--driver-accent); box-shadow: inset 4px 0 0 var(--driver-accent); }
+.stationAddress { margin: 5px 0 0; color: var(--driver-secondary); font-size: 11px; line-height: 1.4; }
 .optionTopline { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .optionTopline > span:first-child { color: var(--driver-muted); font-size: 11px; font-weight: 800; letter-spacing: .11em; }
 
@@ -513,11 +515,67 @@
 
 .optionActions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
 .whyButton { border: 1px solid var(--driver-accent); background: transparent; padding: 9px 14px; color: var(--driver-accent-dark); }
+.mapFocusButton { border: 1px solid var(--driver-border); background: transparent; padding: 9px 14px; color: var(--driver-secondary); }
 .whyButton:hover { background: var(--driver-subtle); }
 .selectButton { border: 0; background: var(--driver-accent); padding: 10px 15px; color: white; }
 .notSelectable { max-width: 260px; color: var(--driver-secondary); font-size: 11px; text-align: right; }
 
 .economicComparison { padding-bottom: 5px; }
+
+.vehicleSetup,
+.locationMap,
+.lifecycle {
+  border: 1px solid var(--driver-border);
+  background: var(--driver-surface);
+}
+.vehicleSetup { margin-bottom: 18px; }
+.vehicleForm { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(110px, .7fr) minmax(110px, .7fr) minmax(120px, .8fr) auto; gap: 12px; padding: 0 22px 18px; }
+.vehicleForm label { display: grid; gap: 6px; min-width: 0; color: var(--driver-secondary); font-size: 11px; font-weight: 750; }
+.vehicleForm select,
+.vehicleForm input,
+.lifecycle input { width: 100%; min-height: 44px; border: 1px solid var(--driver-border); background: var(--driver-subtle); padding: 9px 10px; color: var(--driver-ink); }
+.vehicleForm button,
+.locationActions button,
+.lifecycle button { min-height: 44px; align-self: end; border: 1px solid var(--driver-accent); background: transparent; padding: 9px 13px; color: var(--driver-accent-dark); font-size: 12px; font-weight: 750; }
+.vehicleFacts { margin: -6px 22px 18px; color: var(--driver-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.derivedRequest { display: grid; gap: 8px; margin: 0 22px 20px; padding: 14px; border-left: 3px solid var(--driver-accent); background: var(--driver-subtle); }
+.derivedRequest strong { font-size: 12px; }
+.derivedRequest > span,
+.derivedRequest small { color: var(--driver-secondary); font-size: 11px; }
+.locationActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.locationActions .primaryLocationAction,
+.lifecycleState > button { background: var(--driver-accent); color: white; }
+.integrationError { margin: 0 22px 20px; padding: 11px 12px; border-left: 3px solid var(--driver-fault); background: #fbf1f0; color: var(--driver-fault); font-size: 12px; }
+
+.locationMap { margin-bottom: 20px; }
+.locationMap .sectionHeading { border-bottom: 1px solid var(--driver-border); }
+.mapCanvas { position: relative; min-height: 255px; margin: 18px; overflow: hidden; border: 1px solid var(--driver-border); background: #edf3ef; }
+.mapGrid { position: absolute; inset: 0; background-image: linear-gradient(rgba(15,111,104,.1) 1px, transparent 1px), linear-gradient(90deg, rgba(15,111,104,.1) 1px, transparent 1px); background-size: 32px 32px; }
+.driverMarker,
+.stationMarker { position: absolute; z-index: 1; transform: translate(-50%, -50%); min-height: 32px; padding: 5px 8px; border: 1px solid var(--driver-border); background: white; color: var(--driver-ink); font-size: 10px; font-weight: 750; white-space: nowrap; }
+.driverMarker { border-color: var(--driver-accent); background: var(--driver-accent); color: white; }
+.stationMarker { cursor: pointer; }
+.stationMarkerSelected { outline: 3px solid var(--driver-focus); outline-offset: 2px; }
+
+.lifecycle { margin-top: 18px; }
+.lifecycle .sectionHeading { border-bottom: 1px solid var(--driver-border); }
+.lifecycleState { padding: 18px; }
+.lifecycleState > strong { font-size: 13px; }
+.lifecycleState > p { margin: 5px 0 14px; color: var(--driver-secondary); font-size: 11px; line-height: 1.5; }
+.lifecycleState dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0 0 16px; border: 1px solid var(--driver-border); background: var(--driver-border); }
+.lifecycleState dl div { min-width: 0; padding: 10px; background: var(--driver-surface); }
+.lifecycleState dt { color: var(--driver-muted); font-size: 10px; }
+.lifecycleState dd { margin: 4px 0 0; font-size: 12px; font-weight: 750; overflow-wrap: anywhere; }
+.lifecycleState form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; gap: 10px; align-items: end; }
+.lifecycleState form label { display: grid; gap: 5px; color: var(--driver-secondary); font-size: 11px; font-weight: 750; }
+.faultAction { border-color: var(--driver-fault) !important; color: var(--driver-fault) !important; }
+.occupancyNotice { padding: 13px; border-left: 3px solid var(--driver-warning); background: #fffbf3; }
+.occupancyNotice strong { font-size: 12px; }
+.occupancyNotice p { margin: 5px 0 12px; color: var(--driver-secondary); font-size: 11px; }
+.occupancyNotice form { display: flex; flex-wrap: wrap; }
+.occupancyNotice form label { display: grid; width: 160px; margin-right: 10px; }
+.faultLifecycle { color: var(--driver-fault) !important; }
+.departedLifecycle { color: var(--driver-verified) !important; }
 .economicRows { display: grid; padding: 2px 22px 5px; }
 .economicRows > div { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto 150px; align-items: baseline; gap: 18px; padding: 15px 0; border-top: 1px solid var(--driver-border); }
 .economicRows > div:first-child { border-top: 0; }
@@ -598,6 +656,15 @@
   .optionActions button { width: 100%; }
   .notSelectable { max-width: none; text-align: left; }
   .economicRows > div { grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .vehicleForm { grid-template-columns: 1fr; padding: 0 16px 16px; }
+  .vehicleFacts,
+  .derivedRequest,
+  .integrationError { margin-left: 16px; margin-right: 16px; }
+  .mapCanvas { min-height: 230px; margin: 14px; }
+  .lifecycleState { padding: 16px; }
+  .lifecycleState dl { grid-template-columns: 1fr; }
+  .lifecycleState form { grid-template-columns: 1fr; }
+  .lifecycleState form button { width: 100%; }
   .economicRows span,
   .economicRows > div > small { grid-column: 1 / -1; text-align: left; }
   .evidence summary { align-items: flex-start; flex-direction: column; gap: 4px; }
@@ -611,4 +678,31 @@
 @media (prefers-reduced-motion: reduce) {
   .loadingPulse { animation: none; }
   .messageList { scroll-behavior: auto; }
+}
+
+/* Phase 6 visual direction: a calm route desk, with the current decision as the focal point. */
+.driverPage { --driver-surface: #fbfcfb; --driver-subtle: #eef6f3; }
+.pageHeader { margin-bottom: 30px; padding-bottom: 2px; }
+.pageHeader h1 { font-size: clamp(28px, 3vw, 38px); }
+.pageHeaderMeta { max-width: 230px; line-height: 1.45; text-align: right; }
+.driverLayout { gap: 30px 24px; }
+.conversation, .decision, .economicComparison, .vehicleSetup, .locationMap, .lifecycle {
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(24, 49, 42, .04), 0 14px 34px rgba(24, 49, 42, .055);
+}
+.sectionHeading { padding: 21px 24px 17px; }
+.messageList { background: #f4f8f6; }
+.welcomeMark { width: 42px; height: 42px; border-radius: 12px; background: #e6f3ef; }
+.message { border-radius: 11px; }
+.driverMessage { background: #e5f2ee; }
+.offer, .optionsGrid > article { border-radius: 12px; }
+.offer.selected, .optionsGrid > article.selected { box-shadow: 0 0 0 2px rgba(8, 118, 110, .12), 0 10px 24px rgba(8, 118, 110, .08); }
+.suggestions button, .optionActions button, .whyButton, .selectButton { border-radius: 7px; }
+.status { letter-spacing: .07em; }
+
+@media (max-width: 767px) {
+  .pageHeader { margin-bottom: 22px; }
+  .pageHeader h1 { font-size: 29px; }
+  .pageHeaderMeta { max-width: none; text-align: left; }
+  .driverLayout { gap: 20px; }
 }

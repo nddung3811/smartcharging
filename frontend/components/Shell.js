@@ -17,7 +17,10 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       <div className="top-actions">
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}>Làm mới</button>}
         <nav aria-label="Chuyển giao diện">
-          <Link className="role-switch" href={operator ? "/driver" : "/operator"}>{operator ? "Giao diện tài xế" : "Giao diện vận hành"}</Link>
+          <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
+            <span className="role-label-long">{operator ? "Giao diện tài xế" : "Giao diện vận hành"}</span>
+            <span className="role-label-short" aria-hidden="true">{operator ? "Tài xế" : "Vận hành"}</span>
+          </Link>
         </nav>
       </div>
     </header>

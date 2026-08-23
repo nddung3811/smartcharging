@@ -345,6 +345,39 @@
   .staleBanner button { width: 100%; }
 }
 
+/* Phase 6: an exception-first control room, not a KPI card wall. */
+.operatorPage { --operator-surface: #fbfcfb; --operator-subtle: #f0f5f3; }
+.pageHeader { margin-bottom: 28px; }
+.pageHeader h1 { font-size: clamp(28px, 3vw, 36px); }
+.workspaceGrid { grid-template-columns: minmax(320px, .78fr) minmax(0, 1.42fr); gap: 20px; }
+.surface {
+  border-radius: 13px;
+  box-shadow: 0 1px 2px rgba(24, 49, 42, .035), 0 12px 28px rgba(24, 49, 42, .045);
+}
+.attentionSurface { border-top-width: 4px; box-shadow: 0 1px 2px rgba(179, 59, 52, .04), 0 12px 28px rgba(179, 59, 52, .05); }
+.surfaceHeading { padding: 17px 18px 14px; }
+.surfaceHeading h2 { font-size: 18px; letter-spacing: -.01em; }
+.attentionItem { background: #fdf9f8; padding: 17px 18px; }
+.attentionItem:hover { background: #fffdfc; }
+.stationRow { padding: 16px 18px; }
+.chargerRow { min-height: 48px; }
+.detailSurface { min-height: 440px; }
+.detailBody { padding: 18px; }
+.copilotHistory { background: #f4f8f6; border-radius: 9px; }
+.policyArea .surfaceHeading { border-bottom: 0; }
+.tableScroller { border: 1px solid var(--operator-border); border-radius: 9px; overflow-x: auto; }
+.tableScroller .table { min-width: 620px; }
+
+@media (max-width: 1100px) {
+  .workspaceGrid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "attention" "network" "detail" "copilot" "policy"; }
+}
+
+@media (max-width: 767px) {
+  .pageHeader h1 { font-size: 29px; }
+  .surface { border-radius: 11px; }
+  .detailBody { padding: 14px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .copilotHistory { scroll-behavior: auto; }
 }
