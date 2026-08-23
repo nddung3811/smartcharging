@@ -5,9 +5,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint --ext .js,.mjs app components lib tests e2e playwright.config.mjs",
+    "lint": "eslint --ext .js,.mjs app components lib tests e2e playwright.config.mjs playwright.cross-browser.config.mjs",
     "test": "node --test --test-isolation=none tests/*.test.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:a11y": "playwright test e2e/accessibility.spec.js",
+    "test:keyboard": "playwright test e2e/keyboard.spec.js",
+    "test:visual": "playwright test e2e/visual-regression.spec.js",
+    "test:cross-browser": "playwright test --config=playwright.cross-browser.config.mjs"
   },
   "dependencies": {
     "next": "15.5.23",
@@ -15,6 +19,7 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
     "@playwright/test": "^1.62.1",
     "eslint": "8.57.1",
     "eslint-config-next": "15.5.23"

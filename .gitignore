@@ -65,6 +65,10 @@ node_modules/
 .next/
 out/
 .nuxt/
+playwright-report/
+test-results/
+playwright-report-cross-browser/
+test-results-cross-browser/
 
 # Build
 *.pyc
