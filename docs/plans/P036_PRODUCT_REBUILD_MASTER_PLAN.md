@@ -861,7 +861,7 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 - Started at: `2026-08-24`
 - Completed at: `2026-08-24`
 - Base commit: `d51a424`
-- Completion commit: `PENDING_CHECKPOINT`
+- Completion commit: `8bdf02c`
 - Evidence IDs: `E-023` đến `E-026`
 - Remaining risks: PostgreSQL runtime gate vẫn chờ môi trường CI/release (`D-011`); OSM public tiles có thể bị chặn nên UI có degraded background trung thực; connector/power provenance mô phỏng tiếp tục được theo dõi qua `D-014`/`R-016`.
 
@@ -1347,10 +1347,10 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-020` | 2026-08-24 | P2 regression | `python -m pytest -q` | `973 passed, 1 warning` in `375.95s` | P2 working tree |
 | `E-021` | 2026-08-24 | P2 frontend | unit + lint + production build | `26 passed`; lint pass; 9 routes build pass | P2 working tree |
 | `E-022` | 2026-08-24 | P2 checkpoint | staged-file audit + commit | request lifecycle committed; `.env`, local SQLite DB and Playwright artifacts excluded | `d41586d` |
-| `E-023` | 2026-08-24 | P3 persistence/API | station import, migration and Product API targeted tests | `23 passed, 1 warning`; local Alembic upgrade and idempotent import produced 5.850 stations | P3 working tree |
-| `E-024` | 2026-08-24 | P3 frontend | frontend unit + lint + production build | `26 passed`; lint pass; 10-route build pass including `/operator/simulation` | P3 working tree |
-| `E-025` | 2026-08-24 | P3 browser | Chrome desktop/mobile: catalog → search “Bà Triệu” → Vincom detail → default Operator redirect | 5.850 loaded; 6 search results; detail/map responsive; `/operator` redirected to durable request queue | P3 working tree |
-| `E-026` | 2026-08-24 | P3 regression | `python -m pytest -q` after replacing obsolete A/B/C UI assertion | `976 passed, 1 warning` in `375.27s` | P3 working tree |
+| `E-023` | 2026-08-24 | P3 persistence/API | station import, migration and Product API targeted tests | `23 passed, 1 warning`; local Alembic upgrade and idempotent import produced 5.850 stations | `8bdf02c` |
+| `E-024` | 2026-08-24 | P3 frontend | frontend unit + lint + production build | `26 passed`; lint pass; 10-route build pass including `/operator/simulation` | `8bdf02c` |
+| `E-025` | 2026-08-24 | P3 browser | Chrome desktop/mobile: catalog → search “Bà Triệu” → Vincom detail → default Operator redirect | 5.850 loaded; 6 search results; detail/map responsive; `/operator` redirected to durable request queue | `8bdf02c` |
+| `E-026` | 2026-08-24 | P3 regression | `python -m pytest -q` after replacing obsolete A/B/C UI assertion | `976 passed, 1 warning` in `375.27s` | `8bdf02c` |
 
 ---
 
