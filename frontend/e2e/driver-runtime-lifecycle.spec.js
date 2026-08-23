@@ -23,7 +23,7 @@ test("real Product runtime lifecycle retains occupancy through completion and re
   charging = await request.get(`${API_BASE}/api/product/driver/requests/RQ-1042/charging`);
   expect((await charging.json()).session.phase).toBe("CONNECTED_CHARGING");
 
-  await page.getByLabel("Thời điểm ghi nhận (phút)").fill("620");
+  await page.getByLabel("Thời điểm ghi nhận").fill("10:20");
   await page.getByLabel("Năng lượng còn lại (kWh)").fill("0");
   await page.getByRole("button", { name: "Ghi nhận trạng thái sạc" }).click();
   await expect(page.getByTestId("charging-lifecycle")).toContainText("Đã sạc xong, xe chưa rời trạm");
@@ -33,7 +33,7 @@ test("real Product runtime lifecycle retains occupancy through completion and re
   expect(state.session.phase).toBe("CONNECTED_COMPLETE");
   expect(state.occupancy_retained).toBe(true);
 
-  await page.getByLabel("Thời điểm ghi nhận (phút)").fill("621");
+  await page.getByLabel("Thời điểm ghi nhận").fill("10:21");
   await page.getByRole("button", { name: "Xác nhận xe rời đi" }).click();
   await expect(page.getByTestId("charging-lifecycle")).toContainText("vị trí sạc đã được giải phóng");
   state = await (await request.get(`${API_BASE}/api/product/driver/requests/RQ-1042/charging`)).json();

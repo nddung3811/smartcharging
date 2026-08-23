@@ -203,9 +203,9 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
     const attention = page.getByTestId("attention-charger_fault");
     await expect(attention).toContainText(notification.request_id);
     await expect(attention).toContainText("C-02");
-    await expect(page.getByTestId("station-station-c")).toContainText("FAULTED");
+    await expect(page.getByTestId("station-station-c")).toContainText("Lỗi");
     const stationC = operatorState.stations.find((station) => station.id === "station-c");
-    await expect(page.getByTestId("network-now")).toContainText(String(stationC.current_minute));
+    await expect(page.getByTestId("network-now")).toContainText(minuteLabel(stationC.current_minute));
     await expect(page.getByTestId("station-station-c")).toContainText(String(stationC.site_power.current_load_kw));
     await expect(page.getByTestId("station-station-c")).toContainText(String(stationC.site_power.capacity_kw));
 
@@ -278,7 +278,7 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
     await expect(table).toContainText(String(comparison.provenance));
     await expect(table).toContainText("Cùng workload");
     await expect(table).toContainText("Cùng constraints");
-    await expect(table).toContainText("Cùng acceptance semantics");
+    await expect(table).toContainText("Cùng cách tính chấp nhận");
     await expect(table).toContainText(String(comparison.same_denominator));
   });
 

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell, Section, Status } from "../../../../components/Shell";
 import { eventMessage, stationDisplayName, unavailable } from "../../../../lib/copy";
 import { productApi } from "../../../../lib/api";
+import { formatClockMinute } from "../../../../lib/time-view-model.mjs";
 
 function display(value) {
   return value === null || value === undefined ? unavailable : value;
@@ -49,7 +50,7 @@ export default function StationPage() {
       <div className="grid">
         <div className="span-8">
           <Section eyebrow="TRẠNG THÁI TRẠM" title="Tình trạng vật lý">
-            <div className="panel summary-grid"><div className="summary-item"><span className="eyebrow">Trạng thái trạm</span><Status value={station?.health} /></div><div className="summary-item"><span className="eyebrow">Phút hiện tại</span><strong>{display(station?.current_minute)}</strong></div></div>
+            <div className="panel summary-grid"><div className="summary-item"><span className="eyebrow">Trạng thái trạm</span><Status value={station?.health} /></div><div className="summary-item"><span className="eyebrow">Thời điểm hiện tại</span><strong>{formatClockMinute(station?.current_minute) || unavailable}</strong></div></div>
           </Section>
           <Section eyebrow="CÔNG SUẤT TRẠM" title="Công suất trạm">
             <div className="panel power-panel"><div className="power-values"><strong>{display(power?.current_load_kw)} / {display(power?.capacity_kw)} kW</strong><span>Tải hiện hành / công suất canonical</span></div><p className="muted">Nguồn: {display(power?.source)}. Không suy diễn phần trăm utilization ở frontend.</p></div>
@@ -63,7 +64,7 @@ export default function StationPage() {
             <div className="panel data-list">{station?.affected_work?.length ? station.affected_work.map((work) => <div className="data-row" key={work.request_id + "-" + work.charger_id}><div><strong>{work.request_id}</strong><small>{work.charger_id || "Chưa gán bộ sạc"} · {work.phase || unavailable}</small></div><Status value={work.service_status} /></div>) : <div className="muted">Hiện chưa ghi nhận yêu cầu nào bị ảnh hưởng.</div>}</div>
           </Section>
           <Section eyebrow="SỰ KIỆN GẦN ĐÂY CỦA TRẠM" title="Sự kiện đáng tin cậy của trạm">
-            <div className="panel timeline">{station?.events?.length ? station.events.map((event) => <div className="timeline-row" key={event.id}><time>{event.minute} phút</time><span className="source">{event.source}</span><span>{eventMessage(event)}</span></div>) : <div className="muted">Hiện chưa có sự kiện của trạm.</div>}</div>
+            <div className="panel timeline">{station?.events?.length ? station.events.map((event) => <div className="timeline-row" key={event.id}><time>{formatClockMinute(event.minute)}</time><span className="source">{({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý" })[event.source] || event.source}</span><span>{eventMessage(event)}</span></div>) : <div className="muted">Hiện chưa có sự kiện của trạm.</div>}</div>
           </Section>
           {station?.affected_work?.[0]?.request_id && <Link className="secondary-button" href={"/operator/requests/" + station.affected_work[0].request_id}>Mở yêu cầu bị ảnh hưởng</Link>}
         </aside>

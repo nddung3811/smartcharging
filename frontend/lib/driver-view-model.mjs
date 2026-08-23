@@ -1,3 +1,5 @@
+import { formatClockMinute } from "./time-view-model.mjs";
+
 export const DRIVER_REQUEST_ID = "RQ-1042";
 
 const OFFER_STATUS = {
@@ -33,8 +35,7 @@ export function hasValue(value) {
 }
 
 export function formatMinute(minute) {
-  if (!Number.isFinite(minute)) return null;
-  return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+  return formatClockMinute(minute);
 }
 
 export function formatTravel(minutes) {

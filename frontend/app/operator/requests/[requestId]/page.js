@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell, Section, Status } from "../../../../components/Shell";
 import {
   authorityDescription,
+  authorityLabel,
   driverAction,
   eventMessage,
   preferenceLabel,
@@ -15,10 +16,10 @@ import {
 } from "../../../../lib/copy";
 import { productApi } from "../../../../lib/api";
 import { currentOperatorProposal } from "../../../../lib/operator-view-model.mjs";
+import { formatClockMinute, formatDatedMinute } from "../../../../lib/time-view-model.mjs";
 
 function formatMinute(minute) {
-  if (minute === null || minute === undefined) return unavailable;
-  return Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0");
+  return formatClockMinute(minute) || unavailable;
 }
 
 function formatTravel(minutes) {
@@ -80,7 +81,7 @@ export default function RequestPage() {
         <div>
           <span className="eyebrow">CHI TIẾT YÊU CẦU</span>
           <h1>{requestId}</h1>
-          <p>Toàn cảnh vòng đời, phân biệt rõ bằng chứng RUNTIME, VERIFIER, WORKFLOW và AGENT.</p>
+          <p>Toàn cảnh vòng đời, phân biệt rõ nguồn vận hành, kiểm chứng, quy trình và trợ lý.</p>
         </div>
         {request && <Status value={request.status} />}
       </div>
@@ -93,7 +94,7 @@ export default function RequestPage() {
           <Section eyebrow="TÓM TẮT HIỆN TẠI" title="Nội dung cần chú ý lúc này">
             <div className="grid">
               <div className="span-4 panel summary-item">
-                <span className="eyebrow">WORKFLOW HIỆN TẠI</span>
+                <span className="eyebrow">QUY TRÌNH HIỆN TẠI</span>
                 <strong>{workflowLabel(request.current_workflow?.stage)}</strong>
                 <small>{request.current_workflow?.stage || unavailable}</small>
               </div>
@@ -111,13 +112,13 @@ export default function RequestPage() {
           </Section>
 
           {affectedWork.length > 0 && (
-            <Section eyebrow="RUNTIME" title="Công việc bị ảnh hưởng hiện hành">
+            <Section eyebrow="VẬN HÀNH" title="Công việc bị ảnh hưởng hiện hành">
               <div className="panel data-list">
                 {affectedWork.map((work) => (
                   <div className="data-row" key={`${work.station_id}-${work.charger_id}`}>
                     <div>
                       <strong>{stationName(work.station_id)} · {work.charger_id}</strong>
-                      <small>{work.phase} · còn lại {work.remaining_energy_kwh} kWh · deadline {work.energy_deadline_minute} · mốc {work.current_minute}</small>
+                      <small>{work.phase} · còn lại {work.remaining_energy_kwh} kWh · hạn {formatDatedMinute(work.energy_deadline_minute, data?.clock?.anchor_date || data?.clock?.date)} · cập nhật {formatDatedMinute(work.current_minute, data?.clock?.anchor_date || data?.clock?.date)}</small>
                     </div>
                     <Status value={work.service_status} />
                   </div>
@@ -126,7 +127,7 @@ export default function RequestPage() {
             </Section>
           )}
 
-          <Section eyebrow="WORKFLOW" title="Các bước quy trình hiện tại">
+          <Section eyebrow="QUY TRÌNH" title="Các bước quy trình hiện tại">
             <div className="panel workflow-steps">
               {(request.workflow_steps || []).map((step) => (
                 <div className={"workflow-step workflow-" + step.status} key={step.stage}>
@@ -137,7 +138,7 @@ export default function RequestPage() {
             </div>
           </Section>
 
-          <Section eyebrow="VERIFIER" title="Các phương án đã xác minh hiện tại">
+          <Section eyebrow="KIỂM CHỨNG" title="Các phương án đã xác minh hiện tại">
             <div className="offer-list">
               {alternatives.length ? alternatives.map((offer) => (
                 <div className="offer" key={offer.offer_id}>
@@ -152,7 +153,7 @@ export default function RequestPage() {
                       <span>Hoàn tất dự kiến {formatMinute(offer.completion_minute)}</span>
                     </div>
                     <div className="offer-note">
-                      VERIFIER: {offer.verification_status || unavailable} · {preferenceLabel(offer.preference)} · nguồn {offer.source_version || unavailable}.
+                      Trạng thái kiểm chứng: {offer.verification_status || unavailable} · {preferenceLabel(offer.preference)}.
                     </div>
                   </div>
                 </div>
@@ -172,7 +173,7 @@ export default function RequestPage() {
                 return (
                   <div className="data-row" key={source}>
                     <div>
-                      <strong>{source}</strong>
+                      <strong>{authorityLabel(source)}</strong>
                       <small>{label}</small>
                     </div>
                     <Status value={item.available ? "AVAILABLE" : "NOT_AVAILABLE"} />
@@ -186,8 +187,8 @@ export default function RequestPage() {
             <div className="panel timeline">
               {events.length ? events.slice(0, 12).reverse().map((event) => (
                 <div className="timeline-row" key={event.id}>
-                  <time>{event.minute} phút</time>
-                  <span className="source">{event.source}</span>
+                  <time>{formatDatedMinute(event.minute, data?.clock?.anchor_date || data?.clock?.date)}</time>
+                  <span className="source">{authorityLabel(event.source)}</span>
                   <span>{eventMessage(event)}</span>
                 </div>
               )) : <div className="muted">Hiện chưa có sự kiện của yêu cầu.</div>}
@@ -195,7 +196,7 @@ export default function RequestPage() {
           </Section>
 
           {proposal && (
-            <Section eyebrow="ĐỀ XUẤT KHÔNG RÀNG BUỘC" title="Đề xuất hành động (ActionProposal)">
+            <Section eyebrow="ĐỀ XUẤT KHÔNG RÀNG BUỘC" title="Đề xuất hành động">
               <div className="proposal">
                 <strong>ĐỀ XUẤT HÀNH ĐỘNG ĐÃ SẴN SÀNG</strong>
                 <p>

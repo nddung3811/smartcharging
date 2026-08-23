@@ -1,6 +1,7 @@
+import os
 from collections.abc import Callable
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from src.api.schemas.product import (
     AcceptRequest,
@@ -12,8 +13,9 @@ from src.api.schemas.product import (
     VehicleRequestDerivation,
 )
 from src.product.demo import ProductChargingError, ProductDemoService
+from src.product.scenario_center import scenario_catalog, scenario_snapshot
 
-service = ProductDemoService()
+service = ProductDemoService(clock_mode=os.getenv("P036_CLOCK_MODE", "realtime"))
 router = APIRouter(prefix="/api/product", tags=["product-mvp"])
 
 
@@ -25,6 +27,11 @@ def snapshot() -> dict:
 @router.get("/vehicles")
 def list_vehicles() -> dict:
     return service.list_vehicles()
+
+
+@router.get("/stations/search")
+def search_station_locations(q: str = Query(min_length=1, max_length=120), limit: int = Query(8, ge=1, le=10)) -> dict:
+    return service.search_station_locations(q, limit)
 
 
 @router.post("/vehicles/derive-request")
@@ -122,6 +129,19 @@ def operator_charging_state(request_id: str) -> dict:
 @router.get("/comparison")
 def comparison() -> dict:
     return service.comparison()
+
+
+@router.get("/demo/scenarios")
+def demo_scenarios() -> dict:
+    return scenario_catalog()
+
+
+@router.get("/demo/scenarios/{scenario_id}")
+def demo_scenario(scenario_id: str, step: int = Query(0, ge=0, le=20)) -> dict:
+    try:
+        return scenario_snapshot(scenario_id, step)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 def _charging_read(request_id: str) -> dict:

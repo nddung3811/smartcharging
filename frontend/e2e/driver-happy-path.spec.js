@@ -7,6 +7,12 @@ import {
   submitRecommendation,
 } from "./driver-helpers";
 
+function deadlineThreeHoursFromNow() {
+  const date = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 test.beforeEach(async ({ page, request }) => {
   await resetProduct(request);
   await page.goto("/driver");
@@ -53,7 +59,7 @@ test("C — location recommendation renders the real map and preserves coordinat
   await expect(page.locator("select").first()).not.toHaveValue("");
   const vehicleSetup = page.getByTestId("vehicle-location-setup");
   await vehicleSetup.getByLabel("Pin mục tiêu (%)").fill("25");
-  await vehicleSetup.getByLabel("Hạn hoàn tất").fill("23:59");
+  await vehicleSetup.getByLabel("Hạn hoàn tất").fill(deadlineThreeHoursFromNow());
   await page.getByRole("button", { name: "Tạo yêu cầu sạc" }).click();
   await expect(page.getByTestId("canonical-request")).toBeVisible();
   await page.getByRole("button", { name: "Dùng vị trí trình duyệt" }).click();
@@ -74,4 +80,24 @@ test("C — location recommendation renders the real map and preserves coordinat
     await firstCard.getByRole("button", { name: "Xem chi tiết" }).click();
     await expect(firstCard).toHaveAttribute("data-map-selected", "true");
   }
+});
+
+test("D — partial address search selects a location without browser geolocation", async ({ page }) => {
+  await page.goto("/driver");
+  const vehicleSetup = page.getByTestId("vehicle-location-setup");
+  await expect(vehicleSetup.locator("select").first()).not.toHaveValue("");
+  await vehicleSetup.getByLabel("Pin mục tiêu (%)").fill("25");
+  await vehicleSetup.getByLabel("Hạn hoàn tất").fill(deadlineThreeHoursFromNow());
+  await page.getByRole("button", { name: "Tạo yêu cầu sạc" }).click();
+  await vehicleSetup.getByLabel("Hoặc nhập khu vực / địa chỉ").fill("ba trieu");
+  await vehicleSetup.getByRole("button", { name: "Tìm địa chỉ" }).click();
+  const result = vehicleSetup.locator("li").first();
+  await expect(result).toContainText(/Bà Triệu/i);
+  await result.getByRole("button").click();
+  await expect(vehicleSetup).toContainText("Đã chọn");
+  await expect(vehicleSetup.getByRole("button", { name: "Tìm trạm phù hợp" })).toHaveCount(0);
+  const findByAddress = vehicleSetup.getByRole("button", { name: "Tìm trạm theo địa chỉ" });
+  await expect(findByAddress).toBeVisible();
+  await findByAddress.click();
+  await expect(page.getByTestId("location-map").locator(".leaflet-container")).toBeVisible({ timeout: 120_000 });
 });

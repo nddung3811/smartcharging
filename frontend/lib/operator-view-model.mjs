@@ -7,10 +7,19 @@ const severityRank = {
 };
 
 const policyLabels = {
-  NEAREST_STATION: "Nearest Station",
-  LEAST_LOADED: "Least Loaded",
-  EARLIEST_COMPLETION: "Earliest Completion",
-  P036_OPTIMIZED: "P-036 Optimized",
+  NEAREST_STATION: "Trạm gần nhất",
+  LEAST_LOADED: "Trạm ít tải nhất",
+  EARLIEST_COMPLETION: "Hoàn tất sớm nhất",
+  P036_OPTIMIZED: "P-036 tối ưu",
+};
+
+const eventLabels = {
+  REQUEST_SUBMITTED: "Đã gửi yêu cầu",
+  VERIFIED_OPTIONS: "Đã kiểm tra phương án",
+  CHARGER_FAULTED: "Bộ sạc gặp lỗi",
+  DISRUPTED: "Phiên sạc bị gián đoạn",
+  VERIFIED_ALTERNATIVE: "Đã kiểm tra phương án thay thế",
+  FRESH_ACCEPTANCE_REQUIRED: "Cần tài xế xác nhận lại",
 };
 
 const attentionLabels = {
@@ -170,7 +179,7 @@ export function copilotEvidenceRefs(response, snapshot, requestId) {
     return {
       reference,
       authority: event?.source || (offer ? "VERIFIER" : notification ? "RUNTIME" : "EVIDENCE"),
-      label: event?.type || (offer ? offer.station_id : notification?.type || reference),
+      label: eventLabels[event?.type] || (offer ? offer.station_id : eventLabels[notification?.type] || reference),
     };
   });
 }
@@ -202,13 +211,13 @@ export function operatorSuggestions(detail, attentionCount = 0) {
   if (!detail) return [];
   const suggestions = [];
   if (detail.affectedWork.length || detail.operationalState?.service_status === "DISRUPTED") {
-    suggestions.push("Tại sao request này bị gián đoạn?", "Điều gì vừa thay đổi?");
+    suggestions.push("Tại sao yêu cầu này bị gián đoạn?", "Điều gì vừa thay đổi?");
   }
   if (detail.alternatives.length) {
     suggestions.push("Có phương án thay thế nào đã được xác minh?");
   }
   if (detail.status === "UNRESOLVED" || detail.status === "NO_VERIFIED_ALTERNATIVE") {
-    suggestions.push("Tại sao request này chưa đủ bằng chứng?");
+    suggestions.push("Tại sao yêu cầu này chưa đủ bằng chứng?");
   }
   if (attentionCount) suggestions.push("Có bao nhiêu mục cần chú ý?");
   return [...new Set(suggestions)].slice(0, 4);

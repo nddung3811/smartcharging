@@ -524,11 +524,14 @@
   background: var(--driver-surface);
 }
 .vehicleSetup { margin-bottom: 18px; }
-.vehicleForm { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(110px, .7fr) minmax(110px, .7fr) minmax(120px, .8fr) auto; gap: 12px; padding: 0 22px 18px; }
+.vehicleForm { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(110px, .7fr) minmax(110px, .7fr) minmax(150px, .9fr) minmax(132px, auto); gap: 12px; align-items: start; padding: 0 22px 18px; }
 .vehicleForm label { display: grid; gap: 6px; min-width: 0; color: var(--driver-secondary); font-size: 11px; font-weight: 750; }
+.deadlineHint { color: var(--driver-secondary); font-size: 10px; font-weight: 500; line-height: 1.35; }
 .vehicleForm select,
 .vehicleForm input,
 .lifecycle input { width: 100%; min-height: 44px; border: 1px solid var(--driver-border); background: var(--driver-subtle); padding: 9px 10px; color: var(--driver-ink); }
+.vehicleForm select,
+.vehicleForm input { min-width: 0; box-sizing: border-box; }
 .vehicleForm button,
 .locationActions button,
 .lifecycle button { min-height: 44px; align-self: end; border: 1px solid var(--driver-accent); background: transparent; padding: 9px 13px; color: var(--driver-accent-dark); font-size: 12px; font-weight: 750; }
@@ -538,6 +541,16 @@
 .derivedRequest > span,
 .derivedRequest small { color: var(--driver-secondary); font-size: 11px; }
 .locationActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.addressSearch { display: grid; gap: 6px; margin-top: 4px; }
+.addressSearch > label { color: var(--driver-secondary); font-size: 11px; font-weight: 750; }
+.addressSearch > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.addressSearch input { min-width: 0; border: 1px solid var(--driver-border); border-radius: 10px; background: white; padding: 10px 12px; }
+.addressSearch button { border: 1px solid var(--driver-accent); border-radius: 10px; background: white; padding: 10px 13px; color: var(--driver-accent); font-weight: 750; }
+.addressResults { display: grid; gap: 6px; max-height: 230px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.addressResults button { display: grid; width: 100%; gap: 3px; border: 1px solid var(--driver-border); border-radius: 10px; background: white; padding: 10px 12px; color: inherit; text-align: left; }
+.addressResults button:hover { border-color: var(--driver-accent); background: #f5faef; }
+.addressResults strong { font-size: 12px; }
+.addressResults span { color: var(--driver-secondary); font-size: 11px; line-height: 1.4; }
 .locationActions .primaryLocationAction,
 .lifecycleState > button { background: var(--driver-accent); color: white; }
 .integrationError { margin: 0 22px 20px; padding: 11px 12px; border-left: 3px solid var(--driver-fault); background: #fbf1f0; color: var(--driver-fault); font-size: 12px; }
@@ -650,6 +663,8 @@
   .notSelectable { max-width: none; text-align: left; }
   .economicRows > div { grid-template-columns: 1fr auto; gap: 6px 12px; }
   .vehicleForm { grid-template-columns: 1fr; padding: 0 16px 16px; }
+  .addressSearch > div { grid-template-columns: 1fr; }
+  .addressSearch button { width: 100%; min-height: 44px; }
   .vehicleFacts,
   .derivedRequest,
   .integrationError { margin-left: 16px; margin-right: 16px; }

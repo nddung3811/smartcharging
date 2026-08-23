@@ -5,9 +5,11 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from src.agents.m4.authoritative_state import AuthoritativeNetworkState
 from src.agents.m4.contracts import AgentWorkingState
@@ -84,6 +86,8 @@ from src.runtime.models import (
     StationRuntimeState,
 )
 from src.runtime.transitions import ChargerFaulted, RuntimeTransitionResult
+
+DEFAULT_DEVELOPMENT_OSRM_URL = "https://router.project-osrm.org"
 
 
 def _format_procurement_cost(cost: Decimal) -> str:
@@ -228,6 +232,8 @@ class ProductDemoService:
         data_profile: str | None = None,
         data_seed: int = 1,
         runtime_mode: str | None = None,
+        clock_mode: str | None = None,
+        now_provider: Any | None = None,
         station_registry_path: str | None = None,
         routing_provider: RoadRoutingProvider | None = None,
         vehicle_catalog: VehicleCatalog | None = None,
@@ -239,18 +245,28 @@ class ProductDemoService:
         self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
         self.data_seed = data_seed
         self.runtime_mode = runtime_mode or os.getenv("P036_RUNTIME_MODE", "simulation")
+        self.clock_mode = clock_mode or os.getenv("P036_CLOCK_MODE", "simulation")
+        self._timezone = ZoneInfo("Asia/Ho_Chi_Minh")
+        self._now_provider = now_provider or (lambda: datetime.now(self._timezone))
+        self._clock_anchor_date = self._now().date()
         registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH") or DEFAULT_MVP_STATION_REGISTRY_PATH
         self._station_registry = load_registry(Path(registry_path))
         routing_url = os.getenv("P036_OSRM_BASE_URL")
+        app_env = os.getenv("APP_ENV", "development").strip().lower()
+        if not routing_url and app_env in {"development", "test"}:
+            routing_url = DEFAULT_DEVELOPMENT_OSRM_URL
         self._routing_provider = routing_provider or (OSRMTableRoutingProvider.from_environment(routing_url) if routing_url else None)
         self._vehicle_catalog = vehicle_catalog or VehicleCatalog()
         self._tariff_provider = tariff_provider or TariffProvider()
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
             raise ValueError("Product demo supports simulation or telemetry_replay runtime mode")
+        if self.clock_mode not in {"simulation", "realtime"}:
+            raise ValueError("Product demo supports simulation or realtime clock mode")
         self._profile_scenario = None
         self.reset()
 
     def reset(self) -> None:
+        current_minute = self._current_minute()
         self.mode = "normal"
         self.requests: dict[str, ProductRequest] = {}
         self._charging_demos: dict[str, RuntimeChargingDemo] = {}
@@ -258,7 +274,7 @@ class ProductDemoService:
         self.events: list[dict[str, Any]] = [
             {
                 "id": "evt-100",
-                "minute": 614,
+                "minute": current_minute,
                 "source": "RUNTIME",
                 "type": "REQUEST_SUBMITTED",
                 "request_id": "RQ-1042",
@@ -271,6 +287,78 @@ class ProductDemoService:
             NotificationPolicy.mvp(), NotificationDispatcher(InMemoryNotificationAdapter())
         )
         self._bind_runtime_integrations()
+
+    def _now(self) -> datetime:
+        value = self._now_provider()
+        if value.tzinfo is None:
+            return value.replace(tzinfo=self._timezone)
+        return value.astimezone(self._timezone)
+
+    def _current_minute(self) -> int:
+        if self.clock_mode == "simulation":
+            return 614
+        now = self._now()
+        return (now.date() - self._clock_anchor_date).days * 1440 + now.hour * 60 + now.minute
+
+    def _refresh_idle_realtime_clock(self) -> None:
+        if self.clock_mode != "realtime" or not hasattr(self, "_owner"):
+            return
+        target = self._current_minute()
+        states = self._owner.station_states
+        if any(state.sessions or state.reference_plan.assignments or state.reference_plan.charging_slices for state in states):
+            return
+        if any(state.current_minute > target for state in states):
+            return
+        self._owner._states = {state.station.id: replace(state, current_minute=target) for state in states}
+
+    def _resolve_deadline_minute(
+        self, energy_deadline_minute: int | None, energy_deadline_at: datetime | None
+    ) -> int:
+        current_minute = self._current_minute()
+        if energy_deadline_at is not None:
+            deadline = energy_deadline_at
+            if deadline.tzinfo is None:
+                deadline = deadline.replace(tzinfo=self._timezone)
+            else:
+                deadline = deadline.astimezone(self._timezone)
+            day_offset = (deadline.date() - self._clock_anchor_date).days
+            resolved = day_offset * 1440 + deadline.hour * 60 + deadline.minute
+        elif energy_deadline_minute is not None:
+            resolved = energy_deadline_minute
+        else:
+            raise ValueError("energy deadline is required")
+        if resolved <= current_minute:
+            raise ValueError("energy deadline must be later than the current time")
+        return resolved
+
+    def search_station_locations(self, query: str, limit: int = 8) -> dict[str, Any]:
+        def fold(value: str) -> str:
+            return unicodedata.normalize("NFKD", value.replace("đ", "d").replace("Đ", "D")).encode(
+                "ascii", "ignore"
+            ).decode().casefold()
+
+        normalized = fold(query).strip()
+        if not normalized:
+            return {"query": query, "locations": []}
+        tokens = normalized.split()
+        matches: list[tuple[int, dict[str, Any]]] = []
+        for station in self._station_registry:
+            searchable = " ".join(
+                value for value in (station.name, station.address, station.commune_name, station.province_code) if value
+            )
+            folded = fold(searchable)
+            words = set(re.findall(r"[a-z0-9]+", folded))
+            if all(token in words for token in tokens):
+                item = {
+                    "station_id": station.station_id,
+                    "name": station.name,
+                    "address": station.address,
+                    "latitude": station.latitude,
+                    "longitude": station.longitude,
+                }
+                matches.append((0 if normalized in folded else 1, item))
+        matches.sort(key=lambda item: (item[0], item[1]["name"], item[1]["station_id"]))
+        return {"query": query, "locations": [item for _, item in matches[:limit]]}
 
     def _bind_runtime_integrations(self) -> None:
         self._telemetry_ingestor = TelemetryRuntimeIngestor(self._owner)
@@ -302,7 +390,7 @@ class ProductDemoService:
             station.id: ("C-02" if index == 2 else f"{chr(ord('A') + index)}-01")
             for index, station in enumerate(generated.config.stations)
         }
-        current_minute = 614
+        current_minute = self._current_minute()
         states = []
         for station in generated.config.stations:
             station_id = station_aliases[station.id]
@@ -355,7 +443,7 @@ class ProductDemoService:
             chargers = [Charger(charger_id, ConnectorType.CCS2, 60.0, ChargerStatus.AVAILABLE)]
             station = Station(station_id, cap, chargers)
             state = StationRuntimeState(
-                614,
+                self._current_minute(),
                 station,
                 (),
                 ReferencePlan.empty(),
@@ -370,6 +458,7 @@ class ProductDemoService:
         return tuple(result)
 
     def authoritative_state(self) -> AuthoritativeNetworkState:
+        self._refresh_idle_realtime_clock()
         return self._owner.latest_network_state("origin-campus")
 
     def list_vehicles(self) -> dict[str, object]:
@@ -724,6 +813,7 @@ class ProductDemoService:
         return NetworkRecommendationResult(tuple(offers[:k]), tuple(diagnostics), None)
 
     def recommend(self, request_id: str, utterance: str) -> dict[str, Any]:
+        self._refresh_idle_realtime_clock()
         existing = self.requests.get(request_id)
         lowered = utterance.lower()
         if existing is not None and ("why" in lowered or "tại sao" in lowered):
@@ -791,7 +881,7 @@ class ProductDemoService:
         self.events.append(
             {
                 "id": f"evt-{len(self.events) + 100}",
-                "minute": result.observed_state.current_minute if result.observed_state is not None else 614,
+                "minute": result.observed_state.current_minute if result.observed_state is not None else self._current_minute(),
                 "source": "VERIFIER",
                 "type": "VERIFIED_OPTIONS" if result.reply else "CLARIFICATION_REQUIRED",
                 "request_id": request_id,
@@ -804,7 +894,8 @@ class ProductDemoService:
 
     def recommend_location(
         self, request_id: str, *, latitude: float, longitude: float, connector_type: ConnectorType,
-        required_energy_kwh: float, max_power_kw: float, energy_deadline_minute: int, candidate_limit: int = 10,
+        required_energy_kwh: float, max_power_kw: float, energy_deadline_minute: int | None = None,
+        energy_deadline_at: datetime | None = None, candidate_limit: int = 10,
     ) -> dict[str, Any]:
         """Discover bounded nearby supply, then evaluate it through the frozen M3 path."""
         if request_id in self._charging_demos:
@@ -818,8 +909,10 @@ class ProductDemoService:
             raise ValueError("real station registry is not configured")
         if self._routing_provider is None:
             raise ValueError("road routing provider is not configured")
+        energy_deadline_minute = self._resolve_deadline_minute(energy_deadline_minute, energy_deadline_at)
+        preselect_limit = min(50, max(candidate_limit * 3, 20))
         preselected = spatial_preselect(self._station_registry, latitude=latitude, longitude=longitude,
-                                        connector_type=connector_type, limit=50)
+                                        connector_type=connector_type, limit=preselect_limit)
         if not preselected:
             raise ValueError("no connector-compatible stations are available in the real registry")
         try:
@@ -832,7 +925,7 @@ class ProductDemoService:
         candidates = tuple((station_by_id[route.station_id], route) for route in sorted(
             routes, key=lambda route: (route.travel_time_min, route.road_distance_km, route.station_id)
         )[:candidate_limit])
-        current_minute = 614
+        current_minute = self._current_minute()
         states = tuple(self._registry_runtime_state(station, connector_type, current_minute) for station, _ in candidates)
         travel = tuple(
             StationTravelTime(station.station_id, route.travel_time_min) for station, route in candidates
@@ -1501,6 +1594,7 @@ class ProductDemoService:
         return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:
+        self._refresh_idle_realtime_clock()
         stations = []
         for state in self._owner.station_states:
             station_events = [event for event in self.events if event.get("station_id") == state.station.id]
@@ -1544,6 +1638,14 @@ class ProductDemoService:
             )
         active = next(iter(self.requests.values()), None)
         return {
+            "clock": {
+                "mode": self.clock_mode,
+                "timezone": "Asia/Ho_Chi_Minh",
+                "anchor_date": self._clock_anchor_date.isoformat(),
+                "date": self._now().date().isoformat(),
+                "current_minute": self._current_minute(),
+                "current_at": self._now().isoformat(timespec="minutes"),
+            },
             "mode": self.mode,
             "stations": stations,
             "charging_sessions": [

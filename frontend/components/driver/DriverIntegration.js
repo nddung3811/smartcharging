@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { formatDriverNumber, formatMinute, runtimePhaseLabel, serviceStatusLabel } from "../../lib/driver-view-model.mjs";
 import { productApi } from "../../lib/api";
+import { formatDurationMinutes } from "../../lib/time-view-model.mjs";
 import styles from "./DriverCore.module.css";
 
 const DriverMap = dynamic(() => import("./DriverMap"), {
@@ -16,13 +17,26 @@ function numeric(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function deadlineMinute(value) {
+function defaultDeadline() {
+  const date = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5, 0, 0);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function deadlineDisplay(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
+}
+
+function clockValueToMinute(value, baseline = 0) {
   const match = /^(\d{2}):(\d{2})$/.exec(String(value || ""));
   if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour > 23 || minute > 59) return null;
-  return hour * 60 + minute;
+  const minuteOfDay = Number(match[1]) * 60 + Number(match[2]);
+  const dayStart = Math.floor(Number(baseline || 0) / 1440) * 1440;
+  const candidate = dayStart + minuteOfDay;
+  return candidate < baseline ? candidate + 1440 : candidate;
 }
 
 export function VehicleLocationSetup({ onLocationRecommendation, disabled, resetToken }) {
@@ -30,13 +44,17 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
   const [vehicleId, setVehicleId] = useState("");
   const [currentSoc, setCurrentSoc] = useState("20");
   const [targetSoc, setTargetSoc] = useState("80");
-  const [deadline, setDeadline] = useState("18:00");
+  const [deadline, setDeadline] = useState(defaultDeadline);
   const [derived, setDerived] = useState(null);
   const [location, setLocation] = useState(null);
   const [loadingVehicles, setLoadingVehicles] = useState(true);
   const [deriving, setDeriving] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [address, setAddress] = useState("");
+  const [addressResults, setAddressResults] = useState([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
   const [error, setError] = useState("");
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
@@ -58,8 +76,16 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
   }, []);
 
   useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     setDerived(null);
     setLocation(null);
+    setAddress("");
+    setAddressResults([]);
+    setDeadline(defaultDeadline());
     setError("");
   }, [resetToken]);
 
@@ -67,6 +93,12 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     () => vehicles.find((vehicle) => vehicle.vehicle_id === vehicleId) || null,
     [vehicleId, vehicles],
   );
+  const deadlineHint = useMemo(() => {
+    const date = new Date(deadline);
+    if (Number.isNaN(date.getTime())) return null;
+    const remaining = formatDurationMinutes(Math.max(0, (date.getTime() - nowTick) / 60_000));
+    return `${deadlineDisplay(deadline)}${remaining ? ` · còn ${remaining}` : ""}`;
+  }, [deadline, nowTick]);
 
   async function derive(event) {
     event.preventDefault();
@@ -102,7 +134,8 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     setError("");
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude, source: "browser" });
+        setAddressResults([]);
         setLocating(false);
       },
       (positionError) => {
@@ -116,13 +149,52 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     );
   }
 
-  function findStations() {
-    const energyDeadlineMinute = deadlineMinute(deadline);
-    if (!derived || !location || energyDeadlineMinute === null) {
+  async function searchAddress(event) {
+    event.preventDefault();
+    const query = address.trim();
+    if (!query) {
+      setError("Nhập một phần tên đường, quận hoặc tên trạm để tìm vị trí.");
+      return;
+    }
+    if (location?.source === "address" && query === location.label) {
+      findStations(location);
+      return;
+    }
+    setSearchingAddress(true);
+    setError("");
+    try {
+      const payload = await productApi(`/api/product/stations/search?q=${encodeURIComponent(query)}&limit=8`);
+      setAddressResults(payload.locations || []);
+      if (!payload.locations?.length) setError("Không tìm thấy vị trí phù hợp trong dữ liệu trạm hiện có.");
+    } catch (searchError) {
+      setAddressResults([]);
+      setError(searchError instanceof Error ? searchError.message : "Không thể tìm địa chỉ lúc này.");
+    } finally {
+      setSearchingAddress(false);
+    }
+  }
+
+  function chooseAddress(item) {
+    const label = item.address || item.name;
+    setLocation({ latitude: item.latitude, longitude: item.longitude, source: "address", label });
+    setAddress(label);
+    setAddressResults([]);
+    setError("");
+  }
+
+  function updateAddress(value) {
+    setAddress(value);
+    setAddressResults([]);
+    if (location?.source === "address" && value.trim() !== location.label) setLocation(null);
+  }
+
+  function findStations(nextLocation = location) {
+    const deadlineDate = new Date(deadline);
+    if (!derived || !nextLocation || !deadline || Number.isNaN(deadlineDate.getTime()) || deadlineDate <= new Date()) {
       setError("Nhập hạn hoàn tất hợp lệ trước khi khám phá trạm.");
       return;
     }
-    onLocationRecommendation({ derived, location, vehicle: selectedVehicle, energyDeadlineMinute });
+    onLocationRecommendation({ derived, location: nextLocation, vehicle: selectedVehicle, energyDeadlineAt: deadline });
   }
 
   return (
@@ -151,7 +223,8 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
         </label>
         <label>
           <span>Hạn hoàn tất</span>
-          <input type="time" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={disabled} required />
+          <input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={disabled} required />
+          {deadlineHint && <small className={styles.deadlineHint}>{deadlineHint}</small>}
         </label>
         <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tạo…" : "Tạo yêu cầu sạc"}</button>
       </form>
@@ -162,9 +235,14 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
           <span>{formatDriverNumber(derived.required_energy_kwh, "kWh")} · tối đa {formatDriverNumber(derived.max_charge_power_kw, "kW")} · {derived.connector_type}</span>
           <div className={styles.locationActions}>
             <button type="button" onClick={requestLocation} disabled={disabled || locating}>{locating ? "Đang lấy vị trí…" : "Dùng vị trí trình duyệt"}</button>
-            {location && <button type="button" className={styles.primaryLocationAction} onClick={findStations} disabled={disabled}>Tìm trạm phù hợp</button>}
+            {location?.source === "browser" && <button type="button" className={styles.primaryLocationAction} onClick={() => findStations()} disabled={disabled}>Tìm trạm phù hợp</button>}
           </div>
-          {location && <small>Đã nhận vị trí từ trình duyệt. Khoảng cách và thời gian di chuyển sẽ được tính theo đường bộ.</small>}
+          <form className={styles.addressSearch} onSubmit={searchAddress}>
+            <label htmlFor="driver-address">Hoặc nhập khu vực / địa chỉ</label>
+            <div><input id="driver-address" value={address} onChange={(event) => updateAddress(event.target.value)} placeholder="Ví dụ: Hoàng Mai, Láng Hạ…" disabled={disabled} /><button disabled={disabled || searchingAddress}>{searchingAddress ? "Đang tìm…" : location?.source === "address" ? "Tìm trạm theo địa chỉ" : "Tìm địa chỉ"}</button></div>
+          </form>
+          {addressResults.length > 0 && <ul className={styles.addressResults}>{addressResults.map((item) => <li key={item.station_id}><button type="button" onClick={() => chooseAddress(item)}><strong>{item.name}</strong><span>{item.address || "Chưa có địa chỉ chi tiết"}</span></button></li>)}</ul>}
+          {location && <small>{location.source === "address" ? `Đã chọn ${location.label}.` : "Đã nhận vị trí từ trình duyệt."} Khoảng cách và thời gian di chuyển sẽ được tính theo đường bộ.</small>}
         </div>
       )}
       {error && <div className={styles.integrationError} role="alert">{error}</div>}
@@ -216,6 +294,11 @@ export function ChargingLifecycle({ request, charging, onAction, busy }) {
     if (occurred_minute === null || remaining_energy_kwh === null) return;
     onAction("fault", { occurred_minute, remaining_energy_kwh });
   };
+  const updateMinuteFromClock = (event) => {
+    const value = clockValueToMinute(event.target.value, currentMinute);
+    if (value !== null) setMinute(String(value));
+  };
+  const minuteInput = formatMinute(numeric(minute)) || "";
   return (
     <section className={styles.lifecycle} aria-labelledby="lifecycle-title" data-testid="charging-lifecycle">
       <div className={styles.sectionHeading}><div><span>TRẠNG THÁI PHIÊN SẠC</span><h2 id="lifecycle-title">Theo dõi phiên sạc</h2></div><span className={styles.contextNote}>Cập nhật từ hệ thống vận hành</span></div>
@@ -228,9 +311,9 @@ export function ChargingLifecycle({ request, charging, onAction, busy }) {
           <div><dt>Năng lượng còn lại</dt><dd>{session ? formatDriverNumber(session.remaining_energy_kwh, "kWh") : "Không có"}</dd></div>
           <div><dt>Vị trí sạc</dt><dd>{charging?.occupancy_retained ? "Xe vẫn đang sử dụng" : "Đã được giải phóng"}</dd></div>
         </dl>
-        {phase === "WAITING" && <form onSubmit={submit("connect")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Kết nối xe</button></form>}
-        {phase === "CONNECTED_CHARGING" && <form onSubmit={submit("observe")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Ghi nhận trạng thái sạc</button><button type="button" className={styles.faultAction} onClick={reportFault} disabled={busy}>Báo lỗi bộ sạc</button></form>}
-        {phase === "CONNECTED_COMPLETE" && <div className={styles.occupancyNotice}><strong>Sạc điện đã hoàn tất, nhưng xe vẫn đang chiếm bộ sạc.</strong><p>Vị trí sạc chỉ được giải phóng sau khi xe rời đi.</p><form onSubmit={submit("depart")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><input type="hidden" value={remaining} readOnly /><button disabled={busy}>Xác nhận xe rời đi</button></form></div>}
+        {phase === "WAITING" && <form onSubmit={submit("connect")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Kết nối xe</button></form>}
+        {phase === "CONNECTED_CHARGING" && <form onSubmit={submit("observe")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Ghi nhận trạng thái sạc</button><button type="button" className={styles.faultAction} onClick={reportFault} disabled={busy}>Báo lỗi bộ sạc</button></form>}
+        {phase === "CONNECTED_COMPLETE" && <div className={styles.occupancyNotice}><strong>Sạc điện đã hoàn tất, nhưng xe vẫn đang chiếm bộ sạc.</strong><p>Vị trí sạc chỉ được giải phóng sau khi xe rời đi.</p><form onSubmit={submit("depart")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><input type="hidden" value={remaining} readOnly /><button disabled={busy}>Xác nhận xe rời đi</button></form></div>}
         {phase === "BLOCKED_BY_FAULT" && <p className={styles.faultLifecycle}>Phiên sạc đã bị gián đoạn do lỗi. Phương án thay thế không tự di chuyển xe.</p>}
         {phase === "VEHICLE_DEPARTED" && <p className={styles.departedLifecycle}>Xe đã rời trạm và vị trí sạc đã được giải phóng.</p>}
       </div>}

@@ -210,7 +210,7 @@ export default function DriverPage() {
     }
   }
 
-  async function submitLocationRecommendation({ derived, location, vehicle, energyDeadlineMinute }) {
+  async function submitLocationRecommendation({ derived, location, vehicle, energyDeadlineAt }) {
     if (busy || !derived || !location) return;
     const sequence = ++requestSequence.current;
     setData((previous) => clearedBusinessState(previous));
@@ -234,7 +234,7 @@ export default function DriverPage() {
           connector_type: derived.connector_type,
           required_energy_kwh: derived.required_energy_kwh,
           max_power_kw: derived.max_charge_power_kw,
-          energy_deadline_minute: energyDeadlineMinute,
+          energy_deadline_at: energyDeadlineAt,
           candidate_limit: 10,
         }),
       });

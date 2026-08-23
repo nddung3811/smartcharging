@@ -20,9 +20,9 @@ test("Operator I — mobile workspace keeps attention, network, detail, timeline
 
   const copilot = page.getByTestId("operator-copilot");
   await copilot.locator("#operator-copilot-question").fill("Có phương án thay thế nào đã được xác minh?");
-  await copilot.getByRole("button", { name: "Hỏi Copilot" }).click();
-  await expect(copilot.getByText("P-036 Copilot")).toBeVisible();
-  await expect(copilot).toContainText("VERIFIER");
+  await copilot.getByRole("button", { name: "Hỏi trợ lý" }).click();
+  await expect(copilot.getByText("Trợ lý P-036")).toBeVisible();
+  await expect(copilot).toContainText("Kiểm chứng");
 
   const dimensions = await page.evaluate(() => ({
     clientWidth: document.documentElement.clientWidth,

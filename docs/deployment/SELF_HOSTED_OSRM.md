@@ -14,9 +14,10 @@ backend -- private Docker network --> osrm:5000
 `docker-compose.yml` wires the backend through
 `P036_OSRM_BASE_URL=http://osrm:5000`. The OSRM port is exposed only inside the
 Compose network, not to the host. Another private-network URL may be supplied
-with `P036_OSRM_BASE_URL`; Product deliberately has no hard-coded public OSRM
-default. `https://router.project-osrm.org` is acceptable only when explicitly
-configured for development/smoke work, never a production dependency.
+with `P036_OSRM_BASE_URL`. When `APP_ENV` is `development` or `test` and no URL
+is configured, Product falls back to `https://router.project-osrm.org` for
+zero-setup local demos. `APP_ENV=production` never uses that public fallback;
+production must provide its own `P036_OSRM_BASE_URL`.
 
 ## Bundled station registry
 

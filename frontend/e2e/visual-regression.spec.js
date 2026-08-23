@@ -21,7 +21,7 @@ test.beforeEach(async ({ request }) => {
 test("clean Driver and Operator layouts retain their desktop and mobile hierarchy", async ({ page }) => {
   await page.goto("/operator");
   await expect(page.getByTestId("network-now")).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: /P-036 Optimized/ })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: /P-036 tối ưu/ })).toBeVisible();
   await expect(page).toHaveScreenshot("operator-clean.png", PAGE_SNAPSHOT_OPTIONS);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -66,7 +66,7 @@ test("fault visual baselines use invariant Runtime artifacts across reroute outc
   await expect(page.getByTestId("affected-session")).toHaveScreenshot("driver-affected-session.png", SNAPSHOT_OPTIONS);
 
   await page.goto("/operator");
-  await expect(page.getByTestId("station-station-c")).toContainText("FAULTED");
+  await expect(page.getByTestId("station-station-c")).toContainText("Lỗi");
   await expect(page.getByTestId("station-station-c")).toHaveScreenshot("operator-fault-station.png", SNAPSHOT_OPTIONS);
   await page.getByRole("button", { name: "Kiểm tra RQ-1042" }).first().click();
   await expect(page.getByTestId("operator-affected-work")).toHaveScreenshot("operator-affected-work.png", SNAPSHOT_OPTIONS);

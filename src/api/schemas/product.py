@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, model_validator
 
 from src.domain.charging import ConnectorType
 
@@ -38,8 +39,15 @@ class LocationRecommendationRequest(ProductModel):
     connector_type: ConnectorType
     required_energy_kwh: ApiFloat = Field(gt=0)
     max_power_kw: ApiFloat = Field(gt=0)
-    energy_deadline_minute: StrictInt = Field(gt=614)
+    energy_deadline_minute: StrictInt | None = Field(default=None, ge=0)
+    energy_deadline_at: datetime | None = None
     candidate_limit: StrictInt = Field(default=10, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def deadline_is_present(self) -> "LocationRecommendationRequest":
+        if self.energy_deadline_minute is None and self.energy_deadline_at is None:
+            raise ValueError("energy_deadline_at or energy_deadline_minute is required")
+        return self
 
 
 class VehicleRequestDerivation(ProductModel):
