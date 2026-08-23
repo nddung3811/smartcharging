@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P1 — Durable persistence foundation` |
+| Phase hiện hành | `P2 — Request identity, lifecycle và refresh consistency` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P1-01 — Bật SQLAlchemy 2, Alembic và PostgreSQL driver` |
-| Phase hoàn thành gần nhất | `P0 — Khóa baseline và hợp đồng migration` |
+| Việc tiếp theo duy nhất | `P2-01 — Server-generated UUID và anonymous Driver session tối thiểu` |
+| Phase hoàn thành gần nhất | `P1 — Durable persistence foundation` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -755,7 +755,7 @@ Tạo baseline tái lập, xác nhận contract cần giữ và khóa đường 
 
 ## P1 — Durable persistence foundation
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -788,15 +788,15 @@ Thay business state trong RAM bằng repository bền vững mà không thay aut
 ### Phase completion record
 
 - Started at: `2026-08-24`
-- Completed at: pending checkpoint commit
+- Completed at: `2026-08-24`
 - Base commit: `ccf44a9`
-- Completion commit: pending checkpoint commit
+- Completion commit: `04b5b85`
 - Evidence IDs: `E-012` đến `E-016`
 - Remaining risks: PostgreSQL runtime check chưa chạy vì máy không có Docker/PostgreSQL daemon (`D-011`, `R-008`); bắt buộc chạy trong CI/release gate trước deploy.
 
 ## P2 — Request identity, lifecycle và refresh consistency
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1300,6 +1300,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-014` | 2026-08-24 | P1 quality | `python -m pytest -q` | `969 passed, 1 warning` in `407.98s` | P1 working tree |
 | `E-015` | 2026-08-24 | P1 quality | targeted ruff + `docker compose config --quiet` | pass | P1 working tree |
 | `E-016` | 2026-08-24 | P1 PostgreSQL check | `docker compose up -d postgres` + local runtime discovery | not run: no Docker/PostgreSQL daemon; mapped to `D-011`/`R-008` | no database mutation |
+| `E-017` | 2026-08-24 | P1 checkpoint | staged-file audit + commit | persistence foundation committed; `.env` and generated test artifacts excluded | `04b5b85` |
 
 ---
 
