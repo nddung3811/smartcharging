@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P2 — Request identity, lifecycle và refresh consistency` |
+| Phase hiện hành | `P3 — Real station catalog và truthful operational status` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P2-01 — Server-generated UUID và anonymous Driver session tối thiểu` |
-| Phase hoàn thành gần nhất | `P1 — Durable persistence foundation` |
+| Việc tiếp theo duy nhất | `P3-01 — Tạo station catalog schema/import command có snapshot version` |
+| Phase hoàn thành gần nhất | `P2 — Request identity, lifecycle và refresh consistency` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -796,7 +796,7 @@ Thay business state trong RAM bằng repository bền vững mà không thay aut
 
 ## P2 — Request identity, lifecycle và refresh consistency
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -824,15 +824,15 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 ### Phase completion record
 
 - Started at: `2026-08-24`
-- Completed at: pending checkpoint commit
+- Completed at: `2026-08-24`
 - Base commit: `75db81b`
-- Completion commit: pending checkpoint commit
+- Completion commit: `d41586d`
 - Evidence IDs: `E-018` đến `E-021`
 - Remaining risks: offers/proposal/runtime của legacy compatibility service chưa durable; P4 chuyển execution/result projection sang job store (`D-013`).
 
 ## P3 — Real station catalog và truthful operational status
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1325,6 +1325,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-019` | 2026-08-24 | P2 E2E | `durable-request-lifecycle.spec.js`, Chrome, 1 worker | pass in `29.1s`: create → reload → selection → Operator queue/detail uses same UUID | P2 working tree |
 | `E-020` | 2026-08-24 | P2 regression | `python -m pytest -q` | `973 passed, 1 warning` in `375.95s` | P2 working tree |
 | `E-021` | 2026-08-24 | P2 frontend | unit + lint + production build | `26 passed`; lint pass; 9 routes build pass | P2 working tree |
+| `E-022` | 2026-08-24 | P2 checkpoint | staged-file audit + commit | request lifecycle committed; `.env`, local SQLite DB and Playwright artifacts excluded | `d41586d` |
 
 ---
 
