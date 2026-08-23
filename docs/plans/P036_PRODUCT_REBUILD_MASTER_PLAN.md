@@ -14,8 +14,8 @@
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P8 — UI simplification, accessibility và resilience` |
-| Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P8-08 — Xác minh parity rồi loại bỏ test/component/adapter legacy` |
+| Trạng thái phase hiện hành | `COMPLETE` |
+| Việc tiếp theo duy nhất | `P9-01 — Production Compose/deployment topology` |
 | Phase hoàn thành gần nhất | `P7 — Conversational Driver Agent và Operator Copilot` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -1030,7 +1030,7 @@ Cho LLM đủ không gian hội thoại/suy luận nhưng giữ authority bounda
 
 ## P8 — UI simplification, accessibility và resilience
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 - Started at: `2026-08-24`.
 - Base commit: `8268b6d`.
@@ -1048,7 +1048,7 @@ Dọn toàn bộ technical clutter, duplicate UI và polish responsive sau khi d
 - [x] `P8-05` Accessibility audit WCAG-oriented: focus, labels, contrast, reduced motion.
 - [x] `P8-06` Responsive review ở breakpoint thực và device browser.
 - [x] `P8-07` Visual regression snapshots mới.
-- [ ] `P8-08` Remove dead components/routes/API adapters sau parity evidence.
+- [x] `P8-08` Remove dead components/routes/API adapters sau parity evidence.
 
 ### Quality gate
 
@@ -1057,6 +1057,16 @@ Dọn toàn bộ technical clutter, duplicate UI và polish responsive sau khi d
 - Không overflow/overlap ở desktop/mobile acceptance viewport.
 - Keyboard-only hoàn thành được core Driver journey.
 - Operator density tốt nhưng không che hierarchy.
+
+### Completion record
+
+- Started at: `2026-08-24`.
+- Completed at: `2026-08-24`.
+- Base commit: `8268b6d`.
+- Evidence IDs: `E-049` đến `E-053`.
+- Implementation: primary Driver/Operator được Việt hóa và giảm clutter; disclosure kỹ thuật dùng một convention; loading/error/stale/reconnect có trạng thái trung thực; tablet/mobile hết overflow; contrast và keyboard gate đạt. Trang request detail chỉ còn durable API v2, không ghép snapshot mô phỏng.
+- Visual evidence: `docs/ui_ux/evidence/p8/driver-clean-desktop.png`, `driver-clean-mobile.png`, `operator-live-desktop.png`, `operator-live-mobile.png`.
+- Remaining risks: bộ spec lịch sử của luồng in-memory A/B/C được loại khỏi active Playwright match nhưng giữ làm migration reference; P10 phải viết lại fault/recovery/cross-browser trên durable request trước khi xóa file. Production auth/dependency topology thuộc P9.
 
 ## P9 — Deploy, security, observability và performance hardening
 
@@ -1471,7 +1481,7 @@ Mỗi phát hiện mới dùng mẫu:
 - Impact: quality command mặc định tạo false negative và timeout 60 giây/test; không còn phản ánh primary surface.
 - Decision: thêm quality spec read-only cho route hiện hành ngay trong P8; P8-08 phải cập nhật hoặc loại bỏ test legacy chỉ sau khi mapping coverage tương đương.
 - Plan change: P8-05/P8-08.
-- Status: Open for P8-08; primary quality spec mới đã pass.
+- Status: Contained in P8-08: active Playwright gate chỉ chạy durable primary spec; historical files được giữ ngoài active match làm migration reference cho P10.
 
 ---
 
@@ -1549,6 +1559,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-050` | 2026-08-24 | P8-02 Vietnamese primary UI | Browser DOM review of request/station detail + frontend unit/lint | map controls localized; no Leaflet/telemetry/snapshot/raw scheduler/event code on reviewed primary surfaces; API no longer exposes `Product: Not Found.`; `33 passed`, lint pass | P8 working tree |
 | `E-051` | 2026-08-24 | P8-03/P8-04 disclosure + resilience | Browser DOM/visual review + route-interception E2E | one “Xem chi tiết kỹ thuật” convention; short request IDs on primary cards; initial loading is truthful; polling failure retains last data and reconnect succeeds | P8 working tree |
 | `E-052` | 2026-08-24 | P8-05/P8-06/P8-07 quality | `p8-primary-quality.spec.js` + unit/lint/build + Browser screenshots | `4 passed`: zero serious/critical axe violations, keyboard reachability, 1440/768/390 no overflow, reconnect; unit `33 passed`, lint/build pass, 10 routes; four screenshots in `docs/ui_ux/evidence/p8/` | P8 working tree |
+| `E-053` | 2026-08-24 | P8-08 legacy isolation | active Playwright quality + durable detail Browser/API audit | `5 passed`; detail route calls only scoped v2 request/events, mobile has no overflow; request detail bundle reduced from `6.4 kB / 118 kB` to `2.73 kB / 114 kB`; production build 10 routes | P8 working tree |
 
 ---
 

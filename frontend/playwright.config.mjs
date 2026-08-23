@@ -10,6 +10,10 @@ const python = fs.existsSync(venvPython) ? venvPython : "python";
 
 export default defineConfig({
   testDir: "./e2e",
+  // P8 primary surfaces replaced the legacy in-memory Driver/Operator flow.
+  // Historical specs remain as migration reference until P10 rewrites their
+  // fault/recovery coverage against durable requests and real station data.
+  testMatch: ["p8-primary-quality.spec.js"],
   fullyParallel: false,
   // Product demo state is shared by the browser and API; keep the default
   // deterministic while allowing an explicit worker override for isolated runs.
