@@ -1,9 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatDriverNumber, formatMinute, runtimePhaseLabel, serviceStatusLabel, stationName } from "../../lib/driver-view-model.mjs";
+import dynamic from "next/dynamic";
+import { formatDriverNumber, formatMinute, runtimePhaseLabel, serviceStatusLabel } from "../../lib/driver-view-model.mjs";
 import { productApi } from "../../lib/api";
 import styles from "./DriverCore.module.css";
+
+const DriverMap = dynamic(() => import("./DriverMap"), {
+  ssr: false,
+  loading: () => <div className={styles.mapLoading}>Đang tải bản đồ…</div>,
+});
 
 function numeric(value) {
   const parsed = Number(value);
@@ -166,31 +172,18 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
   );
 }
 
-function coordinate(value, lower, upper) {
-  if (!Number.isFinite(value) || lower === upper) return 50;
-  return 12 + ((value - lower) / (upper - lower)) * 76;
-}
-
 export function LocationRecommendationMap({ locationResult, selectedStationId, onSelectStation }) {
   const candidates = locationResult?.candidates || [];
   const driver = locationResult?.driver_location;
   if (!driver || !candidates.length) return null;
-  const latitudes = [driver.latitude, ...candidates.map((item) => item.latitude)].filter(Number.isFinite);
-  const longitudes = [driver.longitude, ...candidates.map((item) => item.longitude)].filter(Number.isFinite);
-  const minLat = Math.min(...latitudes); const maxLat = Math.max(...latitudes);
-  const minLng = Math.min(...longitudes); const maxLng = Math.max(...longitudes);
   return (
     <section className={styles.locationMap} aria-labelledby="location-map-title" data-testid="location-map">
-      <div className={styles.sectionHeading}><div><span>VỊ TRÍ VÀ ĐƯỜNG ĐI</span><h2 id="location-map-title">Trạm từ vị trí hiện tại</h2></div><span className={styles.contextNote}>Thời gian và khoảng cách được tính theo đường bộ</span></div>
-      <div className={styles.mapCanvas} role="group" aria-label="Bản đồ vị trí hiện tại và các trạm đề xuất">
-        <span className={styles.mapGrid} aria-hidden="true" />
-        <span className={styles.driverMarker} style={{ left: `${coordinate(driver.longitude, minLng, maxLng)}%`, top: `${100 - coordinate(driver.latitude, minLat, maxLat)}%` }} aria-label="Vị trí hiện tại">Bạn</span>
-        {candidates.map((candidate) => (
-          <button key={candidate.station_id} type="button" onClick={() => onSelectStation(candidate.station_id)} className={`${styles.stationMarker} ${candidate.station_id === selectedStationId ? styles.stationMarkerSelected : ""}`} style={{ left: `${coordinate(candidate.longitude, minLng, maxLng)}%`, top: `${100 - coordinate(candidate.latitude, minLat, maxLat)}%` }} aria-pressed={candidate.station_id === selectedStationId}>
-            {stationName(candidate.station_id)}
-          </button>
-        ))}
+      <div className={styles.mapHeading}>
+        <div><span>BẢN ĐỒ TRẠM SẠC</span><h2 id="location-map-title">Trạm quanh vị trí của bạn</h2></div>
+        <strong>{candidates.length} trạm</strong>
       </div>
+      <DriverMap driver={driver} candidates={candidates} selectedStationId={selectedStationId} onSelectStation={onSelectStation} />
+      <div className={styles.mapLegend}><span><i className={styles.driverLegend} />Vị trí của bạn</span><span><i className={styles.stationLegend} />Trạm sạc</span></div>
     </section>
   );
 }

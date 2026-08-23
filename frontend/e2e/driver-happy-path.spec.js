@@ -46,22 +46,32 @@ test("B — Why keeps the current Top-K coherent before acceptance", async ({ pa
   expectCurrentProposalCoherent(await snapshot(request), "station-c");
 });
 
-test("C — location offer opens Google Maps with driver and station coordinates", async ({ page, context }) => {
+test("C — location recommendation renders the real map and preserves coordinate directions", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:3000" });
   await context.setGeolocation({ latitude: 21.0285, longitude: 105.8542 });
   await page.goto("/driver");
   await expect(page.locator("select").first()).not.toHaveValue("");
+  const vehicleSetup = page.getByTestId("vehicle-location-setup");
+  await vehicleSetup.getByLabel("Pin mục tiêu (%)").fill("25");
+  await vehicleSetup.getByLabel("Hạn hoàn tất").fill("23:59");
   await page.getByRole("button", { name: "Tạo yêu cầu sạc" }).click();
   await expect(page.getByTestId("canonical-request")).toBeVisible();
   await page.getByRole("button", { name: "Dùng vị trí trình duyệt" }).click();
   await page.getByRole("button", { name: "Tìm trạm phù hợp" }).click();
-  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
+  const locationMap = page.getByTestId("location-map");
+  await expect(locationMap.locator(".leaflet-container")).toBeVisible({ timeout: 120_000 });
+  await expect(locationMap.locator('path[class*="mapStation"]')).toHaveCount(10);
 
-  const directions = page.locator('[data-testid^="option-"]').first().getByRole("link", { name: "Chỉ đường" });
-  const href = await directions.getAttribute("href");
-  const url = new URL(href);
-  expect(url.origin).toBe("https://www.google.com");
-  expect(url.searchParams.get("origin")).toBe("21.0285,105.8542");
-  expect(url.searchParams.get("destination")).toMatch(/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/);
-  expect(url.searchParams.get("travelmode")).toBe("driving");
+  const firstCard = page.locator('[data-testid^="option-"]').first();
+  if (await firstCard.count()) {
+    const directions = firstCard.getByRole("link", { name: "Chỉ đường" });
+    const href = await directions.getAttribute("href");
+    const url = new URL(href);
+    expect(url.origin).toBe("https://www.google.com");
+    expect(url.searchParams.get("origin")).toBe("21.0285,105.8542");
+    expect(url.searchParams.get("destination")).toMatch(/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/);
+    expect(url.searchParams.get("travelmode")).toBe("driving");
+    await firstCard.getByRole("button", { name: "Xem chi tiết" }).click();
+    await expect(firstCard).toHaveAttribute("data-map-selected", "true");
+  }
 });

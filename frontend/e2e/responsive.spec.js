@@ -42,6 +42,8 @@ test("Driver decision cards remain in document flow while scrolling on desktop",
   const decision = page.locator("aside:has(#current-decision-title)");
   const rail = page.getByTestId("decision-rail");
   await expect(rail).toBeVisible();
+  const optionHeights = await page.locator('[data-testid^="option-"]').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().height));
+  expect(Math.max(...optionHeights)).toBeLessThan(220);
   const before = await page.evaluate(() => {
     const decisionRect = document.querySelector("aside:has(#current-decision-title)").getBoundingClientRect();
     const railRect = document.querySelector('[data-testid="decision-rail"]').getBoundingClientRect();

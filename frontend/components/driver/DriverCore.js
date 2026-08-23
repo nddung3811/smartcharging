@@ -283,7 +283,7 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, bus
     onWhy(offer.station_id);
   };
   return (
-    <article className={`${styles.option} ${primary ? styles.optionPrimary : styles.optionAlternative} ${selected ? styles.optionSelected : ""} ${mapSelected ? styles.optionMapSelected : ""}`} aria-current={selected ? "true" : undefined} data-testid={`option-${offer.station_id}`}>
+    <article className={`${styles.option} ${primary ? styles.optionPrimary : styles.optionAlternative} ${selected ? styles.optionSelected : ""} ${mapSelected ? styles.optionMapSelected : ""}`} aria-current={selected ? "true" : undefined} data-map-selected={mapSelected ? "true" : "false"} data-testid={`option-${offer.station_id}`}>
       <div className={styles.optionTopline}>
         <span>{primary ? "ĐỀ XUẤT" : `PHƯƠNG ÁN ${rank}`}</span>
         {!selectable && <StatusBadge status={offer.status} />}
@@ -302,21 +302,23 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, bus
         {completion && <div><span>Hoàn tất khoảng</span><strong>{completion}</strong></div>}
         {cost && <div><span>Chi phí ước tính</span><strong>{cost}</strong></div>}
       </div>
-      <div className={styles.optionLabels}>
-        {offer.recommendation_label && <strong>{offer.recommendation_label}</strong>}
-        {offer.preference === "PREFERRED" && <span>Ưu tiên của bạn</span>}
-        {selected && <span className={styles.selectedLabel}>Đang chọn</span>}
-      </div>
-      <div className={styles.optionActions}>
-        <button type="button" className={styles.detailButton} onClick={openDetails} disabled={busy}>Xem chi tiết</button>
-        {directionsUrl && <a className={styles.directionsButton} href={directionsUrl} target="_blank" rel="noopener noreferrer">Chỉ đường</a>}
-        {selectable ? (
-          <button type="button" className={styles.selectButton} onClick={accept} disabled={busy || selected} aria-label={`Chọn ${stationName(offer.station_id)}`}>
-            {selected ? "Đang chọn" : "Chọn trạm"}
-          </button>
-        ) : (
-          <span className={styles.notSelectable}>Chưa đủ thông tin để chọn phương án này</span>
-        )}
+      <div className={styles.optionFooter}>
+        <div className={styles.optionLabels}>
+          {offer.recommendation_label && <strong>{offer.recommendation_label}</strong>}
+          {offer.preference === "PREFERRED" && <span>Ưu tiên của bạn</span>}
+          {selected && <span className={styles.selectedLabel}>Đang chọn</span>}
+        </div>
+        <div className={styles.optionActions}>
+          <button type="button" className={styles.detailButton} onClick={openDetails} disabled={busy}>Xem chi tiết</button>
+          {directionsUrl && <a className={styles.directionsButton} href={directionsUrl} target="_blank" rel="noopener noreferrer">Chỉ đường</a>}
+          {selectable ? (
+            <button type="button" className={styles.selectButton} onClick={accept} disabled={busy || selected} aria-label={`Chọn ${stationName(offer.station_id)}`}>
+              {selected ? "Đang chọn" : "Chọn trạm"}
+            </button>
+          ) : (
+            <span className={styles.notSelectable}>Chưa đủ thông tin để chọn phương án này</span>
+          )}
+        </div>
       </div>
       <dialog ref={dialogRef} className={styles.detailDialog} onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }} aria-labelledby={`offer-detail-${offer.station_id}`}>
         <div className={styles.detailDialogPanel}>

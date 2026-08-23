@@ -432,7 +432,7 @@ export default function DriverPage() {
             />
           </div>
 
-          <div className={styles.optionsArea}>
+          <div className={`${styles.optionsArea} ${locationResult && offers.length ? styles.optionsAreaWithMap : ""}`}>
             <VerifiedOptions
               offers={offers}
               onWhy={(stationId) => submitChat(`Tại sao ${stationName(stationId)}?`)}
@@ -444,9 +444,6 @@ export default function DriverPage() {
               onFocusStation={setSelectedMapStationId}
               locationResult={locationResult}
             />
-          </div>
-
-          <div className={styles.economicsArea}>
             <LocationRecommendationMap
               locationResult={locationResult}
               selectedStationId={selectedMapStationId}
