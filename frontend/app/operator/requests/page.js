@@ -111,13 +111,15 @@ function ActivityFeed({ events }) {
 
 function PolicyComparison({ projection }) {
   const rows = policyRows(projection);
+  const offers = projection?.offers || [];
+  const policyStationName = (stationId) => offers.find((offer) => offer.station_id === stationId)?.station?.name || stationId || "—";
   const baseline = rows.find((row) => row.policy_id === "P036" && row.available)?.metrics;
   return (
     <section className={styles.policyCard} aria-labelledby="policy-comparison-title">
       <header><div><span>SO SÁNH CÙNG DỮ LIỆU ĐẦU VÀO</span><h2 id="policy-comparison-title">Hiệu quả các cách điều phối</h2></div><small>{rows.length ? `${rows.length} chính sách` : "Chưa đánh giá"}</small></header>
       {rows.length ? <div className={styles.policyRows}>{rows.map((row) => <article key={row.policy_id} data-primary={row.policy_id === "P036" || undefined}>
         <div><strong>{row.label}</strong><small>{row.available ? "Đã đánh giá" : "Chưa đủ dữ liệu tải trạm"}</small></div>
-        {row.available ? <><dl><div><dt>Trạm</dt><dd>{row.metrics.selected_station_id || "—"}</dd></div><div><dt>Di chuyển</dt><dd>{formatNumber(row.metrics.travel_time_min, 0)} phút</dd></div><div><dt>Chi phí</dt><dd>{formatMoney(row.metrics.estimated_cost_vnd)}</dd></div></dl><span className={styles.policyDelta}>{row.policy_id === "P036" ? "Mốc so sánh" : baseline ? `Chênh ${formatNumber(Number(row.metrics.travel_time_min) - Number(baseline.travel_time_min), 0)} phút · ${formatMoney(Number(row.metrics.estimated_cost_vnd) - Number(baseline.estimated_cost_vnd))}` : "Chưa có mốc P-036"}</span></> : <span className={styles.unavailablePolicy}>Không suy diễn khi thiếu dữ liệu tải tức thời</span>}
+        {row.available ? <><dl><div><dt>Trạm</dt><dd>{policyStationName(row.metrics.selected_station_id)}</dd></div><div><dt>Di chuyển</dt><dd>{formatNumber(row.metrics.travel_time_min, 0)} phút</dd></div><div><dt>Chi phí</dt><dd>{formatMoney(row.metrics.estimated_cost_vnd)}</dd></div></dl><span className={styles.policyDelta}>{row.policy_id === "P036" ? "Mốc so sánh" : baseline ? `Chênh ${formatNumber(Number(row.metrics.travel_time_min) - Number(baseline.travel_time_min), 0)} phút · ${formatMoney(Number(row.metrics.estimated_cost_vnd) - Number(baseline.estimated_cost_vnd))}` : "Chưa có mốc P-036"}</span></> : <span className={styles.unavailablePolicy}>Không suy diễn khi thiếu dữ liệu tải tức thời</span>}
       </article>)}</div> : <p className={styles.emptyState}>Lần chạy này chưa lưu so sánh chính sách trên cùng bản dữ liệu. Hệ thống không dựng số liệu minh họa để lấp chỗ trống.</p>}
     </section>
   );
@@ -235,6 +237,7 @@ export default function OperatorRequestsPage() {
   const offers = projection.offers || [];
   const optimization = projection.optimization || {};
   const selectedStationId = projection.selection_intent?.station_id;
+  const selectedStationName = offers.find((offer) => offer.station_id === selectedStationId)?.station?.name;
 
   return (
     <Shell role="operator" onRefresh={() => { loadQueue(); loadDetail(selectedId); }} refreshDisabled={loading}>
@@ -259,7 +262,7 @@ export default function OperatorRequestsPage() {
             {selected ? <>
               <section className={styles.requestHero}>
                 <header><div><span>YÊU CẦU #{shortId(selected.request_id)}</span><h2>{selected.utterance}</h2></div><StatusPill value={selected.status} /></header>
-                <dl className={styles.requestFacts}><div><dt>Năng lượng cần</dt><dd>{formatNumber(canonical.required_energy_kwh)} kWh</dd></div><div><dt>Đầu nối</dt><dd>{canonical.connector_type || "Chưa có"}</dd></div><div><dt>Hạn hoàn tất</dt><dd>{formatDateTime(canonical.energy_deadline_at)}</dd></div><div><dt>Lựa chọn tài xế</dt><dd>{selectedStationId || "Chưa chọn"}</dd></div></dl>
+                <dl className={styles.requestFacts}><div><dt>Năng lượng cần</dt><dd>{formatNumber(canonical.required_energy_kwh)} kWh</dd></div><div><dt>Đầu nối</dt><dd>{canonical.connector_type || "Chưa có"}</dd></div><div><dt>Hạn hoàn tất</dt><dd>{formatDateTime(canonical.energy_deadline_at)}</dd></div><div><dt>Lựa chọn tài xế</dt><dd>{selectedStationName || (selectedStationId ? "Trạm đã chọn" : "Chưa chọn")}</dd></div></dl>
                 <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Xem chi tiết kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có phiên bản dữ liệu"}</code></details></div>
               </section>
               <ContextAssistant request={selected} onRequestUpdate={setSelected} />

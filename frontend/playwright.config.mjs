@@ -10,9 +10,8 @@ const python = fs.existsSync(venvPython) ? venvPython : "python";
 
 export default defineConfig({
   testDir: "./e2e",
-  // P8 primary surfaces replaced the legacy in-memory Driver/Operator flow.
-  // Historical specs remain as migration reference until P10 rewrites their
-  // fault/recovery coverage against durable requests and real station data.
+  // Active quality gate for the durable Driver/Operator surfaces. Historical
+  // in-memory specs remain outside the default match as migration references.
   testMatch: ["p8-primary-quality.spec.js"],
   fullyParallel: false,
   // Product demo state is shared by the browser and API; keep the default
@@ -35,7 +34,7 @@ export default defineConfig({
     {
       command: `${python} -m uvicorn src.product.main:app --host 127.0.0.1 --port 8000`,
       cwd: repoRoot,
-      url: "http://127.0.0.1:8000/api/product/snapshot",
+      url: "http://127.0.0.1:8000/health",
       timeout: 180_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,

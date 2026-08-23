@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -13,6 +14,13 @@ from src.product.persistence.repositories import ProductRepository, RequestRecor
 
 class RequestAccessError(LookupError):
     pass
+
+
+def _iso_utc(value: datetime) -> str:
+    """Serialize DB datetimes as unambiguous UTC, including SQLite's naive values."""
+
+    normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return normalized.isoformat().replace("+00:00", "Z")
 
 
 class DurableRequestService:
@@ -203,7 +211,7 @@ class DurableRequestService:
                     "role": turn.role,
                     "content": turn.content,
                     "ordinal": turn.ordinal,
-                    "created_at": turn.created_at.isoformat(),
+                    "created_at": _iso_utc(turn.created_at),
                 }
                 for turn in repository.list_turns(request_id)
             ]
@@ -396,7 +404,7 @@ class DurableRequestService:
                     "event_type": row.event_type,
                     "source": row.source,
                     "payload": dict(row.payload),
-                    "occurred_at": row.occurred_at.isoformat(),
+                    "occurred_at": _iso_utc(row.occurred_at),
                 }
                 for row in rows
                 if request_id is None or row.request_id == request_id
@@ -498,6 +506,6 @@ class DurableRequestService:
     @staticmethod
     def _payload(record: RequestRecord) -> dict[str, Any]:
         payload = asdict(record)
-        payload["created_at"] = record.created_at.isoformat()
-        payload["updated_at"] = record.updated_at.isoformat()
+        payload["created_at"] = _iso_utc(record.created_at)
+        payload["updated_at"] = _iso_utc(record.updated_at)
         return payload

@@ -7,41 +7,23 @@ import {
   CurrentDecision,
   StructuredRequestDisclosure,
 } from "../../components/driver/DriverCore";
-import {
-  ActionProposalArtifact,
-  DemoControls,
-  FaultNotice,
-  VerifiedDecisionRail,
-} from "../../components/driver/DriverWorkflow";
-import {
-  ChargingLifecycle,
-  VehicleLocationSetup,
-} from "../../components/driver/DriverIntegration";
+import { VehicleLocationSetup } from "../../components/driver/DriverIntegration";
 import { RecommendationOverlay } from "../../components/driver/RecommendationOverlay";
 import styles from "../../components/driver/DriverCore.module.css";
-import { productApi } from "../../lib/api";
 import {
   createDurableDriverRequest,
   continueDurableConversation,
   driverSessionApi,
   explainDurableOffer,
   listDurableDriverRequests,
-  resetDurableDriverDemo,
   setDurableDriverLocation,
   waitForDurableOptimization,
 } from "../../lib/driver-session";
 import {
-  agentMessageForResponse,
   buildStructuredUtterance,
-  currentOffersFromResponse,
   isWhyUtterance,
-  productResponseKind,
-  isRecoveryState,
   stationName,
 } from "../../lib/driver-view-model.mjs";
-
-// Product compatibility keys covered elsewhere: Travel, Estimated arrival, Charging start,
-// Estimated completion, workflow_steps, non-binding.
 
 const INITIAL_STRUCTURED_REQUEST = {
   energy: "20",
@@ -72,11 +54,8 @@ export default function DriverPage() {
   const [operation, setOperation] = useState(null);
   const [error, setError] = useState("");
   const [lastAttempt, setLastAttempt] = useState(null);
-  const [pendingChoice, setPendingChoice] = useState(null);
-  const [announcement, setAnnouncement] = useState("");
   const [locationResult, setLocationResult] = useState(null);
   const [selectedMapStationId, setSelectedMapStationId] = useState(null);
-  const [resetToken, setResetToken] = useState(0);
   const [activeRequestId, setActiveRequestId] = useState(null);
   const [durableRequest, setDurableRequest] = useState(null);
   const [requestHistory, setRequestHistory] = useState([]);
@@ -92,42 +71,23 @@ export default function DriverPage() {
     ]);
   }, []);
 
-  const applyProductResult = useCallback((result) => {
-    const offers = currentOffersFromResponse(result);
-    setData((previous) => ({
-      ...(previous || {}),
-      request: result.request || null,
-      offers,
-      reply: result.reply ?? result.outcome?.reply ?? null,
-      clarification: result.clarification ?? null,
-      verdict: result.verdict ?? result.outcome?.verdict ?? null,
-    }));
-    return offers;
-  }, []);
-
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     setInitializing(true);
     setError("");
     try {
-      const [snapshot, requestHistory] = await Promise.all([
-        productApi("/api/product/snapshot"),
-        listDurableDriverRequests(),
-      ]);
+      const requestHistory = await listDurableDriverRequests();
       if (sequence !== requestSequence.current) return;
       const latestDurable = requestHistory.at(-1) || null;
       const persistedOffers = latestDurable?.projection?.offers || [];
       const persistedLocation = latestDurable?.projection?.location_result || null;
       setRequestHistory(requestHistory);
-      const currentRequest = snapshot.request?.request_id === latestDurable?.request_id
-        ? snapshot.request
-        : latestDurable;
+      const currentRequest = latestDurable;
       setActiveRequestId(currentRequest?.request_id || null);
       setDurableRequest(latestDurable);
       setData({
-        ...snapshot,
         request: currentRequest,
-        offers: latestDurable ? persistedOffers : (currentRequest === snapshot.request ? snapshot.offers : []),
+        offers: persistedOffers,
       });
       if (persistedLocation) {
         setLocationResult({ ...persistedLocation, offers: persistedOffers });
@@ -219,8 +179,6 @@ export default function DriverPage() {
       setLocationResult(null);
       setSelectedMapStationId(null);
     }
-    if (!why) setPendingChoice(null);
-    setAnnouncement("");
     setBusy(true);
     setOperation(nextOperation);
     setError("");
@@ -271,7 +229,6 @@ export default function DriverPage() {
     if (busy) return;
     if (appendUser) appendMessage("driver", `Chọn ${stationName(stationId)}`, "acceptance");
     const sequence = ++requestSequence.current;
-    setPendingChoice(stationId);
     setBusy(true);
     setOperation("acceptance");
     setError("");
@@ -279,24 +236,20 @@ export default function DriverPage() {
     try {
       const requestId = request?.request_id || activeRequestId;
       if (!requestId) throw new Error("Chưa có yêu cầu sạc hiện hành để chọn trạm.");
-      if (durableRequest?.request_id === requestId) {
-        const persistedSelection = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}/selection`, {
-          method: "POST",
-          headers: { "Idempotency-Key": `selection-${requestId}-${stationId}-${durableRequest.version}` },
-          body: JSON.stringify({ station_id: stationId, expected_version: durableRequest.version }),
-        });
-        setDurableRequest(persistedSelection);
-        setRequestHistory((current) => current.map((item) => (
-          item.request_id === persistedSelection.request_id ? persistedSelection : item
-        )));
-      }
-      const result = await productApi(`/api/product/driver/requests/${requestId}/accept`, {
+      if (durableRequest?.request_id !== requestId) throw new Error("Yêu cầu hiện tại chưa được đồng bộ.");
+      const persistedSelection = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}/selection`, {
         method: "POST",
-        body: JSON.stringify({ utterance: `Accept ${stationId}` }),
+        headers: { "Idempotency-Key": `selection-${requestId}-${stationId}-${durableRequest.version}` },
+        body: JSON.stringify({ station_id: stationId, expected_version: durableRequest.version }),
       });
       if (sequence !== requestSequence.current) return;
-      const offers = applyProductResult(result);
-      appendMessage("agent", agentMessageForResponse(result, offers), productResponseKind(result));
+      const persistedOffers = persistedSelection.projection?.offers || [];
+      setDurableRequest(persistedSelection);
+      setRequestHistory((current) => current.map((item) => (
+        item.request_id === persistedSelection.request_id ? persistedSelection : item
+      )));
+      setData({ request: persistedSelection, offers: persistedOffers });
+      appendMessage("agent", `Đã ghi nhận lựa chọn ${stationName(stationId)}. Hệ thống sẽ kiểm tra lại nếu dữ liệu vận hành thay đổi.`, "acceptance");
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
@@ -306,7 +259,6 @@ export default function DriverPage() {
       if (sequence === requestSequence.current) {
         setBusy(false);
         setOperation(null);
-        setPendingChoice(null);
       }
     }
   }
@@ -385,79 +337,6 @@ export default function DriverPage() {
     }
   }
 
-  async function runChargingAction(action, payload) {
-    if (busy || !request?.request_id) return;
-    const sequence = ++requestSequence.current;
-    setBusy(true);
-    setOperation(`charging-${action}`);
-    setError("");
-    setLastAttempt(null);
-    try {
-      const endpoint = action === "observe" ? "observation" : action;
-      const result = await productApi(`/api/product/driver/requests/${request.request_id}/charging/${endpoint}`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      const snapshot = await productApi("/api/product/snapshot");
-      if (sequence !== requestSequence.current) return;
-      setData(snapshot);
-      const actionLabels = { admit: "mở phiên sạc", connect: "kết nối xe", observe: "cập nhật phiên sạc", depart: "xác nhận xe rời đi", fault: "ghi nhận lỗi bộ sạc" };
-      appendMessage("agent", `Hệ thống vận hành đã ${actionLabels[action] || "cập nhật trạng thái"}.`, "response");
-      if (result.session?.phase === "BLOCKED_BY_FAULT") setAnnouncement("Lỗi bộ sạc đã làm gián đoạn phiên. P-036 đang hiển thị phương án khôi phục hiện tại.");
-    } catch (requestError) {
-      if (sequence !== requestSequence.current) return;
-      setError(requestError instanceof Error ? requestError.message : "Hệ thống vận hành không thể cập nhật trạng thái này.");
-      setLastAttempt({ type: "refresh" });
-    } finally {
-      if (sequence === requestSequence.current) {
-        setBusy(false);
-        setOperation(null);
-      }
-    }
-  }
-
-  async function runDemoAction(action) {
-    if (busy || initializing) return;
-    const sequence = ++requestSequence.current;
-    setBusy(true);
-    setOperation(action);
-    setError("");
-    setAnnouncement("");
-    setPendingChoice(null);
-    setLastAttempt(null);
-    try {
-      const result = await productApi("/api/product/demo/control", {
-        method: "POST",
-        body: JSON.stringify({ action }),
-      });
-      if (sequence !== requestSequence.current) return;
-      setData(result);
-      if (action === "reset") {
-        await resetDurableDriverDemo();
-        setActiveRequestId(null);
-        setDurableRequest(null);
-        setRequestHistory([]);
-        setMessages([]);
-        setInput("");
-        setLocationResult(null);
-        setSelectedMapStationId(null);
-        setResetToken((value) => value + 1);
-        setLastAttempt(null);
-        setAnnouncement("Dữ liệu thử nghiệm đã được đặt lại. Không còn yêu cầu, phương án, lựa chọn hoặc đề xuất hiện tại.");
-      }
-    } catch (requestError) {
-      if (sequence !== requestSequence.current) return;
-      setData((previous) => clearedBusinessState(previous));
-      setError(`${requestError instanceof Error ? requestError.message : "Không thể cập nhật dữ liệu thử nghiệm."} Hãy tải lại trạng thái hiện tại; hệ thống sẽ không tự chạy lại thao tác trước.`);
-      setLastAttempt({ type: "refresh" });
-    } finally {
-      if (sequence === requestSequence.current) {
-        setBusy(false);
-        setOperation(null);
-      }
-    }
-  }
-
   function handleRetry() {
     if (!lastAttempt || busy) return;
     if (lastAttempt.type === "refresh") {
@@ -519,7 +398,6 @@ export default function DriverPage() {
     if (Array.isArray(request?.current_verified_alternatives)) return request.current_verified_alternatives;
     return [];
   }, [data?.offers, request?.current_verified_alternatives]);
-  const recoveryActive = operation === "fault" || isRecoveryState(data, request);
   const conversationNeedsInput = Boolean(
     durableRequest?.projection?.conversation_context?.missing_fields?.length
   );
@@ -532,14 +410,7 @@ export default function DriverPage() {
     || offers.length
     || ["SUBMITTED", "OPTIMIZING", "REVALIDATING"].includes(durableRequest?.status)
   );
-  const activeCharging = (data?.charging_sessions || []).find((item) => item.request_id === request?.request_id) || null;
-  const hasDecisionContent = Boolean(
-    recoveryActive
-    || hasOperationalRequest
-    || request?.projection?.selection_intent?.station_id
-    || request?.proposal
-    || activeCharging
-  );
+  const hasDecisionContent = hasOperationalRequest && !offers.length;
 
   useEffect(() => {
     if (offers.length) setSetupExpanded(false);
@@ -571,7 +442,6 @@ export default function DriverPage() {
   return (
     <Shell role="driver" onRefresh={refresh} refreshDisabled={interactionDisabled}>
       <div className={styles.driverPage}>
-        <div className={styles.srOnly} role="status" aria-live="polite">{announcement}</div>
         <header className={styles.pageHeader}>
           <div>
             <span className="eyebrow">DÀNH CHO NGƯỜI LÁI · PHƯƠNG ÁN SẠC HIỆN TẠI</span>
@@ -599,7 +469,7 @@ export default function DriverPage() {
           </div>
         )}
 
-        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""} ${offers.length && !recoveryActive ? styles.resultReadyLayout : ""} ${!hasDecisionContent ? styles.draftLayout : ""}`}>
+        <div className={`${styles.driverLayout} ${offers.length ? styles.resultReadyLayout : ""} ${!hasDecisionContent ? styles.draftLayout : ""}`}>
           <div className={styles.conversationArea}>
             {offers.length && !setupExpanded ? (
               <section className={styles.collapsedSetup}>
@@ -610,7 +480,6 @@ export default function DriverPage() {
               <VehicleLocationSetup
                 onLocationRecommendation={submitLocationRecommendation}
                 disabled={interactionDisabled}
-                resetToken={resetToken}
                 conversationDraft={conversationDraft}
               />
             )}
@@ -618,30 +487,9 @@ export default function DriverPage() {
           </div>
 
           {hasDecisionContent && <div className={styles.decisionArea}>
-            <FaultNotice snapshot={data} request={request} offers={offers} operation={operation} />
-            {((!offers.length && !conversationNeedsInput && hasOperationalRequest) || recoveryActive) && (
+            {!conversationNeedsInput && (
               <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
             )}
-            {((!offers.length && !conversationNeedsInput && hasOperationalRequest) || recoveryActive || request?.projection?.selection_intent?.station_id) && (
-              <VerifiedDecisionRail
-                snapshot={data}
-                request={request}
-                offers={offers}
-                operation={operation}
-                pendingStationId={pendingChoice}
-              />
-            )}
-            <ActionProposalArtifact
-              request={request}
-              offers={offers}
-              hiddenDuringMutation={["fault", "reset"].includes(operation)}
-            />
-            <ChargingLifecycle
-              request={request}
-              charging={activeCharging}
-              onAction={runChargingAction}
-              busy={interactionDisabled}
-            />
           </div>}
 
         </div>
@@ -655,15 +503,7 @@ export default function DriverPage() {
           onFocusStation={setSelectedMapStationId}
           onWhy={explainOffer}
           onAccept={acceptOffer}
-          recovery={recoveryActive}
-        />
-        <DemoControls
-          mode={data?.mode}
-          hasRequest={Boolean(request)}
-          hasActiveSession={Boolean(activeCharging?.session)}
-          disabled={interactionDisabled}
-          onFault={() => runDemoAction("fault")}
-          onReset={() => runDemoAction("reset")}
+          recovery={durableRequest?.status === "SELECTION_REQUIRES_REVIEW"}
         />
       </div>
     </Shell>

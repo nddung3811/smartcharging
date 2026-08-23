@@ -238,9 +238,9 @@ class PendingApproval:
     def __post_init__(self) -> None:
         if not self.approval_id or not self.request_id or not self.constraint_name:
             raise AgentFoundationError("pending approval identity must not be empty")
-        if not isinstance(self.old_value, (str, int, float, bool, tuple)):
+        if not isinstance(self.old_value, str | int | float | bool | tuple):
             raise AgentFoundationError("pending approval old value is not typed")
-        if not isinstance(self.proposed_value, (str, int, float, bool, tuple)):
+        if not isinstance(self.proposed_value, str | int | float | bool | tuple):
             raise AgentFoundationError("pending approval proposed value is not typed")
         _validate_constraint_value(self.old_value, "pending approval old value")
         _validate_constraint_value(self.proposed_value, "pending approval proposed value")

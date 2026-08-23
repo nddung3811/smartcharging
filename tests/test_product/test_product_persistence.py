@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,16 @@ from sqlalchemy import inspect
 
 from src.product.persistence import DurableRequestService, ProductRepository, database_from_url
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
+from src.product.persistence.service import _iso_utc
 
 
 def sqlite_url(path: Path) -> str:
     return f"sqlite:///{path.as_posix()}"
+
+
+def test_api_datetime_serialization_is_unambiguous_utc() -> None:
+    assert _iso_utc(datetime(2026, 8, 24, 5, 19)) == "2026-08-24T05:19:00Z"
+    assert _iso_utc(datetime(2026, 8, 24, 12, 19, tzinfo=timezone(timedelta(hours=7)))) == "2026-08-24T05:19:00Z"
 
 
 def test_two_requests_survive_database_recreation(tmp_path: Path) -> None:

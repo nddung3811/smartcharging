@@ -1110,7 +1110,7 @@ Chạy ổn định trong topology deploy nhiều process với dependency thậ
 
 ## P10 — Final E2E, demo evidence và closeout
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS` — application closeout đã có live evidence; production closeout vẫn chờ staging gate tại `D-027`.
 
 ### Mục tiêu
 
@@ -1121,12 +1121,12 @@ Chứng minh sản phẩm hoàn chỉnh, cập nhật tài liệu và loại b�
 - [ ] `P10-01` Full clean-database E2E Driver A + Driver B + Operator.
 - [ ] `P10-02` Fault/reoptimization/fresh acceptance E2E.
 - [ ] `P10-03` Refresh/reload/backend restart/multi-worker E2E.
-- [ ] `P10-04` Cost/time explanation evidence review.
-- [ ] `P10-05` Same-snapshot policy comparison review.
-- [ ] `P10-06` Desktop/mobile screenshots và live demo script.
-- [ ] `P10-07` Full Python/frontend/E2E/accessibility/performance gates.
-- [ ] `P10-08` Update architecture, Product docs, deployment docs và README.
-- [ ] `P10-09` Mark superseded docs và remove dead demo path.
+- [x] `P10-04` Cost/time explanation evidence review.
+- [x] `P10-05` Same-snapshot policy comparison review.
+- [x] `P10-06` Desktop/mobile screenshots và live demo script.
+- [x] `P10-07` Full Python/frontend/E2E/accessibility/performance gates (local/application gate; production topology vẫn theo D-027).
+- [x] `P10-08` Update architecture, Product docs, deployment docs và README.
+- [x] `P10-09` Mark superseded docs và remove dead demo path.
 - [ ] `P10-10` Final risk acceptance và Product Owner review.
 
 ### Final demo acceptance flow
@@ -1505,6 +1505,28 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: `P9-02`, `P9-07`, `P9-08` giữ unchecked; P10 application/demo verification có thể chuẩn bị nhưng final production closeout không được COMPLETE nếu chưa có staging evidence/waiver.
 - Status: Open external environment blocker.
 
+### D-028 — SQLite trả datetime không timezone làm UI lệch ngày/giờ
+
+- Date: `2026-08-24`.
+- Found during phase/task: P10 live Driver → Operator review.
+- Severity: High cho deadline/timeline Driver và Operator.
+- Evidence: timestamp `created_at` đọc từ SQLite mất `tzinfo`, chuỗi ISO không có offset khiến browser hiểu là giờ local và hiển thị lệch 7 giờ.
+- Impact: request vừa tạo lúc `05:19` có thể hiển thị `22:19` ngày trước, làm sai nhận thức realtime.
+- Decision: chuẩn hóa mọi timestamp persistence projection sang UTC có hậu tố `Z`; thêm regression test cho request, turn và event.
+- Plan change: P10-03/P10-07.
+- Status: Fixed and covered by persistence tests.
+
+### D-029 — `next dev` và `next build` không được dùng chung `.next`
+
+- Date: `2026-08-24`.
+- Found during phase/task: P10 E2E rerun.
+- Severity: Medium; process/test contamination, không phải product defect.
+- Evidence: build trong khi dev server đang chạy làm dev runtime thiếu chunk `./589.js`; 4 E2E fail trước assertion. Sau khi dừng dev, xóa đúng `frontend/.next`, build sạch và khởi động lại, `5/5` E2E pass.
+- Impact: có thể tạo false negative và làm phiên demo local lỗi cho đến khi clean build.
+- Decision: ghi rõ thứ tự stop → clean build → restart trong README; không chạy dev/build đồng thời trên cùng worktree.
+- Plan change: P10-07/P10-08.
+- Status: Fixed process and verified.
+
 ---
 
 ## 16. Decision log
@@ -1584,6 +1606,9 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-053` | 2026-08-24 | P8-08 legacy isolation | active Playwright quality + durable detail Browser/API audit | `5 passed`; detail route calls only scoped v2 request/events, mobile has no overflow; request detail bundle reduced from `6.4 kB / 118 kB` to `2.73 kB / 114 kB`; production build 10 routes | P8 working tree |
 | `E-054` | 2026-08-24 | P9 topology/security foundation | targeted backend tests + ruff + frontend unit/lint/build + Compose config | backend focused gates pass except one pre-existing stale P8 copy assertion in broader Product MVP file; targeted auth/config/health tests `25 passed`; frontend `33 passed`, lint and 11-route build pass; Compose validates with non-secret placeholders | P9 working tree |
 | `E-055` | 2026-08-24 | P9 dependency health/recovery tooling | migration, heartbeat, backup safety, metrics and local concurrency tests | `26 passed` persistence/health/backup suite; Alembic up/down includes service heartbeat table; 100 requests at concurrency 8 persisted 100 unique IDs, submit median `14.83 ms`, p95 `955.47 ms`, read p95 `0.44 ms` on serialized local SQLite; Docker/PostgreSQL/OSRM staging gate unavailable per D-027 | P9 working tree |
+| `E-056` | 2026-08-24 | P10-04/P10-05 live product review | Browser Driver → durable API → worker → Operator | request `cd4624c8-d16d-49ec-9221-f9f490f59719`: 10 candidates, 3 verified offers, selected Times City persisted after reload; explanation stayed evidence-bound; Operator showed same request, selection, 4-policy comparison and 6 events | P10 working tree |
+| `E-057` | 2026-08-24 | P10-06 responsive visual evidence | Browser review at 1440×1000 and 390×844 | Driver and Operator had no horizontal overflow; recommendation overlay, map, detail modal and queue remained usable; four screenshots in `docs/ui_ux/evidence/p10/` | P10 working tree |
+| `E-058` | 2026-08-24 | P10-03/P10-07 final local regression | full pytest + ruff + frontend unit/lint/clean build + Playwright | Python `1022 passed` (1 upstream deprecation warning); ruff pass; frontend `33 passed`, lint pass, 10-route production build pass; active E2E `5 passed` for accessibility, responsive, keyboard, reconnect and durable request detail independence; UTC `Z` regression covers request/turn/event | P10 working tree |
 
 ---
 

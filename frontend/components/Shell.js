@@ -10,7 +10,6 @@ const NAV_ITEMS = {
     ["/operator/requests", "Yêu cầu", "request"],
     ["/operator/stations", "Trạm sạc", "station"],
     ["/operator/events", "Sự kiện", "events"],
-    ["/operator/simulation", "Phòng mô phỏng", "dashboard"],
   ],
   driver: [["/driver", "Yêu cầu sạc", "charge"]],
 };
@@ -32,7 +31,6 @@ function Icon({ name }) {
 export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   const pathname = usePathname();
   const operator = role === "operator";
-  const simulation = operator && pathname.startsWith("/operator/simulation");
   const links = operator ? NAV_ITEMS.operator : NAV_ITEMS.driver;
   const [canLogout, setCanLogout] = useState(false);
   useEffect(() => setCanLogout(operator && Boolean(getOperatorToken())), [operator]);
@@ -45,7 +43,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       </Link>
       <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        <span className="live-indicator"><i aria-hidden="true" />{simulation ? "Phòng mô phỏng" : "Dữ liệu đã lưu"}</span>
+        <span className="live-indicator"><i aria-hidden="true" />Dữ liệu đã lưu</span>
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
         {canLogout && <button type="button" className="quiet-button" onClick={() => { clearOperatorToken(); window.location.assign("/operator/login"); }}><span>Đăng xuất</span></button>}
         <nav aria-label="Chuyển giao diện">
@@ -73,7 +71,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
               </Link>
             ))}
           </nav>
-          <div className="sidebar-foot"><span><i aria-hidden="true" />Dữ liệu vận hành đã lưu</span><small>Kịch bản thử nghiệm được tách riêng trong Phòng mô phỏng</small></div>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Dữ liệu vận hành đã lưu</span><small>So sánh chính sách dùng cùng dữ liệu của yêu cầu đang chọn</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>
