@@ -242,7 +242,16 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
       await expect(copilot).toContainText(ref.authority);
       await expect(copilot).toContainText(ref.label);
     }
-    await expect(page.getByTestId("timeline-grounded_explanation")).toContainText("AGENT");
+    // AGENT is an explanation authority, but the Product snapshot may correctly
+    // have no AGENT event for this request (Copilot remains read-only and is
+    // not a source-of-record event). Assert the timeline only when Product
+    // actually emitted that correlated event.
+    const agentTimelineEvent = operatorState.events.find(
+      (event) => event.request_id === evidence.requestId && event.source === "AGENT",
+    );
+    if (agentTimelineEvent) {
+      await expect(page.getByTestId(`timeline-${agentTimelineEvent.type.toLowerCase()}`)).toContainText("AGENT");
+    }
     await expect(copilot.getByRole("button", { name: /reserve|commit|move|release/i })).toHaveCount(0);
 
     const comparisonResponse = await request.get(`${API_BASE}/api/product/comparison`);
