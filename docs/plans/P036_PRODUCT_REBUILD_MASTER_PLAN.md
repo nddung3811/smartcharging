@@ -14,7 +14,7 @@
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P0 — Khóa baseline và hợp đồng migration` |
-| Trạng thái phase hiện hành | `PENDING` |
+| Trạng thái phase hiện hành | `IN_PROGRESS` |
 | Việc tiếp theo duy nhất | `P0-01 — Chạy và ghi baseline đầy đủ trước khi đổi kiến trúc` |
 | Phase hoàn thành gần nhất | Chưa có phase triển khai nào hoàn thành theo kế hoạch này |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
@@ -720,7 +720,7 @@ Nếu field thiếu, explanation phải nói thiếu dữ liệu thay vì suy di
 
 ## P0 — Khóa baseline và hợp đồng migration
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -728,14 +728,14 @@ Tạo baseline tái lập, xác nhận contract cần giữ và khóa đường 
 
 ### Tasks
 
-- [ ] `P0-01` Chạy full Python tests, frontend unit/lint/build và E2E khả dụng; ghi command, duration, pass/fail.
-- [ ] `P0-02` Tạo state ownership inventory: request/offer/proposal/runtime/event/conversation.
-- [ ] `P0-03` Chốt API v2 schemas và compatibility window cho API cũ.
-- [ ] `P0-04` Chốt PostgreSQL/SQLite repository contract và migration strategy.
-- [ ] `P0-05` Chụp screenshot baseline Driver/Operator desktop/mobile bằng Chrome.
-- [ ] `P0-06` Reproduce và điều tra test location optimization bị flaky trong full suite.
-- [ ] `P0-07` Ghi ADR cho job queue bằng PostgreSQL và SSE/poll fallback.
-- [ ] `P0-08` Đánh dấu UI docs cũ là historical target nếu mâu thuẫn, chưa xóa acceptance evidence hữu ích.
+- [x] `P0-01` Chạy full Python tests, frontend unit/lint/build và E2E khả dụng; ghi command, duration, pass/fail.
+- [x] `P0-02` Tạo state ownership inventory: request/offer/proposal/runtime/event/conversation.
+- [x] `P0-03` Chốt API v2 schemas và compatibility window cho API cũ.
+- [x] `P0-04` Chốt PostgreSQL/SQLite repository contract và migration strategy.
+- [x] `P0-05` Chụp screenshot baseline Driver/Operator desktop/mobile bằng Chrome.
+- [x] `P0-06` Reproduce và điều tra test location optimization bị flaky trong full suite.
+- [x] `P0-07` Ghi ADR cho job queue bằng PostgreSQL và SSE/poll fallback.
+- [x] `P0-08` Đánh dấu UI docs cũ là historical target nếu mâu thuẫn, chưa xóa acceptance evidence hữu ích.
 
 ### Quality gate
 
@@ -746,9 +746,9 @@ Tạo baseline tái lập, xác nhận contract cần giữ và khóa đường 
 
 ### Phase completion record
 
-- Started at: —
+- Started at: `2026-08-24`
 - Completed at: —
-- Base commit: —
+- Base commit: `4647135`
 - Completion commit: —
 - Evidence IDs: —
 - Remaining risks: —
@@ -1094,7 +1094,7 @@ Một task chỉ được check khi:
 | `R-007` | SSE disconnect làm UI stale | Medium | Cursor reconnect + polling fallback + freshness marker | P4/P8 | Open |
 | `R-008` | SQLite behavior lệch PostgreSQL | High | PostgreSQL CI/integration tests for lock/job/migration | P1/P4 | Open |
 | `R-009` | Old UI docs khiến agent khôi phục A/B/C/Scenario layout | High | Source priority + superseded notices | P0/P10 | Open |
-| `R-010` | Test optimization flaky dưới full-suite load | High | Reproduce/profile, deterministic budgets, no blind timeout increase | P0 | Open |
+| `R-010` | Test optimization flaky dưới full-suite load | High | Full suite pass + focused 5/5; tiếp tục giữ deterministic budgets, không tăng timeout mù | P0/P3 | Monitoring |
 | `R-011` | Public geocoder/OSRM rate or network failure | Medium | Self-host/private endpoints in prod, truthful degraded UI | P3/P9 | Open |
 | `R-012` | Reset demo xóa nhầm dữ liệu | Critical | Explicit scoped reset, confirmation, environment guard | P1/P2/P9 | Open |
 | `R-013` | Conversation growth tăng cost/latency | Medium | Summary + recent turns + bounded retrieval | P7 | Open |
@@ -1174,17 +1174,72 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P5.
 - Status: Open.
 
+### D-006 — Màu Driver/Operator không đạt WCAG AA
+
+- Date: `2026-08-24`.
+- Found during phase/task: P0-01 Chrome E2E accessibility.
+- Severity: High.
+- Evidence: Driver author label contrast `4.18:1`; nhiều Operator action/label chỉ `2.74–4.46:1` trong axe output.
+- Impact: nội dung khó đọc và hai accessibility tests fail.
+- Decision: dùng token màu semantic có contrast gate; không giữ xanh nhạt làm text/action trên nền trắng.
+- Plan change: P5/P6/P8.
+- Status: Open.
+
+### D-007 — Location E2E phụ thuộc routing provider nhưng chưa có degraded contract đủ nhanh
+
+- Date: `2026-08-24`.
+- Found during phase/task: P0-01 Chrome E2E.
+- Severity: High.
+- Evidence: cả browser-location và address-location chờ `2.1m` rồi fail khi không có `P036_OSRM_BASE_URL` khả dụng.
+- Impact: người dùng đã chọn được vị trí nhưng không nhận kết quả/map; demo trông như treo.
+- Decision: P3 bổ sung provider health, timeout có giới hạn và degraded UI trung thực; E2E dùng OSRM local/mock contract miễn phí.
+- Plan change: P3-04/P3-05/P3-08/P9.
+- Status: Open.
+
+### D-008 — Reset liên vai chưa ổn định
+
+- Date: `2026-08-24`.
+- Found during phase/task: P0-01 Chrome E2E.
+- Severity: Critical.
+- Evidence: cross-role reset timeout `3.0m`; final acceptance reset/repeat fail `1.6m`.
+- Impact: đúng nhóm lỗi reload/làm mới không đồng bộ mà Product Owner đã quan sát.
+- Decision: reset phải là command có scope/idempotency, không phải refresh; persistence tests phải bao phủ Driver và Operator cùng projection.
+- Plan change: P1-07/P1-09/P2-08/P8.
+- Status: Open.
+
+### D-009 — Operator Copilot interaction có selector/state không ổn định
+
+- Date: `2026-08-24`.
+- Found during phase/task: P0-01 Chrome E2E.
+- Severity: High.
+- Evidence: keyboard test và transport-failure test chờ nút `Hỏi Copilot` tới timeout.
+- Impact: trợ lý không thể tin cậy bằng bàn phím hoặc khi mạng lỗi.
+- Decision: tách selected context, enabled state và transport state; redesign chat nhiều lượt có test keyboard/network rõ ràng.
+- Plan change: P6/P7/P8.
+- Status: Open.
+
+### D-010 — Driver tablet overflow và visual baseline đã lỗi thời
+
+- Date: `2026-08-24`.
+- Found during phase/task: P0-01 Chrome E2E.
+- Severity: High.
+- Evidence: viewport `768×1024` có `scrollWidth=800`; ba visual tests sai kích thước/hierarchy.
+- Impact: tablet có cuộn ngang; snapshot không còn bảo vệ đúng target UI.
+- Decision: sửa responsive structure ở P5, sau review mới cập nhật golden snapshots.
+- Plan change: P5/P8.
+- Status: Open.
+
 ---
 
 ## 16. Decision log
 
 | ID | Date | Decision | Rationale | Status |
 | --- | --- | --- | --- | --- |
-| `ADR-001` | 2026-08-24 | PostgreSQL production, SQLite chỉ local/test | Durable multi-worker state | Proposed; khóa ở P0 |
-| `ADR-002` | 2026-08-24 | SQLAlchemy 2 + Alembic | Repository/migration portability | Proposed; khóa ở P0 |
-| `ADR-003` | 2026-08-24 | PostgreSQL job table trước Redis | Ít hạ tầng cho MVP, durable | Proposed; benchmark ở P4 |
-| `ADR-004` | 2026-08-24 | SSE + polling fallback | One-way realtime phù hợp dashboard | Proposed; khóa ở P0 |
-| `ADR-005` | 2026-08-24 | API v2 + compatibility window | Migration nhỏ, tránh big-bang | Proposed; khóa ở P0 |
+| `ADR-001` | 2026-08-24 | PostgreSQL production, SQLite chỉ local/test | Durable multi-worker state | Accepted in `ADR-009-PRODUCT_DURABILITY_AND_REALTIME.md` |
+| `ADR-002` | 2026-08-24 | SQLAlchemy 2 + Alembic | Repository/migration portability | Accepted in `ADR-009-PRODUCT_DURABILITY_AND_REALTIME.md` |
+| `ADR-003` | 2026-08-24 | PostgreSQL job table trước Redis | Ít hạ tầng cho MVP, durable | Accepted for P4 benchmark |
+| `ADR-004` | 2026-08-24 | SSE + polling fallback | One-way realtime phù hợp dashboard | Accepted in `ADR-009-PRODUCT_DURABILITY_AND_REALTIME.md` |
+| `ADR-005` | 2026-08-24 | API v2 + compatibility window | Migration nhỏ, tránh big-bang | Accepted in `PRODUCT_API_V2_CONTRACT.md` |
 | `ADR-006` | 2026-08-24 | Recommendation Overlay cho Driver | Đưa decision lên trên fold | Approved direction |
 | `ADR-007` | 2026-08-24 | Request queue là focal Operator surface | Phù hợp công việc điều phối thật | Approved direction |
 | `ADR-008` | 2026-08-24 | LLM diễn giải, không quyết feasibility | Giữ canonical authority | Approved invariant |
@@ -1203,6 +1258,11 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-003` | 2026-08-24 | Driver review | Chrome inspect + refresh click | Connected; refresh worked; no request present | `79df0a8` |
 | `E-004` | 2026-08-24 | Operator review | Chrome full-page inspect | A/B/C layout; Scenario and Comparison errors visible | `79df0a8` |
 | `E-005` | 2026-08-24 | UX exploration | Interactive Operator concept outside repo | Desktop/mobile concept reviewed; not implementation | no repo change |
+| `E-006` | 2026-08-24 | P0-01 | `uv run pytest -q` | `962 passed, 1 warning` in `420.86s` | `4647135` + P0 docs |
+| `E-007` | 2026-08-24 | P0-01 | frontend unit + lint + build | `26 passed`; lint pass; 8-route production build pass | `4647135` + P0 docs |
+| `E-008` | 2026-08-24 | P0-01 | isolated Chrome E2E, 1 worker, no retry | `23 passed, 12 mapped failures` in `22.8m`; see P0 baseline report | `4647135` + P0 docs |
+| `E-009` | 2026-08-24 | P0-05 | Chrome full-page capture at `1440×1000` and `390×844` | four verified Driver/Operator PNGs in `docs/ui_ux/baseline/p0/` | `4647135` + P0 docs |
+| `E-010` | 2026-08-24 | P0-06 | focused location regression repeated 5 times | `5/5 passed`, `13.06–13.41s`; prior flake not reproduced after full suite passed | `4647135` + P0 docs |
 
 ---
 

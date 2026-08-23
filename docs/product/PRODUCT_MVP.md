@@ -1,5 +1,7 @@
 # P-036 Product MVP
 
+> **Historical baseline — superseded for the active rebuild.** This document describes the in-memory MVP and remains useful for compatibility/history only. The active product target and execution state are defined in [`../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md`](../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md).
+
 ## Architecture
 
 The Product MVP composes a separate FastAPI app at `src.product.main:app`. It includes the unchanged canonical M2 routes and a narrow `/api/product` adapter surface. `ProductDemoService` keeps bounded in-memory conversation/demo state, reads typed `AuthoritativeNetworkState`, and invokes the existing M4 recommendation and M4.3 acceptance workflows. It exposes no reserve, commit, admit, release, move, or relocation endpoint.
