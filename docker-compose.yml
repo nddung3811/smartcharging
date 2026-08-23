@@ -8,6 +8,8 @@ services:
     environment:
       P036_LLM_MODE: deterministic
       P036_LLM_MODEL: gpt-4o-mini
+      # Private compose-network endpoint; no public OSRM production dependency.
+      P036_OSRM_BASE_URL: http://osrm:5000
     volumes:
       - ./data:/app/data
     restart: unless-stopped
@@ -16,6 +18,18 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+    depends_on:
+      osrm:
+        condition: service_started
+  osrm:
+    image: osrm/osrm-backend:v5.27.1
+    command: osrm-routed --algorithm mld /data/region.osrm
+    volumes:
+      # Prepared local dataset only; never commit OSM PBF or generated *.osrm files.
+      - ./osrm-data:/data:ro
+    expose:
+      - "5000"
+    restart: unless-stopped
   frontend:
     build:
       context: ./frontend

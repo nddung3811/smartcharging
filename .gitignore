@@ -62,6 +62,7 @@ coverage.xml
 
 # Docker
 docker-compose.override.yml
+osrm-data/
 
 # Node (frontend)
 node_modules/

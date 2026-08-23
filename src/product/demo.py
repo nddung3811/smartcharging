@@ -237,7 +237,7 @@ class ProductDemoService:
         registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH")
         self._station_registry = load_registry(Path(registry_path)) if registry_path else ()
         routing_url = os.getenv("P036_OSRM_BASE_URL")
-        self._routing_provider = routing_provider or (OSRMTableRoutingProvider(routing_url) if routing_url else None)
+        self._routing_provider = routing_provider or (OSRMTableRoutingProvider.from_environment(routing_url) if routing_url else None)
         self._vehicle_catalog = vehicle_catalog or VehicleCatalog()
         self._tariff_provider = tariff_provider or TariffProvider()
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
