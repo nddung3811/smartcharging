@@ -22,6 +22,7 @@ from src.network_offers.station_evaluator import evaluate_station
 from src.network_offers.validation import validate_and_prepare_reroute, validate_and_select_stations
 
 StationEvaluator = Callable[[EligibleStation, InitialNetworkRequest], StationOffer]
+_MAX_CONCURRENT_STATION_SOLVES = 2
 
 
 def recommend_initial_network(
@@ -66,10 +67,11 @@ def _coordinate(
     evaluator = evaluator_override or evaluate_station
     if evaluator_override is None and len(eligible_stations) > 1:
         # Each production evaluation builds an independent CVXPY model and
-        # reads an immutable station snapshot.  Keep the internal evaluator
-        # hook sequential because arbitrary test/instrumentation callbacks do
-        # not have a concurrency contract.
-        with ThreadPoolExecutor(max_workers=len(eligible_stations)) as executor:
+        # reads an immutable station snapshot. HiGHS uses native worker
+        # resources, so one worker per station can consume every station's
+        # fixed solver budget before an incumbent is found. Keep bounded
+        # parallelism; every station retains its own unchanged budget.
+        with ThreadPoolExecutor(max_workers=min(len(eligible_stations), _MAX_CONCURRENT_STATION_SOLVES)) as executor:
             station_results = tuple(
                 executor.map(lambda eligible: _evaluate_one(evaluator, eligible, request), eligible_stations)
             )

@@ -28,6 +28,14 @@ class RequestScopedRouter:
         )
 
 
+class RepresentativeRegistryRouter:
+    """Deterministic routing evidence for the real-registry-shaped regression."""
+
+    def route_table(self, latitude, longitude, destinations):
+        del latitude, longitude
+        return tuple(RoadRoute(station_id, 3.133, 5, "DETERMINISTIC_TABLE") for station_id, _, _ in destinations)
+
+
 def _write_two_station_registry(path: Path) -> None:
     path.write_text(
         '{"station_id":"S1","name":"S1","address":null,"latitude":21,"longitude":105,"connector_types":["CCS2"],"charger_count":1,"charger_power_kw":60,"site_power_kw":60,"province_code":null,"commune_name":null,"provenance":"VGreen","config_src":null,"connector_provenance":{"match_confidence":"P036_SIMULATED"}}\n'
@@ -108,6 +116,37 @@ def test_location_adapter_uses_requested_connector_count_and_site_cap() -> None:
     assert [charger.id for charger in state.station.chargers] == ["s-1", "s-2"]
     assert all(charger.connector_type is ConnectorType.CHADEMO for charger in state.station.chargers)
     assert state.station.site_power_cap_kw < sum(charger.max_power_kw for charger in state.station.chargers)
+
+
+def test_real_registry_shaped_location_candidate_reaches_verified_offer_and_charging_admission(
+    tmp_path: Path,
+) -> None:
+    registry = tmp_path / "representative-real-registry.jsonl"
+    registry.write_text(
+        '{"station_id":"vn-c-hno0024","name":"Vincom Center Bà Triệu","address":"Hầm B2, Vincom Center Bà Triệu, số 191, đường Bà Triệu","latitude":21.0114,"longitude":105.850021,"connector_types":["CCS2"],"charger_count":6,"charger_power_kw":30.0,"site_power_kw":107.0,"province_code":"HNO","commune_name":"Phường Hai Bà Trưng","provenance":"vinfast_official+evcs.vn","config_src":"OFFICIAL","connector_provenance":{"connector_type":"CCS2","match_confidence":"P036_SIMULATED","match_method":"simulation_configuration","source_name":"P-036"}}\n',
+        encoding="utf-8",
+    )
+    service = ProductDemoService(station_registry_path=str(registry), routing_provider=RepresentativeRegistryRouter())
+
+    payload = service.recommend_location(
+        "RQ-real-registry",
+        latitude=21.0285,
+        longitude=105.8542,
+        connector_type=ConnectorType.CCS2,
+        required_energy_kwh=5,
+        max_power_kw=50,
+        energy_deadline_minute=1080,
+        candidate_limit=1,
+    )
+
+    assert payload["candidate_count"] == 1
+    assert payload["candidates"][0]["station_id"] == "vn-c-hno0024"
+    assert payload["offers"][0]["status"] == "VERIFIED_FEASIBLE"
+    assert payload["offers"][0]["travel_time_min"] == 5
+    assert payload["offers"][0]["charger_power_kw"] == 30.0
+    assert payload["offers"][0]["station"]["site_power_kw"] == 107.0
+    assert service.accept("RQ-real-registry", "Accept vn-c-hno0024")["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
+    assert service.admit_charging("RQ-real-registry", 614)["session"]["station_id"] == "vn-c-hno0024"
 
 
 def test_stale_or_non_current_location_offer_is_rejected_and_fresh_offer_succeeds(tmp_path: Path) -> None:
