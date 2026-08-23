@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -100,9 +101,21 @@ def apply_message(state: StationRuntimeState, message: RuntimeObserved) -> Runti
     failure = _common_failure(state, message)
     if failure is not None:
         return RuntimeTransitionResult(False, failure, state)
+    if any(
+        isinstance(remaining, bool)
+        or not isinstance(remaining, int | float)
+        or not math.isfinite(remaining)
+        or remaining < 0
+        for remaining in message.observation.remaining_energy_kwh_by_request.values()
+    ):
+        return RuntimeTransitionResult(False, RuntimeFailureCode.INVALID_SESSION_DATA, state)
     if set(message.observation.remaining_energy_kwh_by_request) != {item.request_id for item in state.sessions}:
         return RuntimeTransitionResult(False, RuntimeFailureCode.INVALID_SESSION_DATA, state)
     synchronized = _synchronize(state, message.observation, message.occurred_minute)
+    try:
+        synchronized.validate()
+    except ValueError:
+        return RuntimeTransitionResult(False, RuntimeFailureCode.INVALID_SESSION_DATA, state)
     if isinstance(message, VehicleConnected):
         result = _connect(synchronized, message)
     elif isinstance(message, SessionAdmitted):
@@ -121,8 +134,12 @@ def apply_message(state: StationRuntimeState, message: RuntimeObserved) -> Runti
         result = RuntimeTransitionResult(True, None, _commit(synchronized, message.sequence, message.occurred_minute))
     if not result.applied:
         return RuntimeTransitionResult(False, result.code, state)
+    try:
+        result.state.validate()
+    except ValueError:
+        return RuntimeTransitionResult(False, RuntimeFailureCode.INVALID_SESSION_DATA, state)
     requalify_id: str | None = None
-    if isinstance(message, (VehicleRelocated, SessionRequalificationRequested)):
+    if isinstance(message, VehicleRelocated | SessionRequalificationRequested):
         requalify_id = message.request_id
     elif isinstance(message, ChargerRecovered):
         blocked = next(
@@ -142,6 +159,18 @@ def apply_message(state: StationRuntimeState, message: RuntimeObserved) -> Runti
 
 
 def _common_failure(state: StationRuntimeState, message: RuntimeObserved) -> RuntimeFailureCode | None:
+    if (
+        isinstance(message.occurred_minute, bool)
+        or not isinstance(message.occurred_minute, int)
+        or message.occurred_minute < 0
+        or isinstance(message.sequence, bool)
+        or not isinstance(message.sequence, int)
+        or message.sequence < 0
+        or isinstance(message.observation.observed_minute, bool)
+        or not isinstance(message.observation.observed_minute, int)
+        or message.observation.observed_minute < 0
+    ):
+        return RuntimeFailureCode.INVALID_SESSION_DATA
     expected = state.last_event_sequence + 1
     if message.sequence < expected:
         return RuntimeFailureCode.STALE_SEQUENCE

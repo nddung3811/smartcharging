@@ -53,6 +53,23 @@ def test_normal_driver_chat_and_acceptance_create_only_action_proposal() -> None
     assert "reservation" not in accepted["request"]["status"].lower()
 
 
+def test_fresh_product_recommendation_invokes_network_recommender_once() -> None:
+    service = ProductDemoService()
+    original = service._deterministic_recommender
+    calls = 0
+
+    def counting_recommender(*args: object) -> object:
+        nonlocal calls
+        calls += 1
+        return original(*args)  # type: ignore[arg-type]
+
+    service._recommender = counting_recommender  # type: ignore[assignment]
+    body = service.recommend("RQ-ONE-SOLVE", "I need 20 kWh before 18:00 and prefer Station C, CCS2.")
+
+    assert calls == 1
+    assert [offer["station_id"] for offer in body["offers"]] == ["station-b", "station-c", "station-a"]
+
+
 def test_current_proposal_is_bound_to_current_request_offer_and_source_version() -> None:
     client = _client()
     recommendation, acceptance = _create_current_proposal(client)
@@ -393,9 +410,14 @@ def test_actual_m3_to_m4_product_path_is_coherent(monkeypatch: pytest.MonkeyPatc
     assert all(offer["status"] == "VERIFIED_FEASIBLE" for offer in body["offers"])
     assert body["offers"][0]["economic"] == {
         "availability": "EVALUATED",
-        "estimated_procurement_cost": "2.000",
-        "currency": "TEST_CURRENCY",
+        "estimated_procurement_cost": "56000.000",
+        "currency": "VND",
         "provenance": "PURE_SYNTHETIC",
+        "tariff_provenance": "P036_SIMULATED",
+        "tariff_profile_id": "vn-demo-tou-economy",
+        "tariff_dataset_version": "p036-demo-v1",
+        "tariff_profile_version": "p036-demo-v1",
+        "tariff_period_at_start": "PEAK",
         "proof_state": "EVIDENCE_ONLY",
         "reason": None,
         "ranking_applied": True,
@@ -403,12 +425,21 @@ def test_actual_m3_to_m4_product_path_is_coherent(monkeypatch: pytest.MonkeyPatc
     }
     assert body["offers"][1]["station_id"] == "station-c"
     assert body["offers"][1]["preference"] == "PREFERRED"
-    assert body["offers"][1]["economic"]["estimated_procurement_cost"] == "4.000"
-    assert body["offers"][2]["economic"]["estimated_procurement_cost"] == "6.000"
-    assert canonical_slices["station-b"] == ((619, 629, 59.999999), (629, 644, 40.000001))
-    assert sum(power * (end - start) / 60 for start, end, power in canonical_slices["station-b"]) == pytest.approx(
-        20.0, abs=1e-6
-    )
+    assert body["offers"][1]["economic"]["estimated_procurement_cost"] == "64000.000"
+    assert body["offers"][2]["economic"]["estimated_procurement_cost"] == "72000.000"
+    assert set(canonical_slices) == {"station-a", "station-b", "station-c"}
+    for offer in body["offers"]:
+        slices = canonical_slices[offer["station_id"]]
+        assert slices == tuple(sorted(slices))
+        assert all(0 <= start < end <= 1080 and power > 0 for start, end, power in slices)
+        delivered = 0.0
+        derived_completion = None
+        for start, end, power in slices:
+            delivered += power * (end - start) / 60
+            if derived_completion is None and delivered >= 20.0 - 1e-6:
+                derived_completion = end
+        assert delivered == pytest.approx(20.0, abs=1e-6)
+        assert offer["completion_minute"] == derived_completion
 
 
 @pytest.mark.parametrize("utterance", ["hello", "reserve whatever"])
@@ -455,7 +486,7 @@ def test_valid_deterministic_charging_request_still_works() -> None:
     )
     assert body["verdict"] == "VERIFIED_FEASIBLE"
     assert body["offers"][0]["station_id"] == "station-b"
-    assert body["offers"][0]["economic"]["estimated_procurement_cost"] == "2.000"
+    assert body["offers"][0]["economic"]["estimated_procurement_cost"] == "56000.000"
     assert any(
         offer["station_id"] == "station-c" and offer["status"] == "VERIFIED_FEASIBLE" for offer in body["offers"]
     )

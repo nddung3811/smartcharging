@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from src.network_offers.contracts import (
     EligibleStation,
@@ -63,7 +64,17 @@ def _coordinate(
     evaluator_override: StationEvaluator | None,
 ) -> NetworkRecommendationResult:
     evaluator = evaluator_override or evaluate_station
-    station_results = tuple(_evaluate_one(evaluator, eligible, request) for eligible in eligible_stations)
+    if evaluator_override is None and len(eligible_stations) > 1:
+        # Each production evaluation builds an independent CVXPY model and
+        # reads an immutable station snapshot.  Keep the internal evaluator
+        # hook sequential because arbitrary test/instrumentation callbacks do
+        # not have a concurrency contract.
+        with ThreadPoolExecutor(max_workers=len(eligible_stations)) as executor:
+            station_results = tuple(
+                executor.map(lambda eligible: _evaluate_one(evaluator, eligible, request), eligible_stations)
+            )
+    else:
+        station_results = tuple(_evaluate_one(evaluator, eligible, request) for eligible in eligible_stations)
     diagnostics = tuple(_diagnostic(result) for result in station_results)
     verified = tuple(result for result in station_results if result.status is OfferStatus.VERIFIED_FEASIBLE)
     ranked = _rank_verified(verified, request)

@@ -15,6 +15,7 @@ from src.agents.m4.recommendation import RecommendationSettings
 from src.application.e2e import (
     RerouteE2EFlow,
     RerouteOfferSet,
+    RerouteRecommender,
     RerouteTurnInput,
     network_result_to_operations_event,
     runtime_transition_to_operations_event,
@@ -24,6 +25,7 @@ from src.data_pipeline.telemetry.ingestion import (
     ReconciliationResult,
     TelemetryIngestionOutcome,
 )
+from src.network_offers.coordinator import recommend_disrupted_session_reroute
 from src.runtime.models import RuntimePhase
 from src.runtime.transitions import ChargerFaulted, ChargerRecovered, RuntimeObserved, RuntimeTransitionResult
 
@@ -62,10 +64,12 @@ class RuntimeDisruptionBridge:
         owner: InMemoryAuthoritativeNetworkState,
         notification_service: ProactiveNotificationService,
         settings: RecommendationSettings | None = None,
+        reroute_recommender: RerouteRecommender = recommend_disrupted_session_reroute,
     ) -> None:
         self._owner = owner
         self._notification_service = notification_service
         self._settings = settings or RecommendationSettings(3, 5.0)
+        self._reroute_recommender = reroute_recommender
         self._handled_correlation_ids: set[str] = set()
 
     def handle_telemetry(self, outcome: TelemetryIngestionOutcome) -> RuntimeDisruptionResult:
@@ -95,7 +99,7 @@ class RuntimeDisruptionBridge:
             return RuntimeDisruptionResult(correlation_id, RuntimeWorkflowStatus.NOT_TRIGGERED, transition, source=source)
         if correlation_id in self._handled_correlation_ids:
             return RuntimeDisruptionResult(correlation_id, RuntimeWorkflowStatus.NOT_TRIGGERED, transition, source=source)
-        if not isinstance(message, (ChargerFaulted, ChargerRecovered)):
+        if not isinstance(message, ChargerFaulted | ChargerRecovered):
             return RuntimeDisruptionResult(correlation_id, RuntimeWorkflowStatus.NOT_TRIGGERED, transition, source=source)
 
         self._handled_correlation_ids.add(correlation_id)
@@ -154,7 +158,7 @@ class RuntimeDisruptionBridge:
 
     def _reroute(self, request_id: str, source_station_id: str, correlation_id: str) -> RerouteWorkflowResult:
         try:
-            offers = RerouteE2EFlow(self._owner, self._settings).recommend(
+            offers = RerouteE2EFlow(self._owner, self._settings, self._reroute_recommender).recommend(
                 RerouteTurnInput(request_id, source_station_id)
             )
             event = network_result_to_operations_event(

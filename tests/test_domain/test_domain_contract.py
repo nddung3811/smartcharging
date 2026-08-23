@@ -27,6 +27,31 @@ def test_charger_rejects_non_positive_power(power_kw: float) -> None:
         Charger(id="charger-001", connector_type=ConnectorType.CCS2, max_power_kw=power_kw)
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), True])
+def test_domain_rejects_non_finite_energy_and_power(value: float) -> None:
+    with pytest.raises(ValueError, match="max_power_kw"):
+        Charger("charger-001", ConnectorType.CCS2, value)
+    with pytest.raises(ValueError, match="site_power_cap_kw"):
+        Station("station-001", value, [])
+    with pytest.raises(ValueError, match="required_energy_kwh"):
+        EVRequest("request-001", "origin-001", ConnectorType.CCS2, value, 50, 0, 60, 60)
+    with pytest.raises(ValueError, match="max_charge_power_kw"):
+        EVRequest("request-001", "origin-001", ConnectorType.CCS2, 5, value, 0, 60, 60)
+    with pytest.raises(ValueError, match="allocated_power_kw"):
+        AcceptedPlan("request-001", "station-001", "charger-001", 0, 60, value)
+
+
+@pytest.mark.parametrize("value", [True, 1.5])
+def test_domain_rejects_non_integer_minutes(value: object) -> None:
+    with pytest.raises(ValueError):
+        EVRequest(  # type: ignore[arg-type]
+            "request-001", "origin-001", ConnectorType.CCS2, 5.0, 50.0, value, 60, 60
+        )
+    station = Station("station-001", 50.0, [])
+    with pytest.raises(ValueError):
+        NetworkState({"station-001": station}, value)  # type: ignore[arg-type]
+
+
 def test_station_rejects_duplicate_charger_ids() -> None:
     charger = Charger(id="charger-001", connector_type=ConnectorType.CCS2, max_power_kw=50.0)
     with pytest.raises(ValueError, match="unique"):

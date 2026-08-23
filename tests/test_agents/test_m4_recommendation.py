@@ -210,6 +210,7 @@ def _offer(
     station_id: str = "station-a", *, request_id: str = _REQUEST_ID, travel: int = 5, completion: int = 40
 ) -> StationOffer:
     charger_id = f"{station_id}-c1"
+    exact_power_kw = 20.0 * 60.0 / (completion - travel)
     return StationOffer(
         station_id,
         OfferStatus.VERIFIED_FEASIBLE,
@@ -217,7 +218,7 @@ def _offer(
         travel,
         travel,
         SessionAssignment(request_id, station_id, charger_id, travel),
-        (ChargingSlice(request_id, station_id, charger_id, travel, completion, 20.0),),
+        (ChargingSlice(request_id, station_id, charger_id, travel, completion, exact_power_kw),),
         charger_id,
         travel,
         completion,
@@ -845,6 +846,26 @@ def test_offer_allocation_station_mismatch_safe_fails_before_evidence() -> None:
     assert outcome.kind is RecommendationOutcomeKind.SAFE_FAILURE
     assert outcome.reply is None
     assert outcome.working_state.latest_referenced_result is None
+
+
+def test_offer_completion_uses_first_energy_complete_breakpoint_with_numerical_tail() -> None:
+    offer = _offer()
+    first_energy = 20.0 - 0.5e-6
+    first = replace(
+        offer.candidate_charging_slices[0],
+        allocated_power_kw=first_energy * 60.0 / 35.0,
+    )
+    tail = ChargingSlice(_REQUEST_ID, "station-a", "station-a-c1", 100, 105, 0.5e-6 * 60.0 / 5.0)
+    result = NetworkRecommendationResult(
+        (replace(offer, candidate_charging_slices=(first, tail)),),
+        (_diagnostic("station-a", OfferStatus.VERIFIED_FEASIBLE),),
+        None,
+    )
+
+    outcome, _, _ = _run_turn("TÃ¬m tráº¡m sáº¡c cho tÃ´i", _proposal(), result=result)
+
+    assert outcome.kind is RecommendationOutcomeKind.GROUNDED_RECOMMENDATION
+    assert outcome.reply is not None
 
 
 @pytest.mark.parametrize(

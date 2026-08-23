@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
 from src.optimization.contracts import ChargingSlice, SessionAssignment
 from src.runtime.models import (
@@ -104,6 +106,48 @@ def test_sequence_observation_and_rejection_are_atomic() -> None:
     assert not mismatch.applied and mismatch.code.value == "OBSERVATION_MISMATCH"
     assert not missing.applied and missing.code.value == "INVALID_SESSION_DATA"
     assert gap.state == mismatch.state == missing.state == before
+
+
+@pytest.mark.parametrize("remaining", [float("nan"), float("inf"), float("-inf"), -1.0, True])
+def test_non_finite_or_invalid_observation_energy_cannot_commit(remaining: float) -> None:
+    state = _state()
+    result = apply_message(state, RuntimeObserved(1, 1, _obs(1, remaining)))
+    assert not result.applied
+    assert result.code.value == "INVALID_SESSION_DATA"
+    assert result.state == state
+
+
+@pytest.mark.parametrize(
+    ("occurred_minute", "sequence", "observed_minute"),
+    [(True, 1, 1), (1.5, 1, 1), (1, True, 1), (1, 1.5, 1), (1, 1, True), (1, 1, 1.5)],
+)
+def test_non_integer_runtime_time_or_sequence_cannot_commit(
+    occurred_minute: object,
+    sequence: object,
+    observed_minute: object,
+) -> None:
+    state = _state()
+    result = apply_message(
+        state,
+        RuntimeObserved(  # type: ignore[arg-type]
+            occurred_minute,
+            sequence,
+            RuntimeObservation(observed_minute, {"r": 5.0}),  # type: ignore[arg-type]
+        ),
+    )
+
+    assert not result.applied
+    assert result.code.value == "INVALID_SESSION_DATA"
+    assert result.state == state
+
+
+def test_zero_energy_cannot_be_retimestamped_into_an_invalid_waiting_session() -> None:
+    state = _state()
+    observed = apply_message(state, RuntimeObserved(1, 1, _obs(1, 0.0)))
+    connected = apply_message(state, VehicleConnected(1, 1, _obs(1, 0.0), "r", "c1"))
+    assert not observed.applied and observed.code.value == "INVALID_SESSION_DATA"
+    assert not connected.applied and connected.code.value == "INVALID_SESSION_DATA"
+    assert observed.state == connected.state == state
 
 
 def test_fault_uses_authoritative_completion_before_fault_transition() -> None:

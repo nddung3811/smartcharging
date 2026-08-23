@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Mapping
 
@@ -103,7 +104,12 @@ def _verify(
             or charging_slice.end_minute > slice_session.energy_deadline_minute
         ):
             raise ValueError("charging slice is outside session eligibility")
-        if charging_slice.allocated_power_kw <= 0:
+        if (
+            isinstance(charging_slice.allocated_power_kw, bool)
+            or not isinstance(charging_slice.allocated_power_kw, int | float)
+            or not math.isfinite(charging_slice.allocated_power_kw)
+            or charging_slice.allocated_power_kw <= 0
+        ):
             raise ValueError("charging slice power must be positive")
         if slice_session.phase is SessionPhase.CONNECTED_COMPLETE:
             raise ValueError("connected complete session must receive zero power")
