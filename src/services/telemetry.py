@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import settings
 from src.db.models.charger import ChargerStatus
 from src.db.models.charger_telemetry import ChargerTelemetry
 from src.db.models.charging_session import ChargingSessionStatus
@@ -12,7 +14,7 @@ from src.models.schemas.charging_session import SessionTickRequest
 from src.models.schemas.grid import GridTelemetryCreate
 from src.repositories.charger import ChargerRepository
 from src.repositories.charging_session import ChargingSessionRepository
-from src.repositories.station import ConnectorRepository
+from src.repositories.station import ConnectorRepository, StationRepository
 from src.repositories.telemetry import (
     ChargerTelemetryRepository,
     GridTelemetryRepository,
@@ -29,6 +31,7 @@ class TelemetryService:
         self.chargers = ChargerRepository(session)
         self.sessions = ChargingSessionRepository(session)
         self.connectors = ConnectorRepository(session)
+        self.stations = StationRepository(session)
 
     async def ingest_charger(
         self,
@@ -84,6 +87,50 @@ class TelemetryService:
             raise BusinessRuleError("total_load_kw must equal base_load_kw + ev_load_kw")
         async with transaction(self.session):
             return await self.grid_telemetry.create(payload.model_dump())
+
+    async def capture_simulated_station_load(
+        self, station_id: uuid.UUID, measured_at: datetime
+    ) -> GridTelemetry | None:
+        """Persist simulator utilization so overload detection has live samples."""
+
+        latest = await self.grid_telemetry.get_latest_for_station(station_id)
+        if (
+            latest is not None
+            and latest.source != "simulator_worker"
+            and (measured_at - latest.measured_at).total_seconds()
+            <= settings.overload_telemetry_max_age_seconds
+        ):
+            return None
+        station = await self.stations.get_design(station_id)
+        if station is None:
+            return None
+        power_limit = sum(
+            (
+                connector.max_power_kw
+                for charger in station.chargers
+                if charger.is_enabled
+                for connector in charger.connectors
+            ),
+            Decimal("0"),
+        )
+        if power_limit <= 0:
+            return None
+        charging_sessions = await self.sessions.list_charging_for_station(station_id)
+        ev_load = sum(
+            (item.current_power_kw for item in charging_sessions), Decimal("0")
+        )
+        return await self.grid_telemetry.create(
+            GridTelemetryCreate(
+                station_id=station_id,
+                measured_at=measured_at,
+                base_load_kw=Decimal("0"),
+                ev_load_kw=ev_load,
+                total_load_kw=ev_load,
+                power_limit_kw=power_limit,
+                source="simulator_worker",
+                raw_payload={"derived_from": "active_charging_sessions"},
+            ).model_dump()
+        )
 
     async def latest_for_charger(
         self, charger_id: uuid.UUID
