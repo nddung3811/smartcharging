@@ -11,6 +11,7 @@ import {
   stationName,
   verifiedDecisionRail,
 } from "../../lib/driver-view-model.mjs";
+import { formatDatedMinute } from "../../lib/time-view-model.mjs";
 import styles from "./DriverCore.module.css";
 
 const STATUS_LABELS = {
@@ -150,7 +151,7 @@ export function FaultNotice({ snapshot, request, offers = [], operation }) {
           <dl>
             <div><dt>Trạng thái phiên sạc</dt><dd>{runtimePhaseLabel(session.phase)}</dd></div>
             <div><dt>Năng lượng còn lại</dt><dd>{session.remaining_energy_kwh} kWh</dd></div>
-            <div><dt>Hạn năng lượng</dt><dd>{formatMinute(session.energy_deadline_minute)}</dd></div>
+            <div><dt>Hạn năng lượng</dt><dd>{formatDatedMinute(session.energy_deadline_minute, snapshot?.clock?.anchor_date || snapshot?.clock?.date)}</dd></div>
             <div><dt>Có thể bắt đầu sớm nhất</dt><dd>{formatMinute(session.earliest_start_minute)}</dd></div>
             <div><dt>Thời điểm ghi nhận</dt><dd>{formatMinute(session.current_minute)}</dd></div>
           </dl>

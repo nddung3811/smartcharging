@@ -38,6 +38,7 @@ export default defineConfig({
       env: {
         ...process.env,
         P036_LLM_MODE: "deterministic",
+        P036_CLOCK_MODE: "simulation",
         OMP_NUM_THREADS: "1",
         OPENBLAS_NUM_THREADS: "1",
         MKL_NUM_THREADS: "1",

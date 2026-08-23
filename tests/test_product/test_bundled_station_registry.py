@@ -6,7 +6,7 @@ import pytest
 from src.data_pipeline.routing import RoadRoute
 from src.data_pipeline.station_registry import DEFAULT_MVP_STATION_REGISTRY_PATH, load_registry
 from src.domain.charging import ConnectorType
-from src.product.demo import ProductDemoService
+from src.product.demo import DEFAULT_DEVELOPMENT_OSRM_URL, ProductDemoService
 
 
 class DeterministicTableRouter:
@@ -50,6 +50,24 @@ def test_default_registry_resolution_uses_bundled_snapshot(monkeypatch: pytest.M
 
     assert DEFAULT_MVP_STATION_REGISTRY_PATH.is_file()
     assert len(service._station_registry) == 5850
+
+
+def test_development_uses_public_osrm_only_when_no_explicit_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("P036_OSRM_BASE_URL", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+
+    service = ProductDemoService()
+
+    assert service._routing_provider._base_url == DEFAULT_DEVELOPMENT_OSRM_URL
+
+
+def test_production_requires_an_explicit_osrm_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("P036_OSRM_BASE_URL", raising=False)
+    monkeypatch.setenv("APP_ENV", "production")
+
+    service = ProductDemoService()
+
+    assert service._routing_provider is None
 
 
 def test_environment_registry_path_overrides_bundled_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,4 +154,14 @@ def test_location_discovery_uses_bundled_registry_without_registry_environment(
     assert result["candidates"][0]["provenance"]
     assert result["candidates"][0]["routing_source"] == "OSRM_TABLE"
     assert len(router.calls) == 1
-    assert len(router.calls[0][2]) == 50
+    assert len(router.calls[0][2]) == 20
+
+
+def test_station_location_search_accepts_partial_unaccented_address() -> None:
+    service = ProductDemoService()
+
+    result = service.search_station_locations("ba trieu", limit=3)
+
+    assert result["locations"]
+    assert len(result["locations"]) <= 3
+    assert all("latitude" in item and "longitude" in item for item in result["locations"])

@@ -28,7 +28,7 @@ test("representative Driver fault and Operator mobile workflow", async ({ page, 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/operator");
   await expect(page.getByTestId("attention-charger_fault")).toContainText("RQ-1042");
-  await expect(page.getByTestId("station-station-c")).toContainText("FAULTED");
+  await expect(page.getByTestId("station-station-c")).toContainText("Lỗi");
   await page.getByRole("button", { name: "Kiểm tra RQ-1042" }).first().click();
   await expect(page.getByTestId("operator-request-detail")).toBeVisible();
   const dimensions = await page.evaluate(() => ({

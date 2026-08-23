@@ -52,7 +52,7 @@ const eventMessages = {
   CLARIFICATION_REQUIRED: "Cần bổ sung thông tin trước khi xác minh phương án.",
   EXPLICIT_ACCEPTANCE: "Tài xế đã xác nhận đúng phương án được hiển thị.",
   LATEST_STATE_REVALIDATED: "Phương án đã vượt qua bước xác minh lại theo trạng thái mới nhất.",
-  ACTION_PROPOSAL_READY: "ActionProposal đã sẵn sàng và vẫn là đề xuất không ràng buộc.",
+  ACTION_PROPOSAL_READY: "Phương án hành động đã sẵn sàng và vẫn là đề xuất không ràng buộc.",
   CHARGER_FAULTED: "Bộ sạc C-02 tại Trạm sạc C đã chuyển sang trạng thái lỗi.",
   DISRUPTED: "Tiến trình sạc bị gián đoạn; hệ thống không thực hiện di chuyển phương tiện.",
   VERIFIED_ALTERNATIVE: "Đã có phương án thay thế mới được xác minh.",
@@ -64,7 +64,7 @@ export function statusLabel(value) {
   if (!value) return unavailable;
   const canonical = String(value);
   const translated = statusLabels[canonical];
-  return translated ? translated + " (" + canonical + ")" : canonical;
+  return translated || canonical.replaceAll("_", " ");
 }
 
 export function workflowLabel(stage) {
@@ -77,16 +77,22 @@ export function workflowStatusLabel(status) {
 }
 
 export function preferenceLabel(preference) {
-  if (preference === "PREFERRED") return "Được ưu tiên (PREFERRED)";
-  if (preference === "ALTERNATIVE") return "Phương án thay thế (ALTERNATIVE)";
-  if (preference === "ONLY") return "Chỉ trạm này (ONLY)";
-  if (preference === "PREFER") return "Ưu tiên (PREFER)";
-  if (preference === "ANY") return "Bất kỳ (ANY)";
+  if (preference === "PREFERRED") return "Được ưu tiên";
+  if (preference === "ALTERNATIVE") return "Phương án thay thế";
+  if (preference === "ONLY") return "Chỉ trạm này";
+  if (preference === "PREFER") return "Ưu tiên";
+  if (preference === "ANY") return "Bất kỳ";
   return preference || unavailable;
 }
 
 export function authorityDescription(source) {
   return authorityDescriptions[source] || unavailable;
+}
+
+export function authorityLabel(source) {
+  return ({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý" })[source]
+    || source
+    || unavailable;
 }
 
 export function stationName(stationId) {

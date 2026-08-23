@@ -140,7 +140,7 @@ test("policy comparison preserves real metrics and fairness provenance without s
   };
   assert.deepEqual(policyComparison(comparison)[0], {
     policy: "P036_OPTIMIZED",
-    label: "P-036 Optimized",
+    label: "P-036 tối ưu",
     averageWaitMinutes: 12.5,
     unservedRate: 0.25,
     hardConstraintViolations: 0,

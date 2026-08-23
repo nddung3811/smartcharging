@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell, Section } from "../../../components/Shell";
-import { eventMessage } from "../../../lib/copy";
+import { authorityLabel, eventMessage } from "../../../lib/copy";
 import { productApi } from "../../../lib/api";
+import { formatDatedMinute } from "../../../lib/time-view-model.mjs";
 
 export default function EventsPage() {
   const [data, setData] = useState(null);
@@ -23,7 +24,7 @@ export default function EventsPage() {
       setStale(false);
     } catch (loadError) {
       setStale(Boolean(dataRef.current));
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải event stream.");
+      setError(loadError instanceof Error ? loadError.message : "Không thể tải luồng sự kiện.");
     } finally {
       setLoading(false);
     }
@@ -35,14 +36,14 @@ export default function EventsPage() {
     <Shell role="operator" onRefresh={load} refreshDisabled={loading}>
       <div className="page-heading">
         <div><span className="eyebrow">SỰ KIỆN</span><h1>Dòng thời gian sự kiện đáng tin cậy</h1><p>Bằng chứng dễ đọc, giữ nguyên nguồn có thẩm quyền của từng sự kiện.</p></div>
-        <label className="visually-hidden" htmlFor="event-authority-filter">Lọc sự kiện theo authority</label>
+        <label className="visually-hidden" htmlFor="event-authority-filter">Lọc sự kiện theo nguồn</label>
         <select id="event-authority-filter" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          <option value="ALL">Tất cả</option><option value="RUNTIME">RUNTIME</option><option value="VERIFIER">VERIFIER</option><option value="WORKFLOW">WORKFLOW</option><option value="AGENT">AGENT</option>
+          <option value="ALL">Tất cả</option><option value="RUNTIME">Vận hành</option><option value="VERIFIER">Kiểm chứng</option><option value="WORKFLOW">Quy trình</option><option value="AGENT">Trợ lý</option>
         </select>
       </div>
-      {error && <div className="panel error" role="alert">{error} {stale ? "Event bên dưới có thể đã cũ." : "Không có snapshot để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
+      {error && <div className="panel error" role="alert">{error} {stale ? "Sự kiện bên dưới có thể đã cũ." : "Không có dữ liệu để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
       <Section title="Luồng sự kiện">
-        <div className="panel timeline" aria-live="polite">{!data && loading ? <div className="muted" role="status">Đang tải event stream…</div> : events.length ? events.map((event) => <div className="timeline-row" key={event.id}><time>{event.minute} phút</time><span className="source">{event.source}</span><span>{eventMessage(event)}</span></div>) : <div className="muted">Chưa có sự kiện phù hợp với bộ lọc.</div>}</div>
+        <div className="panel timeline" aria-live="polite">{!data && loading ? <div className="muted" role="status">Đang tải luồng sự kiện…</div> : events.length ? events.map((event) => <div className="timeline-row" key={event.id}><time>{formatDatedMinute(event.minute, data?.clock?.anchor_date || data?.clock?.date)}</time><span className="source">{authorityLabel(event.source)}</span><span>{eventMessage(event)}</span></div>) : <div className="muted">Chưa có sự kiện phù hợp với bộ lọc.</div>}</div>
       </Section>
     </Shell>
   );

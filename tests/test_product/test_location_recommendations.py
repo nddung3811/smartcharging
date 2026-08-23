@@ -1,5 +1,7 @@
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -90,6 +92,44 @@ def test_location_candidates_reach_existing_recommender_and_nearest_is_not_force
     accepted = service.accept("RQ-location", "Accept far")
     assert accepted["outcome"]["kind"] == "ACTION_PROPOSAL_CREATED"
     assert accepted["outcome"]["proposal"]["non_binding"] is True
+
+
+def test_realtime_clock_and_calendar_deadline_are_used_by_location_solver(tmp_path: Path) -> None:
+    registry = tmp_path / "registry.jsonl"
+    registry.write_text(
+        '{"station_id":"near","name":"Near","address":"Hoàng Mai, Hà Nội","latitude":21.0,"longitude":105.0,"connector_types":["CCS2"],"charger_count":1,"charger_power_kw":60,"site_power_kw":60,"province_code":"HNO","commune_name":"Hoàng Mai","provenance":"test","config_src":null}\n',
+        encoding="utf-8",
+    )
+
+    class OneRouter:
+        def route_table(self, latitude, longitude, destinations):
+            del latitude, longitude
+            return tuple(RoadRoute(station_id, 1.0, 3, "OSRM_TABLE") for station_id, _, _ in destinations)
+
+    now = datetime(2026, 8, 23, 10, 14, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+    current_time = [now]
+    service = ProductDemoService(
+        station_registry_path=str(registry), routing_provider=OneRouter(), clock_mode="realtime",
+        now_provider=lambda: current_time[0],
+    )
+    service._recommender = service._deterministic_recommender
+
+    payload = service.recommend_location(
+        "RQ-realtime", latitude=21, longitude=105, connector_type=ConnectorType.CCS2,
+        required_energy_kwh=5, max_power_kw=60,
+        energy_deadline_at=datetime(2026, 8, 24, 1, 0), candidate_limit=1,
+    )
+
+    assert payload["canonical_request"]["arrival_minute"] == 614
+    assert payload["canonical_request"]["energy_deadline_minute"] == 1500
+    assert service.snapshot()["clock"] == {
+        "mode": "realtime", "timezone": "Asia/Ho_Chi_Minh", "anchor_date": "2026-08-23", "date": "2026-08-23",
+        "current_minute": 614, "current_at": "2026-08-23T10:14+07:00",
+    }
+    current_time[0] = datetime(2026, 8, 23, 10, 20, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+    refreshed = service.snapshot()
+    assert refreshed["clock"]["current_minute"] == 620
+    assert {station["current_minute"] for station in refreshed["stations"]} == {620}
 
 
 def test_location_routing_failure_is_explicit(tmp_path: Path) -> None:
