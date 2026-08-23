@@ -55,7 +55,7 @@ export default function StationsPage() {
         <div>
           <span className="eyebrow">DANH MỤC TRẠM SẠC</span>
           <h1>Trạm sạc theo địa chỉ thực</h1>
-          <p>{data.total.toLocaleString("vi-VN")} trạm trong snapshot hiện hành · trạng thái online chỉ hiện khi có telemetry.</p>
+          <p>{data.total.toLocaleString("vi-VN")} trạm trong bản dữ liệu hiện hành · trạng thái trực tuyến chỉ hiện khi có dữ liệu vận hành tức thời.</p>
         </div>
       </div>
 
@@ -67,7 +67,7 @@ export default function StationsPage() {
         </div>
       </form>
 
-      {error && <div className="panel error" role="alert">{error}</div>}
+      {error && <div className="panel error" role="alert">{error} <button type="button" className="inline-retry" onClick={() => load(data.page, appliedQuery)} disabled={loading}>Thử lại</button></div>}
       <div className="station-catalog-layout">
         <Section eyebrow="KẾT QUẢ" title={`Trang ${data.page}/${totalPages}`}>
           <div className="panel station-result-list">
@@ -93,12 +93,12 @@ export default function StationsPage() {
         <Section eyebrow="BẢN ĐỒ" title="Vị trí trong trang kết quả">
           <div className="panel station-map-panel">
             <StationCatalogMap stations={data.stations} selectedStationId={selectedStationId} onSelect={setSelectedStationId} />
-            <small>Chỉ tải marker của trang hiện tại, không render toàn bộ 5.850 trạm.</small>
+            <small>Bản đồ chỉ hiển thị các trạm trong trang kết quả hiện tại để luôn phản hồi nhanh.</small>
           </div>
         </Section>
       </div>
       <div className="panel muted station-truth-note">
-        Danh mục này xác minh vị trí và năng lực thiết kế từ snapshot. “Chưa có dữ liệu trực tuyến” không có nghĩa là trạm hỏng hoặc đang rảnh.
+        Danh mục này xác minh vị trí và năng lực thiết kế từ bản dữ liệu hiện hành. “Chưa có dữ liệu trực tuyến” không có nghĩa là trạm hỏng hoặc đang rảnh.
       </div>
     </Shell>
   );

@@ -1,7 +1,7 @@
 .operatorPage {
   --ink: #172033;
   --secondary: #5c6678;
-  --muted: #707a8b;
+  --muted: #626c7d;
   --line: rgba(41, 61, 51, .13);
   --green: #5aae18;
   --green-dark: #397c15;
@@ -42,6 +42,8 @@
 
 .errorBanner { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 16px; border-left: 4px solid #b33b34; border-radius: 10px; background: #fff3f1; padding: 12px 14px; color: #9d332e; font-size: 12px; }
 .errorBanner button { min-height: 38px; border: 1px solid currentColor; border-radius: 9px; background: white; padding: 7px 11px; color: inherit; font-weight: 750; }
+.staleBanner { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 16px; border-left: 4px solid #c58a00; border-radius: 10px; background: #fff8df; padding: 12px 14px; color: #6b4b00; font-size: 12px; }
+.staleBanner button { min-height: 38px; border: 1px solid currentColor; border-radius: 9px; background: white; padding: 7px 11px; color: inherit; font-weight: 750; }
 
 .kpiGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 18px; }
 .kpiCard { position: relative; overflow: hidden; display: grid; gap: 4px; min-height: 116px; border: 1px solid var(--line); border-radius: 17px; background: rgba(255,255,255,.94); padding: 17px 18px; box-shadow: 0 12px 32px rgba(26, 48, 35, .055); }
@@ -75,7 +77,7 @@
 
 .searchField { display: block; padding: 12px 13px 7px; }
 .searchField input { width: 100%; min-height: 41px; border: 1px solid var(--line); border-radius: 11px; background: #f7f9f6; padding: 9px 11px; color: var(--ink); font-size: 11px; }
-.filterBar { display: flex; gap: 5px; overflow-x: auto; padding: 4px 13px 11px; }
+.filterBar { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 13px 11px; }
 .filterBar button { min-height: 32px; flex: 0 0 auto; border: 1px solid transparent; border-radius: 999px; background: #f0f3f0; padding: 6px 9px; color: var(--secondary); font-size: 9px; font-weight: 750; }
 .filterBar button[data-active] { border-color: rgba(90,174,24,.3); background: #eaf7df; color: var(--green-dark); }
 .queueList { max-height: 650px; overflow-y: auto; border-top: 1px solid var(--line); }
@@ -89,7 +91,7 @@
 .queueItemMeta { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .queueItemMeta > span:last-child { color: var(--muted); font-size: 9px; }
 
-.statusPill { display: inline-flex; width: fit-content; align-items: center; min-height: 25px; border-radius: 999px; background: #eef2ef; padding: 4px 8px; color: #55615b; font-size: 9px; font-weight: 800; }
+.statusPill { display: inline-flex; width: fit-content; flex: 0 0 auto; align-items: center; min-height: 25px; border-radius: 999px; background: #eef2ef; padding: 4px 8px; color: #55615b; font-size: 9px; font-weight: 800; white-space: nowrap; }
 .statusPill[data-status="OPTIONS_AVAILABLE"],
 .statusPill[data-status="ACTION_PROPOSAL_READY"],
 .statusPill[data-status="SELECTION_REVALIDATED"] { background: #e9f7df; color: #397c15; }

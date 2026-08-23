@@ -104,7 +104,7 @@ function ActivityFeed({ events }) {
     <section className={styles.activityCard} aria-labelledby="operator-activity-title">
       <header><div><span>HOẠT ĐỘNG NGHIỆP VỤ</span><h2 id="operator-activity-title">Diễn biến yêu cầu</h2></div><strong>{events.length} sự kiện</strong></header>
       {events.length ? <ol>{[...events].reverse().slice(0, 7).map((event) => <li key={event.event_id}><time>{formatTime(event.occurred_at)}</time><div><strong>{EVENT_LABELS[event.event_type] || "Trạng thái đã thay đổi"}</strong><small>{SOURCE_LABELS[event.source] || "Hệ thống"}</small></div></li>)}</ol> : <p className={styles.emptyState}>Chưa có hoạt động được ghi nhận cho yêu cầu này.</p>}
-      <details className={styles.technicalDisclosure}><summary>Xem dữ liệu kỹ thuật</summary><div>{events.map((event) => <code key={event.event_id}>{event.event_type} · {event.event_id}</code>)}</div></details>
+      <details className={styles.technicalDisclosure}><summary>Xem chi tiết kỹ thuật</summary><div>{events.map((event) => <code key={event.event_id}>{event.event_type} · {event.event_id}</code>)}</div></details>
     </section>
   );
 }
@@ -118,7 +118,7 @@ function PolicyComparison({ projection }) {
       {rows.length ? <div className={styles.policyRows}>{rows.map((row) => <article key={row.policy_id} data-primary={row.policy_id === "P036" || undefined}>
         <div><strong>{row.label}</strong><small>{row.available ? "Đã đánh giá" : "Chưa đủ dữ liệu tải trạm"}</small></div>
         {row.available ? <><dl><div><dt>Trạm</dt><dd>{row.metrics.selected_station_id || "—"}</dd></div><div><dt>Di chuyển</dt><dd>{formatNumber(row.metrics.travel_time_min, 0)} phút</dd></div><div><dt>Chi phí</dt><dd>{formatMoney(row.metrics.estimated_cost_vnd)}</dd></div></dl><span className={styles.policyDelta}>{row.policy_id === "P036" ? "Mốc so sánh" : baseline ? `Chênh ${formatNumber(Number(row.metrics.travel_time_min) - Number(baseline.travel_time_min), 0)} phút · ${formatMoney(Number(row.metrics.estimated_cost_vnd) - Number(baseline.estimated_cost_vnd))}` : "Chưa có mốc P-036"}</span></> : <span className={styles.unavailablePolicy}>Không suy diễn khi thiếu dữ liệu tải tức thời</span>}
-      </article>)}</div> : <p className={styles.emptyState}>Lần chạy này chưa lưu so sánh chính sách trên cùng snapshot. Hệ thống không dựng số liệu minh họa để lấp chỗ trống.</p>}
+      </article>)}</div> : <p className={styles.emptyState}>Lần chạy này chưa lưu so sánh chính sách trên cùng bản dữ liệu. Hệ thống không dựng số liệu minh họa để lấp chỗ trống.</p>}
     </section>
   );
 }
@@ -171,7 +171,9 @@ export default function OperatorRequestsPage() {
   const [filter, setFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
 
   const loadQueue = useCallback(async ({ silent = false } = {}) => {
@@ -183,13 +185,20 @@ export default function OperatorRequestsPage() {
       setSelectedId((current) => current && next.some((item) => item.request_id === current) ? current : sortOperatorQueue(next)[0]?.request_id || null);
       setLastUpdated(new Date());
       setError("");
+      setStale(false);
     } catch (loadError) {
-      if (!silent) setError(loadError instanceof Error ? loadError.message : "Không thể tải hàng chờ điều phối.");
+      if (silent) setStale(true);
+      else setError(loadError instanceof Error ? loadError.message : "Không thể tải hàng chờ điều phối.");
     } finally { if (!silent) setLoading(false); }
   }, []);
 
-  const loadDetail = useCallback(async (requestId) => {
+  const loadDetail = useCallback(async (requestId, { silent = false } = {}) => {
     if (!requestId) return;
+    if (!silent) {
+      setDetailLoading(true);
+      setSelected(null);
+      setEvents([]);
+    }
     try {
       const [request, eventPayload] = await Promise.all([
         productApi(`/api/product/v2/operator/requests/${requestId}`),
@@ -197,7 +206,13 @@ export default function OperatorRequestsPage() {
       ]);
       setSelected(request);
       setEvents(eventPayload?.events || []);
-    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "Không thể tải chi tiết yêu cầu."); }
+      setStale(false);
+    } catch (loadError) {
+      if (silent) setStale(true);
+      else setError(loadError instanceof Error ? loadError.message : "Không thể tải chi tiết yêu cầu.");
+    } finally {
+      if (!silent) setDetailLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -209,7 +224,7 @@ export default function OperatorRequestsPage() {
   useEffect(() => {
     if (!selectedId) return undefined;
     loadDetail(selectedId);
-    const timer = globalThis.setInterval(() => loadDetail(selectedId), 2_000);
+    const timer = globalThis.setInterval(() => loadDetail(selectedId, { silent: true }), 2_000);
     return () => globalThis.clearInterval(timer);
   }, [loadDetail, selectedId]);
 
@@ -226,6 +241,7 @@ export default function OperatorRequestsPage() {
       <div className={styles.operatorPage}>
         <header className={styles.pageHeading}><div><span>TRUNG TÂM ĐIỀU PHỐI TRỰC TUYẾN</span><h1>Hàng chờ và quyết định vận hành</h1><p>Theo dõi yêu cầu tài xế, kết quả tối ưu và thay đổi có ý nghĩa trên cùng một màn hình.</p></div><div className={styles.liveMeta}><i aria-hidden="true" /><span>Dữ liệu đã lưu</span><small>{lastUpdated ? `Cập nhật ${formatTime(lastUpdated)}` : "Đang kết nối"}</small></div></header>
         {error && <div className={styles.errorBanner} role="alert">{error}<button type="button" onClick={() => loadQueue()}>Thử lại</button></div>}
+        {stale && !error && <div className={styles.staleBanner} role="status">Kết nối cập nhật vừa bị gián đoạn; màn hình đang giữ dữ liệu gần nhất.<button type="button" onClick={() => { loadQueue(); loadDetail(selectedId); }}>Kết nối lại</button></div>}
         <section className={styles.kpiGrid} aria-label="Tổng quan hàng chờ">
           <KpiCard label="Yêu cầu đang theo dõi" value={kpis.total} note="Nguồn: yêu cầu đã lưu" />
           <KpiCard label="Cần người vận hành" value={kpis.attention} note="Lỗi, không có nghiệm hoặc cần xem lại" tone={kpis.attention ? "danger" : "good"} />
@@ -244,11 +260,10 @@ export default function OperatorRequestsPage() {
               <section className={styles.requestHero}>
                 <header><div><span>YÊU CẦU #{shortId(selected.request_id)}</span><h2>{selected.utterance}</h2></div><StatusPill value={selected.status} /></header>
                 <dl className={styles.requestFacts}><div><dt>Năng lượng cần</dt><dd>{formatNumber(canonical.required_energy_kwh)} kWh</dd></div><div><dt>Đầu nối</dt><dd>{canonical.connector_type || "Chưa có"}</dd></div><div><dt>Hạn hoàn tất</dt><dd>{formatDateTime(canonical.energy_deadline_at)}</dd></div><div><dt>Lựa chọn tài xế</dt><dd>{selectedStationId || "Chưa chọn"}</dd></div></dl>
-                <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Nguồn kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có snapshot"}</code></details></div>
+                <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Xem chi tiết kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có phiên bản dữ liệu"}</code></details></div>
               </section>
-              <section className={styles.offerCard} aria-labelledby="verified-offers-title"><header><div><span>KẾT QUẢ HIỆN TẠI</span><h2 id="verified-offers-title">Phương án đã xác minh</h2></div><strong>{offers.length}</strong></header>{offers.length > 0 && <p className={styles.runtimeNotice}>Chưa kết nối dữ liệu tải tức thời của trạm; hệ thống không tự ước đoán phần còn thiếu.</p>}<div className={styles.offerRows}>{offers.length ? offers.slice(0, 3).map((offer) => <OfferRow key={offer.offer_id || offer.station_id} offer={offer} selectedStationId={selectedStationId} />) : <p className={styles.emptyState}>{selected.status === "OPTIMIZING" ? "Bộ xử lý đang tính toán trên dữ liệu đã lưu." : "Chưa có phương án đã xác minh."}</p>}</div><Link className={styles.detailLink} href={`/operator/requests/${selected.request_id}`}>Mở hồ sơ đầy đủ</Link></section>
               <ContextAssistant request={selected} onRequestUpdate={setSelected} />
-            </> : <section className={styles.requestHero}><p className={styles.emptyState}>Chọn một yêu cầu trong hàng chờ để xem chi tiết.</p></section>}
+            </> : <section className={styles.requestHero}><p className={styles.emptyState}>{selectedId && detailLoading ? "Đang tải chi tiết yêu cầu…" : "Chọn một yêu cầu trong hàng chờ để xem chi tiết."}</p></section>}
           </main>
           <aside className={styles.contextPane}><ActivityFeed events={events} /></aside>
         </div>

@@ -43,7 +43,7 @@ export default function StationPage() {
         </div>
         {station && <span className="status status-unresolved"><span className="status-dot" />Chưa có dữ liệu vận hành tức thời</span>}
       </div>
-      {error && <div className="panel error" role="alert">{error}</div>}
+      {error && <div className="panel error" role="alert">{error} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử lại</button></div>}
       {!station && loading && <div className="panel muted">Đang tải thông tin trạm…</div>}
       {station && (
         <div className="grid">
@@ -58,8 +58,8 @@ export default function StationPage() {
             </Section>
             <Section eyebrow="NGUỒN DỮ LIỆU" title="Phạm vi có thể khẳng định">
               <div className="panel data-list">
-                <div className="data-row"><div><strong>Phiên bản dữ liệu</strong><small>Dùng cùng một bản dữ liệu trong lần đánh giá hiện tại.</small><details><summary>Xem mã đối chiếu</summary><code>{station.snapshot_version}</code></details></div></div>
-                <div className="data-row"><div><strong>Nguồn vị trí và cấu hình</strong><small>Vị trí lấy từ danh mục đã nhập; cấu hình sạc đang dùng cho mô phỏng.</small><details><summary>Xem nguồn kỹ thuật</summary><code>{station.provenance}</code></details></div></div>
+                <div className="data-row"><div><strong>Phiên bản dữ liệu</strong><small>Dùng cùng một bản dữ liệu trong lần đánh giá hiện tại.</small><details><summary>Xem chi tiết kỹ thuật</summary><code>{station.snapshot_version}</code></details></div></div>
+                <div className="data-row"><div><strong>Nguồn vị trí và cấu hình</strong><small>Vị trí lấy từ danh mục đã nhập; cấu hình sạc đang dùng cho mô phỏng.</small><details><summary>Xem chi tiết kỹ thuật</summary><code>{station.provenance}</code></details></div></div>
                 <div className="data-row"><div><strong>Vận hành hiện tại</strong><small>Chưa kết nối dữ liệu vận hành tức thời, không suy diễn rảnh/bận hoặc tình trạng bộ sạc.</small></div></div>
               </div>
             </Section>

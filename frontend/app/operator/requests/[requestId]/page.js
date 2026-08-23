@@ -103,7 +103,7 @@ export default function RequestPage() {
         {request && <Status value={request.status} />}
       </div>
 
-      {error && <div className="panel error" role="alert">{error} {stale ? "Dữ liệu bên dưới có thể đã cũ." : "Không có snapshot để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
+      {error && <div className="panel error" role="alert">{error} {stale ? "Dữ liệu bên dưới có thể đã cũ." : "Chưa có dữ liệu để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
       {!data && loading && <div className="panel muted" role="status">Đang tải yêu cầu hiện hành…</div>}
 
       {request ? (
@@ -113,7 +113,7 @@ export default function RequestPage() {
               <div className="data-row">
                 <div>
                   <strong>{request.utterance}</strong>
-                  <details><summary>Xem mã đối chiếu kỹ thuật</summary><code>{request.request_id}{request.version ? ` · phiên bản ${request.version}` : ""} · {request.status}</code></details>
+                  <details><summary>Xem chi tiết kỹ thuật</summary><code>{request.request_id}{request.version ? ` · phiên bản ${request.version}` : ""} · {request.status}</code></details>
                 </div>
               </div>
             </div>
@@ -131,7 +131,7 @@ export default function RequestPage() {
                     <span className="eyebrow">PHIÊN BẢN DỮ LIỆU MẠNG</span>
                     <strong>{request.projection?.optimization?.network_snapshot_version ? "Đã khóa cho lần tối ưu" : unavailable}</strong>
                     <small>Nguồn đầu vào cố định của lần tối ưu này.</small>
-                    {request.projection?.optimization?.network_snapshot_version && <details><summary>Xem mã đối chiếu</summary><code>{request.projection.optimization.network_snapshot_version}</code></details>}
+                    {request.projection?.optimization?.network_snapshot_version && <details><summary>Xem chi tiết kỹ thuật</summary><code>{request.projection.optimization.network_snapshot_version}</code></details>}
                   </div>
                   <div className="span-4 panel summary-item">
                     <span className="eyebrow">THỜI GIAN XỬ LÝ</span>

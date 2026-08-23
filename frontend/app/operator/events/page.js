@@ -45,6 +45,7 @@ export default function EventsPage() {
   const [filter, setFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -52,8 +53,10 @@ export default function EventsPage() {
       const payload = await productApi("/api/product/v2/operator/events");
       setEvents(Array.isArray(payload?.events) ? payload.events : []);
       setError("");
+      setStale(false);
     } catch (loadError) {
-      if (!silent) setError(loadError instanceof Error ? loadError.message : "Không thể tải luồng hoạt động.");
+      if (silent) setStale(true);
+      else setError(loadError instanceof Error ? loadError.message : "Không thể tải luồng hoạt động.");
     } finally { if (!silent) setLoading(false); }
   }, []);
 
@@ -69,17 +72,18 @@ export default function EventsPage() {
   return (
     <Shell role="operator" onRefresh={() => load()} refreshDisabled={loading}>
       <div className="page-heading">
-        <div><span className="eyebrow">HOẠT ĐỘNG ĐÃ LƯU</span><h1>Diễn biến vận hành theo thời gian</h1><p>Mỗi dòng là một thay đổi nghiệp vụ thật. Mã kỹ thuật và payload được thu gọn để người vận hành chỉ mở khi cần truy vết.</p></div>
-        <label className="field" htmlFor="event-source-filter"><span>Nguồn ghi nhận</span><select id="event-source-filter" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="ALL">Tất cả nguồn</option>{sources.map((source) => <option value={source} key={source}>{SOURCE_LABELS[source] || source}</option>)}</select></label>
+        <div><span className="eyebrow">HOẠT ĐỘNG ĐÃ LƯU</span><h1>Diễn biến vận hành theo thời gian</h1><p>Mỗi dòng là một thay đổi nghiệp vụ thật. Mã và dữ liệu kỹ thuật được thu gọn để người vận hành chỉ mở khi cần truy vết.</p></div>
+        <label className="field" htmlFor="event-source-filter"><span>Nguồn ghi nhận</span><select id="event-source-filter" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="ALL">Tất cả nguồn</option>{sources.map((source) => <option value={source} key={source}>{SOURCE_LABELS[source] || "Nguồn hệ thống"}</option>)}</select></label>
       </div>
       {error && <div className="panel error" role="alert">{error} <button type="button" className="inline-retry" onClick={() => load()}>Thử lại</button></div>}
+      {stale && !error && <div className="panel muted" role="status">Kết nối cập nhật vừa bị gián đoạn; đang hiển thị dữ liệu gần nhất. <button type="button" className="inline-retry" onClick={() => load()}>Kết nối lại</button></div>}
       <Section eyebrow="DÒNG HOẠT ĐỘNG" title={`${visible.length} sự kiện`}>
         <div className="panel timeline" aria-live="polite">
           {loading && !events.length ? <div className="muted" role="status">Đang tải hoạt động…</div> : visible.length ? visible.map((event) => (
             <div className="timeline-row" key={event.event_id}>
               <time>{formatDateTime(event.occurred_at)}</time>
               <span className="source">{SOURCE_LABELS[event.source] || "Hệ thống"}</span>
-              <span><strong>{eventLabel(event)}</strong>{event.request_id && <><br /><Link href={`/operator/requests/${event.request_id}`}>Yêu cầu #{event.request_id.slice(0, 8).toUpperCase()}</Link></>}<details><summary>Xem dữ liệu kỹ thuật</summary><code>{event.event_type} · {event.event_id}</code></details></span>
+              <span><strong>{eventLabel(event)}</strong>{event.request_id && <><br /><Link href={`/operator/requests/${event.request_id}`}>Yêu cầu #{event.request_id.slice(0, 8).toUpperCase()}</Link></>}<details><summary>Xem chi tiết kỹ thuật</summary><code>{event.event_type} · {event.event_id}</code></details></span>
             </div>
           )) : <div className="muted">Chưa có sự kiện phù hợp với bộ lọc.</div>}
         </div>

@@ -15,7 +15,7 @@
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P8 — UI simplification, accessibility và resilience` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P8-03 — Chuẩn hóa disclosure kỹ thuật trên Driver và Operator` |
+| Việc tiếp theo duy nhất | `P8-08 — Xác minh parity rồi loại bỏ test/component/adapter legacy` |
 | Phase hoàn thành gần nhất | `P7 — Conversational Driver Agent và Operator Copilot` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -1043,11 +1043,11 @@ Dọn toàn bộ technical clutter, duplicate UI và polish responsive sau khi d
 
 - [x] `P8-01` Content inventory: keep/merge/remove cho mọi primary surface (`docs/ui_ux/P8_CONTENT_INVENTORY.md`).
 - [x] `P8-02` Việt hóa primary UI và centralized copy mapping.
-- [ ] `P8-03` Technical details disclosure thống nhất.
-- [ ] `P8-04` Loading/empty/error/stale/offline/reconnect states.
-- [ ] `P8-05` Accessibility audit WCAG-oriented: focus, labels, contrast, reduced motion.
-- [ ] `P8-06` Responsive review ở breakpoint thực và device browser.
-- [ ] `P8-07` Visual regression snapshots mới.
+- [x] `P8-03` Technical details disclosure thống nhất.
+- [x] `P8-04` Loading/empty/error/stale/offline/reconnect states.
+- [x] `P8-05` Accessibility audit WCAG-oriented: focus, labels, contrast, reduced motion.
+- [x] `P8-06` Responsive review ở breakpoint thực và device browser.
+- [x] `P8-07` Visual regression snapshots mới.
 - [ ] `P8-08` Remove dead components/routes/API adapters sau parity evidence.
 
 ### Quality gate
@@ -1451,6 +1451,28 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8-02/P8-03/P8-04.
 - Status: Fixed in P8-02; tiếp tục audit disclosure ở P8-03.
 
+### D-025 — Form Driver năm cột gây tràn ngang ở đúng viewport tablet 768 px
+
+- Date: `2026-08-24`.
+- Found during phase/task: P8-06 Browser viewport matrix.
+- Severity: High.
+- Evidence: tại `768×1024`, `documentElement.scrollWidth = 800` trong khi `innerWidth = 768`; chuỗi min-width của năm cột đẩy `vehicleSetup` ra ngoài parent.
+- Impact: tablet có cuộn ngang và phần bên phải form bị cắt dù desktop/mobile không tái hiện.
+- Decision: chuyển form thành hai cột từ breakpoint 1100 px, giữ một cột ở mobile; đo lại Driver/Operator/Stations tại 1440/768/390.
+- Plan change: P8-06/P8-07.
+- Status: Fixed; toàn bộ 9 tổ hợp route/viewport không overflow.
+
+### D-026 — Bộ E2E quality cũ vẫn kiểm tra dashboard và luồng A/B/C đã bị thay thế
+
+- Date: `2026-08-24`.
+- Found during phase/task: P8-05 chạy `accessibility.spec.js`, `keyboard.spec.js`, `responsive.spec.js`.
+- Severity: Medium.
+- Evidence: test chờ `network-now` trên `/operator` và heading `So sánh phương án hiện tại`; UI hiện hành đúng là durable queue và Driver conversation cần ngày/vị trí. Không có axe failure trước các assertion legacy này.
+- Impact: quality command mặc định tạo false negative và timeout 60 giây/test; không còn phản ánh primary surface.
+- Decision: thêm quality spec read-only cho route hiện hành ngay trong P8; P8-08 phải cập nhật hoặc loại bỏ test legacy chỉ sau khi mapping coverage tương đương.
+- Plan change: P8-05/P8-08.
+- Status: Open for P8-08; primary quality spec mới đã pass.
+
 ---
 
 ## 16. Decision log
@@ -1525,6 +1547,8 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-048` | 2026-08-24 | P7 quality gate | full backend + targeted ruff + frontend unit/lint/build | backend `1004 passed, 1 warning` in `363.62s`; targeted P7 `31 passed`; frontend `29 passed`; lint pass; 10-route build pass; Driver `136 kB`, Operator `118 kB` | P7 working tree |
 | `E-049` | 2026-08-24 | P8-01 content inventory + first cleanup | Browser DOM/visual review + frontend unit/lint | content inventory recorded; removed literal `0`/default “Chi tiết”, empty rail column and repeated runtime sentence; `29 passed`, lint pass; screenshot `docs/ui_ux/evidence/p8/driver-draft-clean-desktop.png` | `8268b6d` + P8 working tree |
 | `E-050` | 2026-08-24 | P8-02 Vietnamese primary UI | Browser DOM review of request/station detail + frontend unit/lint | map controls localized; no Leaflet/telemetry/snapshot/raw scheduler/event code on reviewed primary surfaces; API no longer exposes `Product: Not Found.`; `33 passed`, lint pass | P8 working tree |
+| `E-051` | 2026-08-24 | P8-03/P8-04 disclosure + resilience | Browser DOM/visual review + route-interception E2E | one “Xem chi tiết kỹ thuật” convention; short request IDs on primary cards; initial loading is truthful; polling failure retains last data and reconnect succeeds | P8 working tree |
+| `E-052` | 2026-08-24 | P8-05/P8-06/P8-07 quality | `p8-primary-quality.spec.js` + unit/lint/build + Browser screenshots | `4 passed`: zero serious/critical axe violations, keyboard reachability, 1440/768/390 no overflow, reconnect; unit `33 passed`, lint/build pass, 10 routes; four screenshots in `docs/ui_ux/evidence/p8/` | P8 working tree |
 
 ---
 

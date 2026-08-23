@@ -182,7 +182,7 @@ export function CurrentDecision({ request, offers, busy, initializing }) {
             <strong>{currentStatus}</strong>
           </div>
           <dl>
-            <div><dt>Yêu cầu</dt><dd>{request.request_id}</dd></div>
+            <div><dt>Yêu cầu</dt><dd>#{String(request.request_id).slice(0, 8).toUpperCase()}</dd></div>
             <div><dt>Phương án đã kiểm tra</dt><dd>{verifiedCount}</dd></div>
             <div><dt>Dữ liệu kiểm tra</dt><dd>{sourceVersions.length === 1 ? "Đồng nhất" : sourceVersions.length ? `${sourceVersions.length} phiên bản` : "Chưa có"}</dd></div>
             {request.accepted_station_id && <div><dt>Lựa chọn của bạn</dt><dd>{stationName(request.accepted_station_id)}</dd></div>}

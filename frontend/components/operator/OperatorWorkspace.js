@@ -47,7 +47,7 @@ function sourceLabel(value) {
 function AuthorityChip({ authority }) {
   return (
     <span className={styles.authorityChip} title={authorityDescription(authority)}>
-      {({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý", EVIDENCE: "Bằng chứng" })[authority] || authority}
+      {({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý", EVIDENCE: "Bằng chứng" })[authority] || "Nguồn hệ thống"}
     </span>
   );
 }
@@ -113,7 +113,7 @@ function NeedsAttention({ snapshot, loading, error, onSelect }) {
                 </button>
               )}
               <details className={styles.notificationDetails}>
-                <summary>Bằng chứng kỹ thuật</summary>
+                <summary>Xem chi tiết kỹ thuật</summary>
                 <code>{item.canonicalEventId}</code>
                 <p>{item.message}</p>
               </details>
@@ -129,7 +129,7 @@ function AffectedWork({ work, onSelect }) {
   return (
     <div className={styles.affectedWork} data-testid={`affected-${work.request_id}`}>
       <div>
-        <strong>{work.request_id}</strong>
+        <strong>#{String(work.request_id).slice(0, 8).toUpperCase()}</strong>
         <span>{work.charger_id || "Chưa gán bộ sạc"} · {runtimePhaseLabel(work.phase)}</span>
       </div>
       <div className={styles.affectedFacts}>
@@ -202,7 +202,7 @@ function CurrentProposal({ detail }) {
       <h3>{stationName(proposal.station_id)}</h3>
       <p>Đề xuất không ràng buộc; chưa đặt chỗ, mở phiên sạc hoặc di chuyển phương tiện.</p>
       <details>
-        <summary>Chi tiết kỹ thuật</summary>
+        <summary>Xem chi tiết kỹ thuật</summary>
         <dl className={styles.technicalFacts}>
           <div><dt>Mã phương án</dt><dd>{proposal.proposal_id}</dd></div>
           <div><dt>Phiên bản nguồn</dt><dd>{proposal.source_version}</dd></div>
@@ -232,7 +232,7 @@ function OperationsTimeline({ snapshot, requestId }) {
               <strong>{eventMessage({ type: event.type }).replace(/\.$/, "")}</strong>
               <p>{eventMessage({ type: event.type })}</p>
               <small>{[event.requestId, event.stationId && stationName(event.stationId)].filter(Boolean).join(" · ")}</small>
-              {event.canonicalEventId && <details className={styles.notificationDetails}><summary>Mã đối chiếu kỹ thuật</summary><code>{event.canonicalEventId}</code></details>}
+              {event.canonicalEventId && <details className={styles.notificationDetails}><summary>Xem chi tiết kỹ thuật</summary><code>{event.canonicalEventId}</code></details>}
             </li>
           ))}
         </ol>
@@ -263,7 +263,7 @@ function RequestSessionDetail({ snapshot, requestId, loading }) {
     <section className={`${styles.surface} ${styles.detailSurface}`} aria-labelledby="detail-title" data-testid="operator-request-detail">
       <SurfaceHeading
         eyebrow="YÊU CẦU / PHIÊN SẠC"
-        title={detail.requestId}
+        title={`Yêu cầu #${String(detail.requestId).slice(0, 8).toUpperCase()}`}
         id="detail-title"
         meta={detail.sourceVersion ? "Có dữ liệu nguồn hiện hành" : "Chưa có dữ liệu nguồn hiện hành"}
       />
@@ -307,7 +307,6 @@ function RequestSessionDetail({ snapshot, requestId, loading }) {
                 <div key={offer.offer_id} data-testid={`operator-alternative-${offer.station_id}`}>
                   <div><strong>{stationName(offer.station_id)}</strong><span>{offer.charger_id || "Không có bộ sạc"}</span></div>
                   <Status value={offer.status} />
-                  <span className={styles.srOnly}>Phiên bản nguồn {offer.source_version}</span>
                 </div>
               ))}
             </div>
@@ -477,7 +476,7 @@ function PolicyComparison({ comparison, loading, error, stale }) {
           </div>
           {fairness && (
             <div className={styles.fairness}>
-              <strong>So sánh công bằng theo payload</strong>
+              <strong>So sánh công bằng trên cùng tập dữ liệu</strong>
               <div>
                 <span>{fairness.sameWorkload ? "✓" : "—"} Cùng tập yêu cầu</span>
                 <span>{fairness.sameConstraints ? "✓" : "—"} Cùng ràng buộc</span>
@@ -692,8 +691,8 @@ function ScenarioCenter() {
             ))}
           </div>
           <details className={styles.scenarioEvidence}>
-            <summary>Xem bằng chứng kỹ thuật</summary>
-            <p>Kiểm chứng: {scenario.evidence.verification_statuses.join(", ")} · Trạng thái tối ưu: {scenario.evidence.optimization_statuses.join(", ")}{scenario.evidence.economic_proof_status ? ` · Economics: ${scenario.evidence.economic_proof_status}` : ""}</p>
+            <summary>Xem chi tiết kỹ thuật</summary>
+            <p>Kiểm chứng: {scenario.evidence.verification_statuses.join(", ")} · Trạng thái tối ưu: {scenario.evidence.optimization_statuses.join(", ")}{scenario.evidence.economic_proof_status ? ` · Kinh tế: ${scenario.evidence.economic_proof_status}` : ""}</p>
           </details>
         </div>
       )}
