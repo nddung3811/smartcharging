@@ -183,3 +183,37 @@ def test_invalid_session_and_idempotency_conflict_are_explicit(client: TestClien
         json={"utterance": "Yêu cầu khác"},
     )
     assert conflict.status_code == 409
+
+
+def test_operator_runtime_event_enqueues_reoptimization_once(client: TestClient) -> None:
+    _, headers = create_session(client)
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "create-runtime-one"},
+        json={"utterance": "Tìm trạm từ vị trí hiện tại"},
+    ).json()
+    client.post(
+        f"/api/product/v2/driver/requests/{created['request_id']}/location",
+        headers={**headers, "Idempotency-Key": "runtime-location-one"},
+        json={
+            "latitude": 21.012,
+            "longitude": 105.849,
+            "connector_type": "CCS2",
+            "required_energy_kwh": 11.2,
+            "max_power_kw": 36,
+            "energy_deadline_at": "2026-08-25T01:30:00+07:00",
+            "candidate_limit": 10,
+            "expected_version": created["version"],
+        },
+    )
+    payload = {
+        "event_id": "runtime-fault-one",
+        "reason": "CHARGER_FAULT",
+        "request_id": created["request_id"],
+        "payload": {"station_id": "vn-c-hno0024"},
+    }
+    first = client.post("/api/product/v2/operator/reoptimization-events", json=payload)
+    repeated = client.post("/api/product/v2/operator/reoptimization-events", json=payload)
+    assert first.status_code == 202
+    assert first.json()["queued_count"] == 1
+    assert repeated.json()["queued_count"] == 0

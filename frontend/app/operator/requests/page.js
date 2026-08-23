@@ -10,6 +10,8 @@ const STATUS_LABELS = {
   SUBMITTED: "Đã tiếp nhận",
   OPTIMIZING: "Đang tìm phương án",
   REVALIDATING: "Đang xác minh lại",
+  SELECTION_REVALIDATED: "Lựa chọn đã được xác minh lại",
+  SELECTION_REQUIRES_REVIEW: "Cần xem lại lựa chọn",
   OPTIONS_AVAILABLE: "Đã có phương án",
   CLARIFICATION_REQUIRED: "Cần bổ sung thông tin",
   NO_FEASIBLE_OPTION: "Chưa có phương án khả thi",

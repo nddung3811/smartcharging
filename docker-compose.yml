@@ -40,6 +40,19 @@ services:
         condition: service_healthy
       osrm:
         condition: service_started
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python -m scripts.run_optimization_scheduler
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://p036:p036@postgres:5432/p036
+      P036_ROLLING_TICK_SECONDS: 300
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
   postgres:
     image: postgres:17-alpine
     environment:

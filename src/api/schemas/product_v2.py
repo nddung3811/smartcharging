@@ -29,3 +29,10 @@ class SetDriverLocation(ProductModel):
     energy_deadline_at: datetime
     candidate_limit: StrictInt = Field(default=10, ge=1, le=10)
     expected_version: StrictInt = Field(ge=1)
+
+
+class RuntimeReoptimizationTrigger(ProductModel):
+    event_id: str = Field(min_length=1, max_length=120)
+    reason: Literal["CHARGER_FAULT", "RUNTIME_STATE_CHANGED", "ROLLING_TICK"]
+    request_id: str | None = Field(default=None, max_length=80)
+    payload: dict = Field(default_factory=dict)

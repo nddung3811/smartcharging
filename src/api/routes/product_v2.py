@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from src.api.schemas.product_v2 import (
     CreateDriverRequest,
     ResetDriverDemo,
+    RuntimeReoptimizationTrigger,
     SetDriverLocation,
     SubmitDriverSelection,
 )
@@ -208,6 +209,20 @@ def get_operator_request(request_id: str) -> dict:
 def list_operator_events(after_sequence: int = Query(default=0, ge=0)) -> dict:
     events = durable_request_service().list_events(after_sequence=after_sequence)
     return {"events": events, "next_cursor": events[-1]["sequence"] if events else after_sequence}
+
+
+@router.post("/operator/reoptimization-events", status_code=status.HTTP_202_ACCEPTED)
+def trigger_operator_reoptimization(request: RuntimeReoptimizationTrigger) -> dict:
+    try:
+        return durable_request_service().trigger_reoptimization(
+            reason=request.reason,
+            trigger_event_id=request.event_id,
+            source="RUNTIME" if request.reason != "ROLLING_TICK" else "SCHEDULER",
+            request_id=request.request_id,
+            event_payload=request.payload,
+        )
+    except RequestAccessError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
 
 
 @router.get("/stations")

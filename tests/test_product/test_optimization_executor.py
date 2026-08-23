@@ -84,3 +84,48 @@ def test_executor_publishes_only_existing_verified_workflow_output(monkeypatch) 
     assert least_loaded["metrics"]["comparison_status"] == "UNAVAILABLE"
     assert least_loaded["metrics"]["unavailable_reason"] == "RUNTIME_LOAD_SOURCE_UNAVAILABLE"
     assert outcome.artifacts["policy_comparison"] == list(outcome.policy_results)
+
+
+def test_executor_revalidates_driver_selection_without_silent_reassignment(monkeypatch) -> None:
+    class FakeProductService:
+        def __init__(self, *, clock_mode: str) -> None:
+            del clock_mode
+
+        def recommend_location(self, request_id: str, **values: Any) -> dict[str, Any]:
+            del request_id, values
+            return {
+                "candidate_count": 2,
+                "candidates": [],
+                "offers": [
+                    {"offer_id": "one", "station_id": "station-one", "status": "VERIFIED_FEASIBLE"},
+                    {"offer_id": "two", "station_id": "station-two", "status": "VERIFIED_FEASIBLE"},
+                ],
+            }
+
+    monkeypatch.setattr(executor_module, "ProductDemoService", FakeProductService)
+    snapshot = {
+        "runtime": {"source": "UNAVAILABLE"},
+        "requests": [
+            {
+                "request_id": "req-one",
+                "selection_intent": {"station_id": "station-two"},
+                "constraints": {
+                    "latitude": 21.012,
+                    "longitude": 105.849,
+                    "connector_type": "CCS2",
+                    "required_energy_kwh": 11.2,
+                    "max_power_kw": 36,
+                    "energy_deadline_at": "2026-08-25T01:30:00+07:00",
+                },
+            }
+        ],
+    }
+    outcome = LocationOptimizationExecutor()(snapshot, "req-one")
+    assert outcome.request_status == "SELECTION_REVALIDATED"
+    assert outcome.offers[0]["station_id"] == "station-two"
+    assert outcome.artifacts["selection_validation"] == {
+        "station_id": "station-two",
+        "status": "PASS",
+        "network_snapshot_version": None,
+    }
+    assert outcome.policy_results[0]["metrics"]["selected_station_id"] == "station-one"

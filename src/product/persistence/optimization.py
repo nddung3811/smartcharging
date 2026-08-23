@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -97,6 +98,14 @@ class OptimizationRepository:
 
     def get_job(self, job_id: str) -> OptimizationJob | None:
         row = self.session.get(OptimizationJobRow, job_id)
+        return None if row is None else self._job(row)
+
+    def get_job_by_deduplication_key(self, deduplication_key: str) -> OptimizationJob | None:
+        row = self.session.scalar(
+            select(OptimizationJobRow).where(
+                OptimizationJobRow.deduplication_key == deduplication_key
+            )
+        )
         return None if row is None else self._job(row)
 
     def claim_next(
@@ -256,15 +265,22 @@ class OptimizationRepository:
         )
         return result.rowcount or 0
 
-    def supersede_pending_jobs(self, *, request_id: str, reason: str) -> int:
+    def supersede_pending_jobs(
+        self,
+        *,
+        request_id: str,
+        reason: str,
+        exclude_job_id: str | None = None,
+    ) -> int:
         now = utc_now()
-        result = self.session.execute(
-            update(OptimizationJobRow)
-            .where(
+        statement = update(OptimizationJobRow).where(
                 OptimizationJobRow.request_id == request_id,
                 OptimizationJobRow.status.in_(("QUEUED", "RETRY", "CLAIMED")),
             )
-            .values(
+        if exclude_job_id is not None:
+            statement = statement.where(OptimizationJobRow.job_id != exclude_job_id)
+        result = self.session.execute(
+            statement.values(
                 status="SUPERSEDED",
                 completed_at=now,
                 updated_at=now,
@@ -272,6 +288,21 @@ class OptimizationRepository:
             )
         )
         return result.rowcount or 0
+
+    def expired_request_ids(self, *, now: datetime | None = None) -> tuple[str, ...]:
+        expiry_time = now or utc_now()
+        return tuple(
+            self.session.scalars(
+                select(RecommendationOfferRow.request_id)
+                .where(
+                    RecommendationOfferRow.invalidated_at.is_(None),
+                    RecommendationOfferRow.expires_at.is_not(None),
+                    RecommendationOfferRow.expires_at <= expiry_time,
+                )
+                .distinct()
+                .order_by(RecommendationOfferRow.request_id)
+            )
+        )
 
     def start_run(
         self,
@@ -316,7 +347,13 @@ class OptimizationRepository:
             run.duration_ms = max(0, int((now - self._utc(run.started_at)).total_seconds() * 1000))
             run.solver_metadata = {"publish_status": "STALE_JOB_SUPERSEDED"}
             return
-        for index, payload in enumerate(outcome.offers, start=1):
+        offer_ttl = max(30.0, float(os.getenv("P036_OFFER_TTL_SECONDS", "300")))
+        expires_at = now + timedelta(seconds=offer_ttl)
+        normalized_offers: list[dict[str, Any]] = []
+        for index, source_payload in enumerate(outcome.offers, start=1):
+            payload = dict(source_payload)
+            payload["valid_until"] = expires_at.isoformat()
+            normalized_offers.append(payload)
             station_id = str(payload["station_id"])
             source_version = str(payload.get("source_version") or run.network_snapshot_version)
             offer_id = str(payload.get("offer_id") or f"{run_id}:{station_id}")
@@ -331,6 +368,7 @@ class OptimizationRepository:
                     status=str(payload.get("status") or "UNRESOLVED"),
                     source_version=source_version,
                     payload=payload,
+                    expires_at=expires_at,
                 )
             )
         for policy in outcome.policy_results:
@@ -355,7 +393,7 @@ class OptimizationRepository:
         request = self.session.get(ProductRequestRow, run.request_id)
         assert request is not None
         projection = dict(request.projection)
-        offers = [dict(item) for item in outcome.offers]
+        offers = normalized_offers
         projection["optimization"] = {
             "run_id": run.run_id,
             "status": run.status,

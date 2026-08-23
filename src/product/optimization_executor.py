@@ -58,20 +58,41 @@ class LocationOptimizationExecutor:
                     "reason": "DEADLINE_MUST_BE_IN_THE_FUTURE",
                 },
             )
-        offers = tuple(dict(offer) for offer in result.get("offers", ()))
+        raw_offers = tuple(dict(offer) for offer in result.get("offers", ()))
         denominator = len(snapshot.get("requests", ()))
         policy_results = _same_snapshot_policy_results(
-            offers,
+            raw_offers,
             request_id=request_id,
             request_denominator=denominator,
             runtime_source=str((snapshot.get("runtime") or {}).get("source") or "UNAVAILABLE"),
         )
+        selection = dict(request.get("selection_intent") or {})
+        selected_station_id = selection.get("station_id")
+        selected_offer = next(
+            (offer for offer in raw_offers if offer.get("station_id") == selected_station_id),
+            None,
+        )
+        offers = raw_offers
+        selection_validation = None
+        request_status = "OPTIONS_AVAILABLE" if offers else "NO_FEASIBLE_OPTION"
+        if selected_station_id:
+            selection_validation = {
+                "station_id": selected_station_id,
+                "status": "PASS" if selected_offer else "REQUIRES_REVIEW",
+                "network_snapshot_version": snapshot.get("station_catalog_version"),
+            }
+            if selected_offer:
+                offers = (selected_offer, *(offer for offer in raw_offers if offer is not selected_offer))
+                request_status = "SELECTION_REVALIDATED"
+            else:
+                request_status = "SELECTION_REQUIRES_REVIEW"
         return OptimizationOutcome(
             offers=offers,
             policy_results=policy_results,
-            request_status="OPTIONS_AVAILABLE" if offers else "NO_FEASIBLE_OPTION",
+            request_status=request_status,
             artifacts={
                 "policy_comparison": list(policy_results),
+                **({"selection_validation": selection_validation} if selection_validation else {}),
                 "location_result": {
                     "evaluation_mode": result.get("evaluation_mode"),
                     "candidate_count": result.get("candidate_count", 0),

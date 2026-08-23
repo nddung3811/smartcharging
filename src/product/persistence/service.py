@@ -4,7 +4,7 @@ import hashlib
 import json
 from dataclasses import asdict
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from src.product.persistence.database import Database
 from src.product.persistence.optimization import OptimizationRepository
@@ -274,6 +274,90 @@ class DurableRequestService:
                 for row in rows
                 if request_id is None or row.request_id == request_id
             ]
+
+    def trigger_reoptimization(
+        self,
+        *,
+        reason: str,
+        trigger_event_id: str,
+        source: str,
+        request_id: str | None = None,
+        event_payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        allowed_reasons = {"OFFER_EXPIRED", "CHARGER_FAULT", "RUNTIME_STATE_CHANGED", "ROLLING_TICK"}
+        if reason not in allowed_reasons:
+            raise ValueError(f"unsupported reoptimization reason: {reason}")
+        with self.database.transaction() as session:
+            repository = ProductRepository(session)
+            optimization = OptimizationRepository(session)
+            records = repository.list_requests()
+            if request_id is not None:
+                records = [record for record in records if record.request_id == request_id]
+                if not records:
+                    raise RequestAccessError("request not found")
+            queued: list[dict[str, Any]] = []
+            for current in records:
+                if current.status in {"COMPLETED", "DEPARTED", "CANCELLED"}:
+                    continue
+                if not dict(current.projection).get("canonical_request"):
+                    continue
+                deduplication_key = (
+                    f"trigger:{reason}:{trigger_event_id}:{current.request_id}"
+                )
+                if optimization.get_job_by_deduplication_key(deduplication_key) is not None:
+                    continue
+                durable_event_id = str(
+                    uuid5(NAMESPACE_URL, f"p036:{reason}:{trigger_event_id}:{current.request_id}")
+                )
+                job = optimization.enqueue(
+                    request_id=current.request_id,
+                    trigger_event_id=durable_event_id,
+                    reason=reason,
+                    deduplication_key=deduplication_key,
+                )
+                optimization.supersede_pending_jobs(
+                    request_id=current.request_id,
+                    reason=reason,
+                    exclude_job_id=job.job_id,
+                )
+                optimization.invalidate_current_offers(request_id=current.request_id, reason=reason)
+                projection = dict(current.projection)
+                projection["offers"] = []
+                projection["optimization"] = {"job_id": job.job_id, "status": job.status, "reason": reason}
+                updated = repository.update_request(
+                    current.request_id,
+                    expected_version=current.version,
+                    status="REVALIDATING",
+                    projection=projection,
+                )
+                repository.append_event(
+                    event_id=durable_event_id,
+                    request_id=current.request_id,
+                    event_type=reason,
+                    source=source,
+                    payload={
+                        **dict(event_payload or {}),
+                        "external_event_id": trigger_event_id,
+                        "job_id": job.job_id,
+                        "version": updated.version,
+                    },
+                )
+                queued.append({"request_id": current.request_id, "job_id": job.job_id})
+            return {"reason": reason, "queued_count": len(queued), "jobs": queued}
+
+    def trigger_expired_offers(self, *, trigger_event_id: str) -> dict[str, Any]:
+        with self.database.transaction() as session:
+            request_ids = OptimizationRepository(session).expired_request_ids()
+        jobs: list[dict[str, Any]] = []
+        for expired_request_id in request_ids:
+            result = self.trigger_reoptimization(
+                reason="OFFER_EXPIRED",
+                trigger_event_id=f"{trigger_event_id}:{expired_request_id}",
+                source="SCHEDULER",
+                request_id=expired_request_id,
+            )
+            jobs.extend(result["jobs"])
+        return {"reason": "OFFER_EXPIRED", "queued_count": len(jobs), "jobs": jobs}
 
     def reset_driver_demo(self, driver_session_id: str) -> int:
         with self.database.transaction() as session:

@@ -203,3 +203,97 @@ def test_terminal_worker_failure_is_published_as_truthful_request_state(tmp_path
     assert persisted["status"] == "OPTIMIZATION_FAILED"
     assert persisted["projection"]["optimization"]["error_code"] == "TimeoutError"
     assert service.list_events(request_id=request["request_id"])[-1]["event_type"] == "OPTIMIZATION_FAILED"
+
+
+def test_runtime_trigger_supersedes_pending_work_and_is_idempotent(tmp_path: Path) -> None:
+    database = database_for(tmp_path)
+    service = DurableRequestService(database)
+    created = create_request(service, "request-key-one")
+    located = service.set_location(
+        driver_session_id="driver-one",
+        request_id=created["request_id"],
+        expected_version=created["version"],
+        idempotency_key="location-key-one",
+        location_request={
+            "latitude": 21.012,
+            "longitude": 105.849,
+            "connector_type": "CCS2",
+            "required_energy_kwh": 11.2,
+            "max_power_kw": 36,
+            "energy_deadline_at": "2026-08-25T01:30:00+07:00",
+            "candidate_limit": 10,
+        },
+    )
+
+    triggered = service.trigger_reoptimization(
+        reason="CHARGER_FAULT",
+        trigger_event_id="runtime-fault-one",
+        source="RUNTIME",
+        request_id=created["request_id"],
+        event_payload={"station_id": "vn-c-hno0024"},
+    )
+    repeated = service.trigger_reoptimization(
+        reason="CHARGER_FAULT",
+        trigger_event_id="runtime-fault-one",
+        source="RUNTIME",
+        request_id=created["request_id"],
+        event_payload={"station_id": "vn-c-hno0024"},
+    )
+
+    assert triggered["queued_count"] == 1
+    assert repeated["queued_count"] == 0
+    persisted = service.get_request(created["request_id"])
+    assert persisted is not None
+    assert persisted["status"] == "REVALIDATING"
+    assert persisted["version"] == located["version"] + 1
+    assert persisted["projection"]["offers"] == []
+    assert service.list_events(request_id=created["request_id"])[-1]["event_type"] == "CHARGER_FAULT"
+    with database.transaction() as session:
+        jobs = list(session.scalars(select(OptimizationJobRow).order_by(OptimizationJobRow.created_at)))
+        assert [job.status for job in jobs] == ["SUPERSEDED", "SUPERSEDED", "QUEUED"]
+
+
+def test_expired_offer_enqueues_revalidation_and_invalidates_selection_evidence(tmp_path: Path) -> None:
+    database = database_for(tmp_path)
+    service = DurableRequestService(database)
+    created = create_request(service, "request-key-one")
+    service.set_location(
+        driver_session_id="driver-one",
+        request_id=created["request_id"],
+        expected_version=created["version"],
+        idempotency_key="location-key-one",
+        location_request={
+            "latitude": 21.012,
+            "longitude": 105.849,
+            "connector_type": "CCS2",
+            "required_energy_kwh": 11.2,
+            "max_power_kw": 36,
+            "energy_deadline_at": "2026-08-25T01:30:00+07:00",
+            "candidate_limit": 10,
+        },
+    )
+
+    def execute(snapshot: dict, request_id: str) -> OptimizationOutcome:
+        del snapshot
+        return OptimizationOutcome(
+            offers=({"offer_id": "expiring-offer", "station_id": "vn-c-hno0024", "status": "VERIFIED_FEASIBLE"},),
+            request_status="OPTIONS_AVAILABLE",
+        )
+
+    OptimizationWorker(database, execute, worker_id="worker-one").run_once()
+    with database.transaction() as session:
+        offer = session.get(RecommendationOfferRow, "expiring-offer")
+        assert offer is not None
+        offer.expires_at = datetime(2026, 8, 23, tzinfo=UTC)
+
+    triggered = service.trigger_expired_offers(trigger_event_id="expiry-pass-one")
+    assert triggered["queued_count"] == 1
+    persisted = service.get_request(created["request_id"])
+    assert persisted is not None
+    assert persisted["status"] == "REVALIDATING"
+    assert persisted["projection"]["offers"] == []
+    with database.transaction() as session:
+        offer = session.get(RecommendationOfferRow, "expiring-offer")
+        assert offer is not None
+        assert offer.invalidated_at is not None
+        assert offer.invalidation_reason == "OFFER_EXPIRED"
