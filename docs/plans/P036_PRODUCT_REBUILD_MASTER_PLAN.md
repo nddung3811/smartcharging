@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P0 — Khóa baseline và hợp đồng migration` |
+| Phase hiện hành | `P1 — Durable persistence foundation` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P0-01 — Chạy và ghi baseline đầy đủ trước khi đổi kiến trúc` |
-| Phase hoàn thành gần nhất | Chưa có phase triển khai nào hoàn thành theo kế hoạch này |
+| Việc tiếp theo duy nhất | `P1-01 — Bật SQLAlchemy 2, Alembic và PostgreSQL driver` |
+| Phase hoàn thành gần nhất | `P0 — Khóa baseline và hợp đồng migration` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -720,7 +720,7 @@ Nếu field thiếu, explanation phải nói thiếu dữ liệu thay vì suy di
 
 ## P0 — Khóa baseline và hợp đồng migration
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -747,15 +747,15 @@ Tạo baseline tái lập, xác nhận contract cần giữ và khóa đường 
 ### Phase completion record
 
 - Started at: `2026-08-24`
-- Completed at: —
+- Completed at: `2026-08-24`
 - Base commit: `4647135`
-- Completion commit: —
-- Evidence IDs: —
-- Remaining risks: —
+- Completion commit: `b2b4dcf`
+- Evidence IDs: `E-006` đến `E-010`
+- Remaining risks: `D-006` đến `D-010` đã có owner phase; không còn failure vô danh.
 
 ## P1 — Durable persistence foundation
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1263,6 +1263,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-008` | 2026-08-24 | P0-01 | isolated Chrome E2E, 1 worker, no retry | `23 passed, 12 mapped failures` in `22.8m`; see P0 baseline report | `4647135` + P0 docs |
 | `E-009` | 2026-08-24 | P0-05 | Chrome full-page capture at `1440×1000` and `390×844` | four verified Driver/Operator PNGs in `docs/ui_ux/baseline/p0/` | `4647135` + P0 docs |
 | `E-010` | 2026-08-24 | P0-06 | focused location regression repeated 5 times | `5/5 passed`, `13.06–13.41s`; prior flake not reproduced after full suite passed | `4647135` + P0 docs |
+| `E-011` | 2026-08-24 | P0 checkpoint | commit + staged-file audit | P0 contracts/baseline committed; no `.env`, Playwright report or test-result artifact staged | `b2b4dcf` |
 
 ---
 
