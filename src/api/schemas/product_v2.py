@@ -36,3 +36,7 @@ class RuntimeReoptimizationTrigger(ProductModel):
     reason: Literal["CHARGER_FAULT", "RUNTIME_STATE_CHANGED", "ROLLING_TICK"]
     request_id: str | None = Field(default=None, max_length=80)
     payload: dict = Field(default_factory=dict)
+
+
+class ExplainDriverOffer(ProductModel):
+    station_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*", max_length=80)

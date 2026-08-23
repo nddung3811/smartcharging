@@ -70,6 +70,13 @@ export async function waitForDurableOptimization(requestId, { timeoutMs = 5_000,
   return current;
 }
 
+export async function explainDurableOffer(requestId, stationId) {
+  return driverSessionApi(`/api/product/v2/driver/requests/${requestId}/explanations`, {
+    method: "POST",
+    body: JSON.stringify({ station_id: stationId }),
+  });
+}
+
 export async function resetDurableDriverDemo() {
   return driverSessionApi("/api/product/v2/driver/demo/reset", {
     method: "POST",

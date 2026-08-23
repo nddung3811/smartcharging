@@ -6,7 +6,6 @@ import {
   ConversationPanel,
   CurrentDecision,
   StructuredRequestDisclosure,
-  VerifiedOptions,
 } from "../../components/driver/DriverCore";
 import {
   ActionProposalArtifact,
@@ -16,14 +15,15 @@ import {
 } from "../../components/driver/DriverWorkflow";
 import {
   ChargingLifecycle,
-  LocationRecommendationMap,
   VehicleLocationSetup,
 } from "../../components/driver/DriverIntegration";
+import { RecommendationOverlay } from "../../components/driver/RecommendationOverlay";
 import styles from "../../components/driver/DriverCore.module.css";
 import { productApi } from "../../lib/api";
 import {
   createDurableDriverRequest,
   driverSessionApi,
+  explainDurableOffer,
   listDurableDriverRequests,
   resetDurableDriverDemo,
   setDurableDriverLocation,
@@ -80,6 +80,7 @@ export default function DriverPage() {
   const [activeRequestId, setActiveRequestId] = useState(null);
   const [durableRequest, setDurableRequest] = useState(null);
   const [requestHistory, setRequestHistory] = useState([]);
+  const [setupExpanded, setSetupExpanded] = useState(true);
   const messageSequence = useRef(0);
   const requestSequence = useRef(0);
 
@@ -466,6 +467,12 @@ export default function DriverPage() {
     submitChat(buildStructuredUtterance(structured));
   }
 
+  async function explainOffer(stationId) {
+    const requestId = durableRequest?.request_id || activeRequestId;
+    if (!requestId) throw new Error("Chưa có yêu cầu đã lưu để giải thích phương án.");
+    return explainDurableOffer(requestId, stationId);
+  }
+
   function selectHistoricalRequest(requestId) {
     const selected = requestHistory.find((item) => item.request_id === requestId);
     if (!selected) return;
@@ -500,6 +507,10 @@ export default function DriverPage() {
     return [];
   }, [data?.offers, request?.current_verified_alternatives]);
   const recoveryActive = operation === "fault" || isRecoveryState(data, request);
+
+  useEffect(() => {
+    if (offers.length) setSetupExpanded(false);
+  }, [offers.length]);
 
   return (
     <Shell role="driver" onRefresh={refresh} refreshDisabled={interactionDisabled}>
@@ -541,45 +552,59 @@ export default function DriverPage() {
           onReset={() => runDemoAction("reset")}
         />
 
-        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""}`}>
+        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""} ${offers.length && !recoveryActive ? styles.resultReadyLayout : ""}`}>
           <div className={styles.conversationArea}>
-            <VehicleLocationSetup
-              onLocationRecommendation={submitLocationRecommendation}
-              disabled={interactionDisabled}
-              resetToken={resetToken}
-            />
-            <ConversationPanel
-              messages={messages}
-              input={input}
-              onInput={setInput}
-              onSubmit={handleComposerSubmit}
-              busy={busy}
-              disabled={interactionDisabled}
-              operation={operation}
-              error={error}
-              onRetry={handleRetry}
-              canRetry={Boolean(lastAttempt)}
-              onSuggestion={setInput}
-            >
-              <StructuredRequestDisclosure
-                values={structured}
-                onChange={(field, value) => setStructured((current) => ({ ...current, [field]: value }))}
-                onSubmit={handleStructuredSubmit}
+            {offers.length && !setupExpanded ? (
+              <section className={styles.collapsedSetup}>
+                <div><span>YÊU CẦU ĐÃ LƯU</span><strong>Đang dùng xe, mức pin, vị trí và hạn hoàn tất của yêu cầu hiện tại</strong></div>
+                <button type="button" onClick={() => setSetupExpanded(true)}>Thay đổi yêu cầu</button>
+              </section>
+            ) : (
+              <VehicleLocationSetup
+                onLocationRecommendation={submitLocationRecommendation}
                 disabled={interactionDisabled}
+                resetToken={resetToken}
               />
-            </ConversationPanel>
+            )}
+            <details className={styles.conversationDisclosure} open={!offers.length}>
+              {offers.length && <summary>Trao đổi thêm với P-036</summary>}
+              <ConversationPanel
+                messages={messages}
+                input={input}
+                onInput={setInput}
+                onSubmit={handleComposerSubmit}
+                busy={busy}
+                disabled={interactionDisabled}
+                operation={operation}
+                error={error}
+                onRetry={handleRetry}
+                canRetry={Boolean(lastAttempt)}
+                onSuggestion={setInput}
+              >
+                <StructuredRequestDisclosure
+                  values={structured}
+                  onChange={(field, value) => setStructured((current) => ({ ...current, [field]: value }))}
+                  onSubmit={handleStructuredSubmit}
+                  disabled={interactionDisabled}
+                />
+              </ConversationPanel>
+            </details>
           </div>
 
           <div className={styles.decisionArea}>
             <FaultNotice snapshot={data} request={request} offers={offers} operation={operation} />
-            <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
-            <VerifiedDecisionRail
-              snapshot={data}
-              request={request}
-              offers={offers}
-              operation={operation}
-              pendingStationId={pendingChoice}
-            />
+            {(!offers.length || recoveryActive) && (
+              <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
+            )}
+            {(!offers.length || recoveryActive || request?.projection?.selection_intent?.station_id) && (
+              <VerifiedDecisionRail
+                snapshot={data}
+                request={request}
+                offers={offers}
+                operation={operation}
+                pendingStationId={pendingChoice}
+              />
+            )}
             <ActionProposalArtifact
               request={request}
               offers={offers}
@@ -593,25 +618,19 @@ export default function DriverPage() {
             />
           </div>
 
-          <div className={`${styles.optionsArea} ${locationResult && offers.length ? styles.optionsAreaWithMap : ""}`}>
-            <VerifiedOptions
-              offers={offers}
-              onWhy={(stationId) => submitChat(`Tại sao ${stationName(stationId)}?`)}
-              onAccept={acceptOffer}
-              busy={interactionDisabled}
-              selectedStationId={request?.accepted_station_id}
-              recovery={recoveryActive}
-              selectedMapStationId={selectedMapStationId}
-              onFocusStation={setSelectedMapStationId}
-              locationResult={locationResult}
-            />
-            <LocationRecommendationMap
-              locationResult={locationResult}
-              selectedStationId={selectedMapStationId}
-              onSelectStation={setSelectedMapStationId}
-            />
-          </div>
         </div>
+        <RecommendationOverlay
+          request={durableRequest || request}
+          offers={offers}
+          locationResult={locationResult}
+          busy={interactionDisabled}
+          selectedStationId={request?.accepted_station_id || request?.projection?.selection_intent?.station_id}
+          selectedMapStationId={selectedMapStationId}
+          onFocusStation={setSelectedMapStationId}
+          onWhy={explainOffer}
+          onAccept={acceptOffer}
+          recovery={recoveryActive}
+        />
       </div>
     </Shell>
   );

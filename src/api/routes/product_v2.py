@@ -4,16 +4,24 @@ import asyncio
 import json
 import os
 from functools import lru_cache
+from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from src.api.schemas.product_v2 import (
     CreateDriverRequest,
+    ExplainDriverOffer,
     ResetDriverDemo,
     RuntimeReoptimizationTrigger,
     SetDriverLocation,
     SubmitDriverSelection,
+)
+from src.product.explanations import (
+    build_offer_fact_bundle,
+    build_openai_request,
+    explain_offer,
+    parse_openai_response,
 )
 from src.product.persistence import DurableRequestService, database_from_url
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
@@ -97,6 +105,28 @@ def get_driver_request(request_id: str, authorization: str = Header(alias="Autho
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     return request
+
+
+@router.post("/driver/requests/{request_id}/explanations")
+def explain_driver_offer(
+    request_id: str,
+    body: ExplainDriverOffer,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    session_id = driver_session_id(authorization)
+    request = durable_request_service().get_driver_request(
+        driver_session_id=session_id,
+        request_id=request_id,
+    )
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    try:
+        facts = build_offer_fact_bundle(request, body.station_id)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return explain_offer(facts, live_completion=_live_explanation_completion())
 
 
 @router.post("/driver/requests/{request_id}/location", status_code=status.HTTP_202_ACCEPTED)
@@ -295,3 +325,27 @@ def provider_status() -> dict:
         },
         "live_traffic": False,
     }
+
+
+def _live_explanation_completion():
+    enabled = os.getenv("P036_DRIVER_EXPLANATION_LLM_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    if not enabled or os.getenv("P036_LLM_MODE", "deterministic").lower() != "live" or not api_key:
+        return None
+    model = os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
+
+    def complete(facts: dict) -> dict:
+        body = json.dumps(build_openai_request(facts, model=model), ensure_ascii=False).encode("utf-8")
+        request = Request(
+            "https://api.openai.com/v1/responses",
+            data=body,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        timeout = max(1.0, float(os.getenv("P036_DRIVER_EXPLANATION_TIMEOUT_SECONDS", "8")))
+        with urlopen(request, timeout=timeout) as response:  # noqa: S310 -- fixed official OpenAI endpoint.
+            return parse_openai_response(json.loads(response.read()))
+
+    return complete

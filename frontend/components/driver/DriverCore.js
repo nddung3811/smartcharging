@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import {
   economicEvidence,
@@ -234,6 +234,9 @@ function DetailRow({ label, value }) {
 
 function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, busy, selected, mapSelected, driverLocation, stationLocation }) {
   const dialogRef = useRef(null);
+  const [explanation, setExplanation] = useState(null);
+  const [explanationError, setExplanationError] = useState("");
+  const [explaining, setExplaining] = useState(false);
   const economics = economicEvidence(offer);
   const selectable = isOfferSelectable(offer);
   const station = offer.station || stationLocation || {};
@@ -264,9 +267,16 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, bus
     dialogRef.current?.close();
     onAccept(offer.station_id);
   };
-  const explain = () => {
-    dialogRef.current?.close();
-    onWhy(offer.station_id);
+  const explain = async () => {
+    setExplaining(true);
+    setExplanationError("");
+    try {
+      setExplanation(await onWhy(offer.station_id));
+    } catch (error) {
+      setExplanationError(error instanceof Error ? error.message : "Chưa thể tạo giải thích lúc này.");
+    } finally {
+      setExplaining(false);
+    }
   };
   return (
     <article className={`${styles.option} ${primary ? styles.optionPrimary : styles.optionAlternative} ${selected ? styles.optionSelected : ""} ${mapSelected ? styles.optionMapSelected : ""}`} aria-current={selected ? "true" : undefined} data-map-selected={mapSelected ? "true" : "false"} data-testid={`option-${offer.station_id}`}>
@@ -329,7 +339,15 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, bus
           </dl>
           {cost && <div className={styles.dialogCost}><span>Chi phí ước tính</span><strong>{cost}</strong></div>}
           <div className={styles.verifiedLine}><StatusBadge status={offer.status} /></div>
-          <button type="button" className={styles.explainButton} onClick={explain} disabled={busy}>Tại sao phương án này?</button>
+          <button type="button" className={styles.explainButton} onClick={explain} disabled={busy || explaining}>{explaining ? "Đang giải thích…" : "Tại sao phương án này?"}</button>
+          {explanation && (
+            <div className={styles.offerExplanation} role="status">
+              <strong>{explanation.summary}</strong>
+              <ul>{(explanation.reasons || []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+              <small>{explanation.mode === "OPENAI_RESPONSES" ? "Diễn giải bởi AI từ dữ liệu đã kiểm tra" : "Diễn giải xác định từ dữ liệu đã kiểm tra"}</small>
+            </div>
+          )}
+          {explanationError && <p className={styles.explanationError} role="alert">{explanationError}</p>}
           <EvidenceDisclosure offer={offer} />
           <footer>
             {directionsUrl && <a className={styles.directionsButton} href={directionsUrl} target="_blank" rel="noopener noreferrer">Chỉ đường</a>}
