@@ -15,6 +15,11 @@ import {
   FaultNotice,
   VerifiedDecisionRail,
 } from "../../components/driver/DriverWorkflow";
+import {
+  ChargingLifecycle,
+  LocationRecommendationMap,
+  VehicleLocationSetup,
+} from "../../components/driver/DriverIntegration";
 import styles from "../../components/driver/DriverCore.module.css";
 import { productApi } from "../../lib/api";
 import {
@@ -63,6 +68,9 @@ export default function DriverPage() {
   const [lastAttempt, setLastAttempt] = useState(null);
   const [pendingChoice, setPendingChoice] = useState(null);
   const [announcement, setAnnouncement] = useState("");
+  const [locationResult, setLocationResult] = useState(null);
+  const [selectedMapStationId, setSelectedMapStationId] = useState(null);
+  const [resetToken, setResetToken] = useState(0);
   const messageSequence = useRef(0);
   const requestSequence = useRef(0);
 
@@ -95,6 +103,10 @@ export default function DriverPage() {
       const snapshot = await productApi("/api/product/snapshot");
       if (sequence !== requestSequence.current) return;
       setData(snapshot);
+      if (!snapshot.request) {
+        setLocationResult(null);
+        setSelectedMapStationId(null);
+      }
       setMessages((current) => {
         if (!snapshot.request) return [];
         if (current.length > 0 || !snapshot.request.utterance) return current;
@@ -131,7 +143,11 @@ export default function DriverPage() {
     const sequence = ++requestSequence.current;
 
     if (appendUser) appendMessage("driver", visibleUtterance, why ? "why" : "request");
-    if (!why) setData((previous) => clearedBusinessState(previous));
+    if (!why) {
+      setData((previous) => clearedBusinessState(previous));
+      setLocationResult(null);
+      setSelectedMapStationId(null);
+    }
     if (!why) setPendingChoice(null);
     setAnnouncement("");
     setBusy(true);
@@ -195,6 +211,84 @@ export default function DriverPage() {
     }
   }
 
+  async function submitLocationRecommendation({ derived, location, vehicle, energyDeadlineMinute }) {
+    if (busy || !derived || !location) return;
+    const sequence = ++requestSequence.current;
+    setData((previous) => clearedBusinessState(previous));
+    setMessages((current) => [
+      ...current,
+      { id: `driver-${++messageSequence.current}`, role: "driver", text: `Tìm trạm từ vị trí hiện tại cho ${vehicle?.manufacturer || "xe"} ${vehicle?.model || ""}.`, kind: "request", evidence: false },
+    ]);
+    setBusy(true);
+    setOperation("recommendation");
+    setError("");
+    setLastAttempt(null);
+    setLocationResult(null);
+    setSelectedMapStationId(null);
+    try {
+      const result = await productApi("/api/product/driver/location-recommendations", {
+        method: "POST",
+        body: JSON.stringify({
+          request_id: DRIVER_REQUEST_ID,
+          latitude: location.latitude,
+          longitude: location.longitude,
+          connector_type: derived.connector_type,
+          required_energy_kwh: derived.required_energy_kwh,
+          max_power_kw: derived.max_charge_power_kw,
+          energy_deadline_minute: energyDeadlineMinute,
+          candidate_limit: 10,
+        }),
+      });
+      const snapshot = await productApi("/api/product/snapshot");
+      if (sequence !== requestSequence.current) return;
+      setData(snapshot);
+      setLocationResult(result);
+      setSelectedMapStationId(result.offers?.[0]?.station_id || null);
+      appendMessage("agent", `Product đã đánh giá ${result.candidate_count} trạm với road routing và chỉ xuất bản phương án đã được xác minh.`, "response");
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setData((previous) => clearedBusinessState(previous));
+      setLocationResult(null);
+      setError(requestError instanceof Error ? requestError.message : "Không thể đánh giá trạm từ vị trí hiện tại.");
+      setLastAttempt({ type: "refresh" });
+    } finally {
+      if (sequence === requestSequence.current) {
+        setBusy(false);
+        setOperation(null);
+      }
+    }
+  }
+
+  async function runChargingAction(action, payload) {
+    if (busy || !request?.request_id) return;
+    const sequence = ++requestSequence.current;
+    setBusy(true);
+    setOperation(`charging-${action}`);
+    setError("");
+    setLastAttempt(null);
+    try {
+      const endpoint = action === "observe" ? "observation" : action;
+      const result = await productApi(`/api/product/driver/requests/${request.request_id}/charging/${endpoint}`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const snapshot = await productApi("/api/product/snapshot");
+      if (sequence !== requestSequence.current) return;
+      setData(snapshot);
+      appendMessage("agent", `Runtime đã ghi nhận ${action} trên trạng thái có thẩm quyền hiện hành.`, "response");
+      if (result.session?.phase === "BLOCKED_BY_FAULT") setAnnouncement("Runtime fault đã làm gián đoạn phiên. Product đang trình bày trạng thái recovery hiện hành.");
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setError(requestError instanceof Error ? requestError.message : "Runtime không thể áp dụng transition này.");
+      setLastAttempt({ type: "refresh" });
+    } finally {
+      if (sequence === requestSequence.current) {
+        setBusy(false);
+        setOperation(null);
+      }
+    }
+  }
+
   async function runDemoAction(action) {
     if (busy || initializing) return;
     const sequence = ++requestSequence.current;
@@ -214,6 +308,9 @@ export default function DriverPage() {
       if (action === "reset") {
         setMessages([]);
         setInput("");
+        setLocationResult(null);
+        setSelectedMapStationId(null);
+        setResetToken((value) => value + 1);
         setLastAttempt(null);
         setAnnouncement("Demo state đã được reset. Không còn request, offer, acceptance hoặc ActionProposal hiện hành.");
       }
@@ -277,6 +374,7 @@ export default function DriverPage() {
         <DemoControls
           mode={data?.mode}
           hasRequest={Boolean(request)}
+          hasActiveSession={Boolean((data?.charging_sessions || []).some((item) => item.request_id === request?.request_id && item.session))}
           disabled={interactionDisabled}
           onFault={() => runDemoAction("fault")}
           onReset={() => runDemoAction("reset")}
@@ -284,6 +382,11 @@ export default function DriverPage() {
 
         <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""}`}>
           <div className={styles.conversationArea}>
+            <VehicleLocationSetup
+              onLocationRecommendation={submitLocationRecommendation}
+              disabled={interactionDisabled}
+              resetToken={resetToken}
+            />
             <ConversationPanel
               messages={messages}
               input={input}
@@ -321,6 +424,12 @@ export default function DriverPage() {
               offers={offers}
               hiddenDuringMutation={["fault", "reset"].includes(operation)}
             />
+            <ChargingLifecycle
+              request={request}
+              charging={(data?.charging_sessions || []).find((item) => item.request_id === request?.request_id) || null}
+              onAction={runChargingAction}
+              busy={interactionDisabled}
+            />
           </div>
 
           <div className={styles.optionsArea}>
@@ -331,10 +440,17 @@ export default function DriverPage() {
               busy={interactionDisabled}
               selectedStationId={request?.accepted_station_id}
               recovery={recoveryActive}
+              selectedMapStationId={selectedMapStationId}
+              onFocusStation={setSelectedMapStationId}
             />
           </div>
 
           <div className={styles.economicsArea}>
+            <LocationRecommendationMap
+              locationResult={locationResult}
+              selectedStationId={selectedMapStationId}
+              onSelectStation={setSelectedMapStationId}
+            />
             <EconomicComparison offers={offers} />
           </div>
         </div>

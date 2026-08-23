@@ -158,14 +158,14 @@ export function FaultNotice({ snapshot, request, offers = [], operation }) {
   );
 }
 
-export function DemoControls({ mode, hasRequest, disabled, onFault, onReset }) {
+export function DemoControls({ mode, hasRequest, hasActiveSession = false, disabled, onFault, onReset }) {
   return (
     <details className={styles.demoControls} data-testid="demo-controls">
       <summary>Demo / Runtime controls</summary>
       <p>Các control này gọi Product/runtime authority; không phải Agent action hoặc Driver decision.</p>
       <div>
-        <button type="button" onClick={onFault} disabled={disabled || !hasRequest || mode === "fault"}>
-          {mode === "fault" ? "Fault scenario đang hiện hành" : "Kích hoạt lỗi bộ sạc C-02"}
+        <button type="button" onClick={onFault} disabled={disabled || !hasRequest || mode === "fault" || hasActiveSession}>
+          {hasActiveSession ? "Dùng Runtime fault trong phiên đang sạc" : mode === "fault" ? "Fault scenario đang hiện hành" : "Kích hoạt lỗi bộ sạc C-02"}
         </button>
         <button type="button" onClick={onReset} disabled={disabled}>Reset demo</button>
       </div>

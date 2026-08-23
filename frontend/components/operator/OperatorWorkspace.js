@@ -167,7 +167,7 @@ function NetworkNow({ snapshot, loading, error, onSelect }) {
               </div>
               {station.affectedWork.length ? station.affectedWork.map((work) => (
                 <AffectedWork key={`${work.request_id}-${work.charger_id}`} work={work} onSelect={onSelect} />
-              )) : <p className={styles.noAffected}>Không có phiên bị gián đoạn.</p>}
+              )) : <p className={styles.noAffected}>Không có runtime work đang hoạt động.</p>}
             </article>
           ))}
         </div>
@@ -519,7 +519,9 @@ export default function OperatorWorkspace() {
       setSnapshot(next);
       setSnapshotStale(false);
       setSelectedRequestId((current) => (
-        current && next.requests?.some((request) => request.request_id === current) ? current : null
+        current && next.requests?.some((request) => request.request_id === current)
+          ? current
+          : (next.request?.request_id || next.requests?.[0]?.request_id || null)
       ));
       return next;
     } catch (error) {

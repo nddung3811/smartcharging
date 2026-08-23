@@ -244,7 +244,7 @@ function EvidenceDisclosure({ offer }) {
   );
 }
 
-function OptionCard({ offer, rank, primary, onWhy, onAccept, busy, selected }) {
+function OptionCard({ offer, rank, primary, onWhy, onAccept, onFocusStation, busy, selected, mapSelected }) {
   const economics = economicEvidence(offer);
   const selectable = isOfferSelectable(offer);
   const travel = formatTravel(offer.travel_minutes);
@@ -252,14 +252,15 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, busy, selected }) {
   const start = formatMinute(offer.charging_start_minute);
   const completion = formatMinute(offer.completion_minute);
   return (
-    <article className={`${styles.option} ${primary ? styles.optionPrimary : styles.optionAlternative} ${selected ? styles.optionSelected : ""}`} aria-current={selected ? "true" : undefined} data-testid={`option-${offer.station_id}`}>
+    <article className={`${styles.option} ${primary ? styles.optionPrimary : styles.optionAlternative} ${selected ? styles.optionSelected : ""} ${mapSelected ? styles.optionMapSelected : ""}`} aria-current={selected ? "true" : undefined} data-testid={`option-${offer.station_id}`}>
       <div className={styles.optionTopline}>
         <span>{primary ? "ĐỀ XUẤT" : `PHƯƠNG ÁN ${rank}`}</span>
         <StatusBadge status={offer.status} />
       </div>
       <div className={styles.optionTitle}>
         <div>
-          <h3>{stationName(offer.station_id)}</h3>
+          <h3>{offer.station?.name || stationName(offer.station_id)}</h3>
+          {offer.station?.address && <p className={styles.stationAddress}>{offer.station.address}</p>}
           <div className={styles.optionLabels}>
             {offer.recommendation_label && <strong>{offer.recommendation_label}</strong>}
             {offer.preference === "PREFERRED" && <span>Ưu tiên của bạn</span>}
@@ -276,6 +277,8 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, busy, selected }) {
       </div>
       <div className={styles.metrics}>
         <Metric label="Đi lại" value={travel} emphasis />
+        <Metric label="Đường bộ" value={Number.isFinite(offer.road_distance_km) ? `${offer.road_distance_km} km` : null} />
+        <Metric label="Routing" value={offer.routing_source || null} />
         <Metric label="Đến lúc" value={arrival} />
         <Metric label="Bắt đầu" value={start} />
         <Metric label="Hoàn tất" value={completion} emphasis />
@@ -292,6 +295,7 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, busy, selected }) {
       )}
       <EvidenceDisclosure offer={offer} />
       <div className={styles.optionActions}>
+        {onFocusStation && <button type="button" className={styles.mapFocusButton} onClick={() => onFocusStation(offer.station_id)} disabled={busy}>Xem trên bản đồ</button>}
         <button type="button" className={styles.whyButton} onClick={() => onWhy(offer.station_id)} disabled={busy}>
           Tại sao phương án này?
         </button>
@@ -307,7 +311,7 @@ function OptionCard({ offer, rank, primary, onWhy, onAccept, busy, selected }) {
   );
 }
 
-export function VerifiedOptions({ offers, onWhy, onAccept, busy, selectedStationId = null, recovery = false }) {
+export function VerifiedOptions({ offers, onWhy, onAccept, busy, selectedStationId = null, recovery = false, selectedMapStationId = null, onFocusStation = null }) {
   if (!offers.length) return null;
   return (
     <section className={styles.optionsSection} aria-labelledby="verified-options-title">
@@ -319,11 +323,11 @@ export function VerifiedOptions({ offers, onWhy, onAccept, busy, selectedStation
         <p>{offers.length} phương án từ Product payload · {recovery ? "Driver phải chọn lại; không có vehicle movement tự động" : "chỉ phương án VERIFIED_FEASIBLE mới có thể chọn"}</p>
       </div>
       <div className={styles.optionsGrid}>
-        <OptionCard offer={offers[0]} rank={1} primary onWhy={onWhy} onAccept={onAccept} busy={busy} selected={offers[0].station_id === selectedStationId} />
+        <OptionCard offer={offers[0]} rank={1} primary onWhy={onWhy} onAccept={onAccept} onFocusStation={onFocusStation} busy={busy} selected={offers[0].station_id === selectedStationId} mapSelected={offers[0].station_id === selectedMapStationId} />
         {offers.length > 1 && (
           <div className={styles.alternatives}>
             {offers.slice(1).map((offer, index) => (
-              <OptionCard key={offer.offer_id || `${offer.station_id}-${index}`} offer={offer} rank={index + 2} onWhy={onWhy} onAccept={onAccept} busy={busy} selected={offer.station_id === selectedStationId} />
+              <OptionCard key={offer.offer_id || `${offer.station_id}-${index}`} offer={offer} rank={index + 2} onWhy={onWhy} onAccept={onAccept} onFocusStation={onFocusStation} busy={busy} selected={offer.station_id === selectedStationId} mapSelected={offer.station_id === selectedMapStationId} />
             ))}
           </div>
         )}
