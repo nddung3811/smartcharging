@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P7 — Conversational Driver Agent và Operator Copilot` |
+| Phase hiện hành | `P8 — UI simplification, accessibility và resilience` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P7-01 — Persisted conversation service và context retrieval` |
-| Phase hoàn thành gần nhất | `P4 — Event-driven optimization và realtime projections` |
+| Việc tiếp theo duy nhất | `P8-01 — Content inventory: keep/merge/remove cho mọi primary surface` |
+| Phase hoàn thành gần nhất | `P7 — Conversational Driver Agent và Operator Copilot` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -992,7 +992,7 @@ Thay dashboard mô phỏng dài bằng workspace điều phối request thật.
 
 ## P7 — Conversational Driver Agent và Operator Copilot
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -1000,15 +1000,15 @@ Cho LLM đủ không gian hội thoại/suy luận nhưng giữ authority bounda
 
 ### Tasks
 
-- [ ] `P7-01` Persisted conversation service và context retrieval.
-- [ ] `P7-02` Driver tool-calling assistant cho draft/request/offer/status.
-- [ ] `P7-03` Context summary + recent-turn strategy.
-- [ ] `P7-04` Operator read-only tools và contextual Copilot.
-- [ ] `P7-05` Evidence citation/freshness in answers.
-- [ ] `P7-06` Deterministic fallback, timeout và malformed-output handling.
-- [ ] `P7-07` Prompt/tool observability không log secret.
-- [ ] `P7-08` Multi-turn and hallucination eval suite.
-- [ ] `P7-09` Vietnamese consistency và technical-term presentation mapping.
+- [x] `P7-01` Persisted conversation service và context retrieval.
+- [x] `P7-02` Driver assistant tạo draft có cấu trúc và chỉ kích hoạt tool vị trí/tối ưu sau xác nhận của tài xế.
+- [x] `P7-03` Context summary + recent-turn strategy.
+- [x] `P7-04` Operator read-only tools và contextual Copilot.
+- [x] `P7-05` Evidence citation/freshness in answers.
+- [x] `P7-06` Deterministic fallback, timeout và malformed-output handling.
+- [x] `P7-07` Prompt/tool observability không log secret hoặc nội dung hội thoại vào event payload.
+- [x] `P7-08` Multi-turn and hallucination eval suite.
+- [x] `P7-09` Vietnamese consistency và technical-term presentation mapping.
 
 ### Quality gate
 
@@ -1018,9 +1018,22 @@ Cho LLM đủ không gian hội thoại/suy luận nhưng giữ authority bounda
 - Provider unavailable vẫn có câu trả lời/failure state hữu ích.
 - Reload giữ hội thoại và context đúng request.
 
+### Completion record
+
+- Started at: `2026-08-24`.
+- Completed at: `2026-08-24`.
+- Base commit: `211b4d3`.
+- Evidence IDs: `E-044` đến `E-048`.
+- Implementation: Driver conversation được lưu theo UUID request, gom facts qua nhiều lượt, resolve deadline theo ngày Việt Nam và áp dụng vào form mà không tạo request mới. Draft không enqueue optimizer cho đến khi vị trí/canonical input được tài xế xác nhận. Operator conversation được lưu riêng trong projection, đọc đúng request/offers/events và không có write tool.
+- LLM path: Responses API structured output là opt-in (`P036_CONVERSATION_LLM_ENABLED=false` mặc định), `store:false`, có timeout và numeric grounding guard. Quality gate không gọi provider trả phí; deterministic grounded fallback là đường chạy mặc định.
+- Remaining risks: môi trường local hiện chặn outbound Nominatim nên arbitrary-address live E2E dừng ở degraded state trung thực; deployment cần `P036_GEOCODER_BASE_URL`. LLM live chưa được gọi do cost guardrail, chỉ được xác minh bằng mock/schema tests.
+
 ## P8 — UI simplification, accessibility và resilience
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
+
+- Started at: `2026-08-24`.
+- Base commit: P7 checkpoint đang chuẩn bị commit.
 
 ### Mục tiêu
 
@@ -1383,6 +1396,39 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8/P10 seed demo phải tạo run bằng worker hiện hành; P9 migration/backfill chỉ thực hiện nếu có contract bằng chứng rõ.
 - Status: Mitigated in P6; historical records intentionally not fabricated.
 
+### D-020 — Driver chat tạo request/job mới ở mỗi lượt
+
+- Date: `2026-08-24`.
+- Found during phase/task: P7-01 live multi-turn review.
+- Severity: Critical.
+- Evidence: frontend gọi create request rồi legacy in-memory chat cho mỗi utterance; lượt bổ sung deadline/location không cùng durable transcript và optimizer chạy khi facts còn thiếu.
+- Impact: trợ lý mất ngữ cảnh, hàng chờ bị phân mảnh và sinh kết quả `NO_FEASIBLE` không có ý nghĩa.
+- Decision: hội thoại dùng một durable request; request draft ở `CLARIFICATION_REQUIRED`, không enqueue job; chỉ `LOCATION_UPDATED` sau xác nhận mới bắt đầu tối ưu.
+- Plan change: P7-01/P7-02 và P8 empty/loading state review.
+- Status: Fixed in P7.
+
+### D-021 — Ô địa chỉ chỉ dò text trong station registry
+
+- Date: `2026-08-24`.
+- Found during phase/task: P7-02 Browser E2E với `43 Lương Khánh Thiện, Hà Nội`.
+- Severity: High.
+- Evidence: UI điền đúng địa chỉ từ hội thoại nhưng `/stations/search` trả rỗng vì địa chỉ tài xế không phải địa chỉ trạm.
+- Impact: nút “Tìm địa chỉ” tạo kỳ vọng geocoding nhưng không đổi được địa chỉ tự do thành tọa độ.
+- Decision: giữ registry match nhanh, fallback Nominatim-compatible provider có timeout/cache; phân biệt unavailable/not-found và không tạo tọa độ giả.
+- Plan change: P9 cấu hình self-hosted `P036_GEOCODER_BASE_URL` và provider health gate.
+- Status: Fixed in contract; local outbound provider remains unavailable and is shown honestly.
+
+### D-022 — Copilot P6 là nút trả lời một lượt trong React state
+
+- Date: `2026-08-24`.
+- Found during phase/task: P7-04 source/live review.
+- Severity: High.
+- Evidence: hai nút câu hỏi cố định, answer mất khi reload, không thể hỏi tiếp và không có evidence reference.
+- Impact: không đạt mục tiêu trợ lý vận hành theo context request.
+- Decision: lưu operator conversation riêng theo request; endpoint chỉ đọc canonical/offers/events, trả evidence refs và chặn late response gắn sang request khác.
+- Plan change: P8 polish conversation surface; P9 thêm auth/role enforcement trước production.
+- Status: Fixed in P7.
+
 ---
 
 ## 16. Decision log
@@ -1450,6 +1496,11 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-041` | 2026-08-24 | P6 contextual assistant | Chrome click on selected durable request | exact response: `11,2 kWh`, `CCS2`, deadline `05:40 24/08/2026`, `3` persisted offers | P6 working tree |
 | `E-042` | 2026-08-24 | P6 same-snapshot comparison | live `ROLLING_TICK` reoptimization + browser verification | completed `730 ms`; 3 offers; 4 policies; least-loaded remains unavailable without runtime source; delta view uses P-036 baseline | P6 working tree |
 | `E-043` | 2026-08-24 | P6 quality gate | targeted backend tests + frontend unit/lint/build | backend `10 passed, 1 warning`; frontend `29 passed`; lint and 10-route production build pass; Operator route `117 kB` first-load JS | P6 working tree |
+| `E-044` | 2026-08-24 | P7 Driver memory | in-app Browser: three Vietnamese turns + reload | same durable UUID retained VF 8 Plus, 15→80%, deadline 22:30 and address; reload restored exactly 6 turns without transcript from prior request | P7 working tree |
+| `E-045` | 2026-08-24 | P7 Driver action bridge | Browser desktop/mobile + API tests | “Dùng thông tin này” fills VF 8 Plus, 15%, 80%, dated 22:30, derives 57 kWh and pre-fills address; draft does not enqueue optimization; screenshots in `docs/ui_ux/evidence/p7/` | P7 working tree |
+| `E-046` | 2026-08-24 | P7 Operator conversation | Browser question + follow-up + reload-safe projection | first answer grounded to Vinhomes Times City; “phương án thứ 2” returns HTV GREENWAY and 04:04; audit feed records assistant events | P7 working tree |
+| `E-047` | 2026-08-24 | P7 LLM guardrails | mocked Responses API structured-output tests | natural rephrase accepted only when every displayed number exists in deterministic draft; invented number falls back; `store:false`, timeout and explicit paid opt-in | P7 working tree |
+| `E-048` | 2026-08-24 | P7 quality gate | full backend + targeted ruff + frontend unit/lint/build | backend `1004 passed, 1 warning` in `363.62s`; targeted P7 `31 passed`; frontend `29 passed`; lint pass; 10-route build pass; Driver `136 kB`, Operator `118 kB` | P7 working tree |
 
 ---
 

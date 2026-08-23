@@ -31,10 +31,15 @@ class DurableRequestService:
         driver_session_id: str,
         utterance: str,
         idempotency_key: str,
+        defer_optimization: bool = False,
     ) -> dict[str, Any]:
         normalized_utterance = utterance.strip()
         fingerprint = self._fingerprint(
-            {"driver_session_id": driver_session_id, "utterance": normalized_utterance}
+            {
+                "driver_session_id": driver_session_id,
+                "utterance": normalized_utterance,
+                "defer_optimization": defer_optimization,
+            }
         )
         scope = f"create-request:{driver_session_id}"
         with self.database.transaction() as session:
@@ -63,6 +68,27 @@ class DurableRequestService:
                 source="DRIVER",
                 payload={"version": record.version, "status": record.status},
             )
+            if defer_optimization:
+                projection = dict(record.projection)
+                projection["conversation_context"] = {
+                    "facts": {},
+                    "missing_fields": ["vehicle_or_energy", "deadline", "location"],
+                    "mode": "DETERMINISTIC_CONTEXT",
+                }
+                record = repository.update_request(
+                    request_id,
+                    expected_version=record.version,
+                    status="CLARIFICATION_REQUIRED",
+                    projection=projection,
+                )
+                response = self._payload(record)
+                repository.remember_idempotent_response(
+                    scope=scope,
+                    idempotency_key=idempotency_key,
+                    request_fingerprint=fingerprint,
+                    response_payload=response,
+                )
+                return response
             job = OptimizationRepository(session).enqueue(
                 request_id=request_id,
                 trigger_event_id=event_id,
@@ -117,6 +143,107 @@ class DurableRequestService:
         if record is None or record["driver_session_id"] != driver_session_id:
             return None
         return record
+
+    def record_conversation_exchange(
+        self,
+        *,
+        driver_session_id: str,
+        request_id: str,
+        driver_content: str,
+        assistant_content: str,
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        with self.database.transaction() as session:
+            repository = ProductRepository(session)
+            current = repository.get_request(request_id)
+            if current is None or current.driver_session_id != driver_session_id:
+                raise RequestAccessError("request not found")
+            turns = repository.list_turns(request_id)
+            if not turns or turns[-1].role != "driver" or turns[-1].content != driver_content:
+                repository.append_turn(request_id, role="driver", content=driver_content)
+            repository.append_turn(request_id, role="assistant", content=assistant_content)
+            turns = repository.list_turns(request_id)
+            projection = dict(current.projection)
+            projection["conversation"] = [
+                {"role": turn.role, "content": turn.content} for turn in turns[-20:]
+            ]
+            projection["conversation_context"] = dict(context)
+            updated = repository.update_request(
+                request_id,
+                expected_version=current.version,
+                status=current.status,
+                projection=projection,
+            )
+            repository.append_event(
+                event_id=str(uuid4()),
+                request_id=request_id,
+                event_type="CONVERSATION_TURN_RECORDED",
+                source="AGENT",
+                payload={
+                    "request_version": updated.version,
+                    "missing_fields": list(context.get("missing_fields") or []),
+                    "mode": context.get("mode"),
+                },
+            )
+            return self._payload(updated)
+
+    def list_conversation_turns(
+        self,
+        *,
+        driver_session_id: str,
+        request_id: str,
+    ) -> list[dict[str, Any]]:
+        with self.database.transaction() as session:
+            repository = ProductRepository(session)
+            current = repository.get_request(request_id)
+            if current is None or current.driver_session_id != driver_session_id:
+                raise RequestAccessError("request not found")
+            return [
+                {
+                    "role": turn.role,
+                    "content": turn.content,
+                    "ordinal": turn.ordinal,
+                    "created_at": turn.created_at.isoformat(),
+                }
+                for turn in repository.list_turns(request_id)
+            ]
+
+    def record_operator_exchange(
+        self,
+        *,
+        request_id: str,
+        operator_content: str,
+        assistant_content: str,
+        evidence_refs: list[str],
+    ) -> dict[str, Any]:
+        with self.database.transaction() as session:
+            repository = ProductRepository(session)
+            current = repository.get_request(request_id)
+            if current is None:
+                raise RequestAccessError("request not found")
+            projection = dict(current.projection)
+            history = list(projection.get("operator_conversation") or [])
+            history.extend(
+                [
+                    {"role": "operator", "content": operator_content},
+                    {"role": "assistant", "content": assistant_content, "evidence_refs": evidence_refs},
+                ]
+            )
+            projection["operator_conversation"] = history[-20:]
+            updated = repository.update_request(
+                request_id,
+                expected_version=current.version,
+                status=current.status,
+                projection=projection,
+            )
+            repository.append_event(
+                event_id=str(uuid4()),
+                request_id=request_id,
+                event_type="OPERATOR_ASSISTANT_TURN_RECORDED",
+                source="AGENT",
+                payload={"request_version": updated.version, "evidence_refs": evidence_refs},
+            )
+            return self._payload(updated)
 
     def submit_selection(
         self,

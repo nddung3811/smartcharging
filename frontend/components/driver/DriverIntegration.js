@@ -30,6 +30,22 @@ function deadlineDisplay(value) {
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
+function toLocalDateTimeInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function folded(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 function clockValueToMinute(value, baseline = 0) {
   const match = /^(\d{2}):(\d{2})$/.exec(String(value || ""));
   if (!match) return null;
@@ -39,7 +55,7 @@ function clockValueToMinute(value, baseline = 0) {
   return candidate < baseline ? candidate + 1440 : candidate;
 }
 
-export function VehicleLocationSetup({ onLocationRecommendation, disabled, resetToken }) {
+export function VehicleLocationSetup({ onLocationRecommendation, disabled, resetToken, conversationDraft }) {
   const [vehicles, setVehicles] = useState([]);
   const [vehicleId, setVehicleId] = useState("");
   const [currentSoc, setCurrentSoc] = useState("20");
@@ -100,29 +116,55 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     return `${deadlineDisplay(deadline)}${remaining ? ` · còn ${remaining}` : ""}`;
   }, [deadline, nowTick]);
 
-  async function derive(event) {
-    event.preventDefault();
-    const current = numeric(currentSoc);
-    const target = numeric(targetSoc);
-    if (!vehicleId || current === null || target === null) {
+  async function deriveValues(nextVehicleId, nextCurrentSoc, nextTargetSoc) {
+    if (!nextVehicleId || nextCurrentSoc === null || nextTargetSoc === null) {
       setError("Chọn xe và nhập mức pin hợp lệ trước khi tạo yêu cầu sạc.");
-      return;
+      return false;
     }
     setDeriving(true);
     setError("");
     try {
       const payload = await productApi("/api/product/vehicles/derive-request", {
         method: "POST",
-        body: JSON.stringify({ vehicle_id: vehicleId, current_soc_percent: current, target_soc_percent: target, charging_mode: "DC" }),
+        body: JSON.stringify({ vehicle_id: nextVehicleId, current_soc_percent: nextCurrentSoc, target_soc_percent: nextTargetSoc, charging_mode: "DC" }),
       });
       setDerived(payload.canonical_request_input || null);
       setLocation(null);
+      return true;
     } catch (deriveError) {
       setDerived(null);
       setError(deriveError instanceof Error ? deriveError.message : "Không thể tạo yêu cầu sạc.");
+      return false;
     } finally {
       setDeriving(false);
     }
+  }
+
+  async function derive(event) {
+    event.preventDefault();
+    await deriveValues(vehicleId, numeric(currentSoc), numeric(targetSoc));
+  }
+
+  async function applyConversationDraft() {
+    const model = folded(conversationDraft?.vehicle_model);
+    const matchedVehicle = vehicles.find((vehicle) => {
+      const candidate = folded(`${vehicle.model} ${vehicle.variant}`);
+      return model && (candidate === model || candidate.includes(model) || model.includes(candidate));
+    });
+    const nextVehicleId = matchedVehicle?.vehicle_id || vehicleId;
+    const nextCurrentSoc = numeric(conversationDraft?.current_soc_percent);
+    const nextTargetSoc = numeric(conversationDraft?.target_soc_percent);
+    const nextDeadline = toLocalDateTimeInput(conversationDraft?.deadline_at);
+    if (matchedVehicle) setVehicleId(nextVehicleId);
+    if (nextCurrentSoc !== null) setCurrentSoc(String(nextCurrentSoc));
+    if (nextTargetSoc !== null) setTargetSoc(String(nextTargetSoc));
+    if (nextDeadline) setDeadline(nextDeadline);
+    if (conversationDraft?.location_text) {
+      setAddress(conversationDraft.location_text);
+      setAddressResults([]);
+      setLocation(null);
+    }
+    await deriveValues(nextVehicleId, nextCurrentSoc, nextTargetSoc);
   }
 
   function requestLocation() {
@@ -165,7 +207,11 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     try {
       const payload = await productApi(`/api/product/stations/search?q=${encodeURIComponent(query)}&limit=8`);
       setAddressResults(payload.locations || []);
-      if (!payload.locations?.length) setError("Không tìm thấy vị trí phù hợp trong dữ liệu trạm hiện có.");
+      if (!payload.locations?.length) setError(
+        ["UNAVAILABLE", "GEOCODER_UNAVAILABLE"].includes(payload.source)
+          ? "Dịch vụ tìm địa chỉ chưa được cấu hình. Bạn có thể dùng vị trí trình duyệt."
+          : "Chưa xác định được địa chỉ này. Hãy bổ sung quận/thành phố hoặc dùng vị trí trình duyệt."
+      );
     } catch (searchError) {
       setAddressResults([]);
       setError(searchError instanceof Error ? searchError.message : "Không thể tìm địa chỉ lúc này.");
@@ -206,6 +252,19 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
         </div>
         <span className={styles.contextNote}>Mức pin dùng để tính nhu cầu sạc</span>
       </div>
+      {conversationDraft && (
+        <div className={styles.rememberedRequest} data-testid="remembered-request">
+          <div>
+            <strong>P-036 đã hiểu yêu cầu</strong>
+            <span>
+              {[conversationDraft.vehicle_model, conversationDraft.current_soc_percent && conversationDraft.target_soc_percent ? `${conversationDraft.current_soc_percent}% → ${conversationDraft.target_soc_percent}%` : null, conversationDraft.deadline, conversationDraft.location_text].filter(Boolean).join(" · ")}
+            </span>
+          </div>
+          <button type="button" onClick={applyConversationDraft} disabled={disabled || loadingVehicles || deriving}>
+            {deriving ? "Đang tính…" : "Dùng thông tin này"}
+          </button>
+        </div>
+      )}
       <form className={styles.vehicleForm} onSubmit={derive}>
         <label>
           <span>Xe / phiên bản</span>
@@ -226,7 +285,7 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
           <input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={disabled} required />
           {deadlineHint && <small className={styles.deadlineHint}>{deadlineHint}</small>}
         </label>
-        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tạo…" : "Tạo yêu cầu sạc"}</button>
+        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tính…" : "Tính nhu cầu sạc"}</button>
       </form>
       {selectedVehicle && <p className={styles.vehicleFacts}>Dung lượng sử dụng {formatDriverNumber(selectedVehicle.battery_usable_kwh, "kWh")} · Sạc nhanh tối đa {formatDriverNumber(selectedVehicle.max_dc_charge_kw, "kW")} · {selectedVehicle.connector_dc}</p>}
       {derived && (

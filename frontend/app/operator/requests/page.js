@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "../../../components/Shell";
 import { productApi } from "../../../lib/api";
 import {
@@ -14,7 +14,7 @@ import {
 import styles from "../../../components/operator/LiveOperatorWorkspace.module.css";
 
 const FILTERS = [["ALL", "Tất cả"], ["ATTENTION", "Cần xử lý"], ["PROCESSING", "Đang chạy"], ["READY", "Có phương án"]];
-const SOURCE_LABELS = { DRIVER: "Tài xế", PRODUCT: "Hệ thống", OPTIMIZER: "Bộ tối ưu", OPERATOR: "Vận hành", SCHEDULER: "Lịch tự động" };
+const SOURCE_LABELS = { DRIVER: "Tài xế", PRODUCT: "Hệ thống", OPTIMIZER: "Bộ tối ưu", OPERATOR: "Vận hành", SCHEDULER: "Lịch tự động", AGENT: "Trợ lý" };
 const EVENT_LABELS = {
   REQUEST_SUBMITTED: "Đã tiếp nhận yêu cầu sạc",
   OPTIMIZATION_QUEUED: "Đã đưa yêu cầu vào hàng chờ tối ưu",
@@ -23,6 +23,8 @@ const EVENT_LABELS = {
   DRIVER_SELECTION_SUBMITTED: "Tài xế đã chọn một phương án",
   SELECTION_REVALIDATED: "Lựa chọn đã được kiểm tra lại",
   SELECTION_REQUIRES_REVIEW: "Lựa chọn cần người vận hành xem lại",
+  CONVERSATION_TURN_RECORDED: "Trợ lý đã ghi nhớ lượt hội thoại",
+  OPERATOR_ASSISTANT_TURN_RECORDED: "Trợ lý đã trả lời người vận hành",
 };
 
 function formatDateTime(value) {
@@ -121,23 +123,42 @@ function PolicyComparison({ projection }) {
   );
 }
 
-function ContextAssistant({ request }) {
-  const [answer, setAnswer] = useState("");
-  const offers = request?.projection?.offers || [];
-  const canonical = request?.projection?.canonical_request || {};
-  const respond = (kind) => {
-    if (kind === "summary") setAnswer(`Yêu cầu cần ${formatNumber(canonical.required_energy_kwh)} kWh qua ${canonical.connector_type || "đầu nối chưa xác định"}, hạn ${formatDateTime(canonical.energy_deadline_at)}. Hiện có ${offers.length} phương án đã lưu.`);
-    else {
-      const best = offers[0];
-      setAnswer(best ? `Phương án đang đứng đầu là ${best.station?.name || best.station_id}, dự kiến di chuyển ${formatNumber(best.travel_time_min ?? best.travel_minutes, 0)} phút và chi phí ${formatMoney(best.economic?.estimated_procurement_cost)}.` : "Chưa có phương án đã xác minh để giải thích.");
-    }
+function ContextAssistant({ request, onRequestUpdate }) {
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const requestIdRef = useRef(request?.request_id);
+  const history = request?.projection?.operator_conversation || [];
+  useEffect(() => {
+    requestIdRef.current = request?.request_id;
+    setInput("");
+    setError("");
+    setBusy(false);
+  }, [request?.request_id]);
+  const ask = async (utterance) => {
+    const text = String(utterance || "").trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setError("");
+    const requestId = request.request_id;
+    try {
+      const payload = await productApi(`/api/product/v2/operator/requests/${requestId}/assistant`, { method: "POST", body: JSON.stringify({ utterance: text }) });
+      if (requestIdRef.current !== requestId) return;
+      setInput("");
+      onRequestUpdate(payload.request);
+    } catch (requestError) {
+      if (requestIdRef.current !== requestId) return;
+      setError(requestError instanceof Error ? requestError.message : "Trợ lý chưa thể trả lời.");
+    } finally { if (requestIdRef.current === requestId) setBusy(false); }
   };
   return (
     <details className={styles.contextAssistant}>
       <summary>Trợ lý vận hành theo yêu cầu đang chọn</summary>
-      <p>Bản chỉ đọc: tóm tắt đúng dữ liệu đã lưu, không thay quyết định của bộ tối ưu.</p>
-      <div><button type="button" onClick={() => respond("summary")}>Tóm tắt nhu cầu</button><button type="button" onClick={() => respond("best")}>Phương án đầu là gì?</button></div>
-      {answer && <output>{answer}</output>}
+      <p>Hội thoại được lưu theo yêu cầu. Trợ lý chỉ đọc và diễn giải dữ liệu đã lưu, không thay quyết định của bộ tối ưu.</p>
+      <div className={styles.assistantSuggestions}><button type="button" onClick={() => ask("Tóm tắt nhu cầu và trạng thái hiện tại")}>Tóm tắt hiện tại</button><button type="button" onClick={() => ask("Tại sao phương án đầu phù hợp?")}>Giải thích phương án đầu</button><button type="button" onClick={() => ask("Có rủi ro nào cần xử lý?")}>Kiểm tra rủi ro</button></div>
+      {history.length > 0 && <div className={styles.assistantHistory}>{history.map((message, index) => <article key={`${message.role}-${index}`} data-role={message.role}><strong>{message.role === "assistant" ? "Trợ lý" : "Bạn"}</strong><span>{message.content}</span></article>)}</div>}
+      <form className={styles.assistantComposer} onSubmit={(event) => { event.preventDefault(); ask(input); }}><label><span className="visually-hidden">Hỏi trợ lý vận hành</span><input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Hỏi tiếp về yêu cầu, phương án hoặc sự kiện…" /></label><button disabled={busy || !input.trim()}>{busy ? "Đang trả lời…" : "Gửi"}</button></form>
+      {error && <p className={styles.assistantError} role="alert">{error}</p>}
     </details>
   );
 }
@@ -226,7 +247,7 @@ export default function OperatorRequestsPage() {
                 <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Nguồn kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có snapshot"}</code></details></div>
               </section>
               <section className={styles.offerCard} aria-labelledby="verified-offers-title"><header><div><span>KẾT QUẢ HIỆN TẠI</span><h2 id="verified-offers-title">Phương án đã xác minh</h2></div><strong>{offers.length}</strong></header><div className={styles.offerRows}>{offers.length ? offers.slice(0, 3).map((offer) => <OfferRow key={offer.offer_id || offer.station_id} offer={offer} selectedStationId={selectedStationId} />) : <p className={styles.emptyState}>{selected.status === "OPTIMIZING" ? "Worker đang tính toán trên dữ liệu đã lưu." : "Chưa có phương án đã xác minh."}</p>}</div><Link className={styles.detailLink} href={`/operator/requests/${selected.request_id}`}>Mở hồ sơ đầy đủ</Link></section>
-              <ContextAssistant request={selected} />
+              <ContextAssistant request={selected} onRequestUpdate={setSelected} />
             </> : <section className={styles.requestHero}><p className={styles.emptyState}>Chọn một yêu cầu trong hàng chờ để xem chi tiết.</p></section>}
           </main>
           <aside className={styles.contextPane}><ActivityFeed events={events} /></aside>

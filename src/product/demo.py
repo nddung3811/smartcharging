@@ -45,7 +45,12 @@ from src.application.runtime_disruption import (
     RuntimeWorkflowStatus,
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
-from src.data_pipeline.geocoding import GeocodingError, GeocodingProvider, NominatimGeocodingProvider
+from src.data_pipeline.geocoding import (
+    GeocodedLocation,
+    GeocodingError,
+    GeocodingProvider,
+    NominatimGeocodingProvider,
+)
 from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoute, RoadRoutingProvider, RoutingError
 from src.data_pipeline.station_registry import (
     DEFAULT_MVP_STATION_REGISTRY_PATH,
@@ -304,6 +309,7 @@ class ProductDemoService:
         self._geocoding_provider = geocoding_provider or (
             NominatimGeocodingProvider(geocoding_url) if geocoding_url else None
         )
+        self._geocoding_cache: dict[str, GeocodedLocation] = {}
         self._vehicle_catalog = vehicle_catalog or VehicleCatalog()
         self._tariff_provider = tariff_provider or TariffProvider()
         if self.runtime_mode not in {"simulation", "telemetry_replay"}:
@@ -406,7 +412,32 @@ class ProductDemoService:
                 }
                 matches.append((0 if normalized in folded else 1, item))
         matches.sort(key=lambda item: (item[0], item[1]["name"], item[1]["station_id"]))
-        return {"query": query, "locations": [item for _, item in matches[:limit]]}
+        if matches:
+            return {"query": query, "locations": [item for _, item in matches[:limit]], "source": "STATION_REGISTRY"}
+        if self._geocoding_provider is None:
+            return {"query": query, "locations": [], "source": "UNAVAILABLE"}
+        try:
+            location = self._geocoding_cache.get(normalized)
+            if location is None:
+                location = self._geocoding_provider.geocode(query)
+                self._geocoding_cache[normalized] = location
+        except GeocodingError as error:
+            source = "GEOCODER_UNAVAILABLE" if "unavailable" in str(error) else "GEOCODER_NOT_FOUND"
+            return {"query": query, "locations": [], "source": source}
+        return {
+            "query": query,
+            "source": location.source,
+            "locations": [
+                {
+                    "station_id": f"geocoded:{normalized}",
+                    "name": "Vị trí đã tìm thấy",
+                    "address": location.label,
+                    "latitude": location.latitude,
+                    "longitude": location.longitude,
+                    "kind": "DRIVER_LOCATION",
+                }
+            ],
+        }
 
     def _bind_runtime_integrations(self) -> None:
         self._telemetry_ingestor = TelemetryRuntimeIngestor(self._owner)

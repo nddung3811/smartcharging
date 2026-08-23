@@ -10,12 +10,20 @@ from fastapi import APIRouter, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from src.api.schemas.product_v2 import (
+    ContinueDriverConversation,
+    ContinueOperatorConversation,
     CreateDriverRequest,
     ExplainDriverOffer,
     ResetDriverDemo,
     RuntimeReoptimizationTrigger,
     SetDriverLocation,
     SubmitDriverSelection,
+)
+from src.product.conversation import (
+    build_conversation_response,
+    build_openai_conversation_request,
+    build_operator_response,
+    enhance_conversation_response,
 )
 from src.product.explanations import (
     build_offer_fact_bundle,
@@ -106,6 +114,7 @@ def create_driver_request(
             driver_session_id=verified_session_id,
             utterance=request.utterance,
             idempotency_key=idempotency_key,
+            defer_optimization=request.defer_optimization,
         )
     except IdempotencyConflictError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
@@ -149,6 +158,59 @@ def explain_driver_offer(
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     return explain_offer(facts, live_completion=_live_explanation_completion())
+
+
+@router.post("/driver/requests/{request_id}/conversation")
+def continue_driver_conversation(
+    request_id: str,
+    body: ContinueDriverConversation,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    session_id = driver_session_id(authorization)
+    service = durable_request_service()
+    request = service.get_driver_request(driver_session_id=session_id, request_id=request_id)
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    turns = service.list_conversation_turns(
+        driver_session_id=session_id,
+        request_id=request_id,
+    )
+    if not turns or turns[-1]["role"] != "driver" or turns[-1]["content"] != body.utterance:
+        turns.append({"role": "driver", "content": body.utterance})
+    assistant = build_conversation_response(request, turns)
+    assistant = enhance_conversation_response(
+        assistant,
+        context={
+            "role": "driver",
+            "request_id": request_id,
+            "request_version": request["version"],
+            "request_status": request["status"],
+            "recent_turns": turns[-10:],
+            "facts": assistant["facts"],
+            "missing_fields": assistant["missing_fields"],
+            "verified_offers": [
+                {
+                    "station_id": offer.get("station_id"),
+                    "station_name": (offer.get("station") or {}).get("name"),
+                    "status": offer.get("status"),
+                }
+                for offer in (request.get("projection") or {}).get("offers", [])[:3]
+            ],
+        },
+        live_completion=_live_conversation_completion(),
+    )
+    updated = service.record_conversation_exchange(
+        driver_session_id=session_id,
+        request_id=request_id,
+        driver_content=body.utterance,
+        assistant_content=assistant["reply"],
+        context={
+            "facts": assistant["facts"],
+            "missing_fields": assistant["missing_fields"],
+            "mode": assistant["mode"],
+        },
+    )
+    return {"request": updated, "assistant": assistant}
 
 
 @router.post("/driver/requests/{request_id}/location", status_code=status.HTTP_202_ACCEPTED)
@@ -261,6 +323,39 @@ def get_operator_request(request_id: str) -> dict:
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     return request
+
+
+@router.post("/operator/requests/{request_id}/assistant")
+def continue_operator_conversation(request_id: str, body: ContinueOperatorConversation) -> dict:
+    service = durable_request_service()
+    request = service.get_request(request_id)
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    events = service.list_events(request_id=request_id)
+    assistant = build_operator_response(request, events, body.utterance)
+    projection = request.get("projection") or {}
+    assistant = enhance_conversation_response(
+        assistant,
+        context={
+            "role": "operator",
+            "request_id": request_id,
+            "request_version": request["version"],
+            "request_status": request["status"],
+            "utterance": body.utterance,
+            "canonical_request": projection.get("canonical_request") or {},
+            "offers": (projection.get("offers") or [])[:3],
+            "recent_events": events[-5:],
+            "recent_turns": (projection.get("operator_conversation") or [])[-10:],
+        },
+        live_completion=_live_conversation_completion(),
+    )
+    updated = service.record_operator_exchange(
+        request_id=request_id,
+        operator_content=body.utterance,
+        assistant_content=assistant["reply"],
+        evidence_refs=assistant["evidence_refs"],
+    )
+    return {"request": updated, "assistant": assistant}
 
 
 @router.get("/operator/events")
@@ -379,6 +474,33 @@ def _live_explanation_completion():
             method="POST",
         )
         timeout = max(1.0, float(os.getenv("P036_DRIVER_EXPLANATION_TIMEOUT_SECONDS", "8")))
+        with urlopen(request, timeout=timeout) as response:  # noqa: S310 -- fixed official OpenAI endpoint.
+            return parse_openai_response(json.loads(response.read()))
+
+    return complete
+
+
+def _live_conversation_completion():
+    enabled = os.getenv("P036_CONVERSATION_LLM_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    if not enabled or os.getenv("P036_LLM_MODE", "deterministic").lower() != "live" or not api_key:
+        return None
+    model = os.getenv("P036_LLM_MODEL", "gpt-4o-mini")
+
+    def complete(context: dict) -> dict:
+        body = json.dumps(
+            build_openai_conversation_request(context, model=model),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        request = Request(
+            "https://api.openai.com/v1/responses",
+            data=body,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        timeout = max(1.0, float(os.getenv("P036_CONVERSATION_TIMEOUT_SECONDS", "8")))
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 -- fixed official OpenAI endpoint.
             return parse_openai_response(json.loads(response.read()))
 

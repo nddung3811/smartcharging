@@ -253,3 +253,88 @@ def test_operator_compact_queue_and_request_scoped_events(client: TestClient) ->
         params={"request_id": created["request_id"]},
     ).json()["events"]
     assert {event["request_id"] for event in events} == {created["request_id"]}
+
+
+def test_driver_conversation_is_multi_turn_and_survives_request_reload(client: TestClient) -> None:
+    _, headers = create_session(client)
+    initial_text = "Xe của tôi là VF 8 Plus, pin hiện tại 15%, muốn sạc lên 80%."
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "persisted-conversation-request"},
+        json={"utterance": initial_text},
+    ).json()
+    first = client.post(
+        f"/api/product/v2/driver/requests/{created['request_id']}/conversation",
+        headers=headers,
+        json={"utterance": initial_text},
+    )
+    assert first.status_code == 200
+    assert first.json()["assistant"]["missing_fields"] == ["deadline", "location"]
+    assert [turn["role"] for turn in first.json()["request"]["projection"]["conversation"]] == [
+        "driver",
+        "assistant",
+    ]
+
+    second = client.post(
+        f"/api/product/v2/driver/requests/{created['request_id']}/conversation",
+        headers=headers,
+        json={"utterance": "Tôi cần sạc xong trước 22:30 hôm nay."},
+    )
+    assert second.status_code == 200
+    assert second.json()["assistant"]["missing_fields"] == ["location"]
+    reloaded = client.get(
+        f"/api/product/v2/driver/requests/{created['request_id']}",
+        headers=headers,
+    ).json()
+    assert [turn["role"] for turn in reloaded["projection"]["conversation"]] == [
+        "driver",
+        "assistant",
+        "driver",
+        "assistant",
+    ]
+    assert reloaded["projection"]["conversation_context"]["facts"]["deadline"] == "22:30"
+
+
+def test_conversation_draft_defers_optimization_until_location_confirmation(client: TestClient) -> None:
+    _, headers = create_session(client)
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "deferred-conversation-request"},
+        json={
+            "utterance": "Xe tôi là VF 8 Plus, pin 15%, muốn lên 80%.",
+            "defer_optimization": True,
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["status"] == "CLARIFICATION_REQUIRED"
+    assert "optimization" not in body["projection"]
+    events = client.get(
+        "/api/product/v2/operator/events",
+        params={"request_id": body["request_id"]},
+    ).json()["events"]
+    assert [event["event_type"] for event in events] == ["REQUEST_SUBMITTED"]
+
+
+def test_operator_assistant_history_is_persisted_on_selected_request(client: TestClient) -> None:
+    _, headers = create_session(client)
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "operator-assistant-request"},
+        json={"utterance": "Cần sạc 20 kWh trước 22:00", "defer_optimization": True},
+    ).json()
+
+    response = client.post(
+        f"/api/product/v2/operator/requests/{created['request_id']}/assistant",
+        json={"utterance": "Tóm tắt yêu cầu này"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["assistant"]["mode"] == "GROUNDED_READ_ONLY"
+    assert [item["role"] for item in payload["request"]["projection"]["operator_conversation"]] == [
+        "operator",
+        "assistant",
+    ]
+    reloaded = client.get(f"/api/product/v2/operator/requests/{created['request_id']}").json()
+    assert reloaded["projection"]["operator_conversation"] == payload["request"]["projection"]["operator_conversation"]

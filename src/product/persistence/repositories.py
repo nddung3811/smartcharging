@@ -131,6 +131,17 @@ class ProductRepository:
         self.session.flush()
         return row
 
+    def list_turns(self, request_id: str, *, limit: int = 40) -> list[ConversationTurnRow]:
+        rows = list(
+            self.session.scalars(
+                select(ConversationTurnRow)
+                .where(ConversationTurnRow.request_id == request_id)
+                .order_by(ConversationTurnRow.ordinal.desc())
+                .limit(limit)
+            )
+        )
+        return list(reversed(rows))
+
     def append_event(
         self,
         *,

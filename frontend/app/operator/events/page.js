@@ -12,6 +12,7 @@ const SOURCE_LABELS = {
   OPERATOR: "Vận hành",
   SCHEDULER: "Lịch tự động",
   RUNTIME: "Trạng thái trạm",
+  AGENT: "Trợ lý",
 };
 
 const EVENT_LABELS = {
@@ -25,6 +26,8 @@ const EVENT_LABELS = {
   ROLLING_TICK: "Hệ thống đã kiểm tra lại theo thời gian",
   CHARGER_FAULT: "Đã ghi nhận lỗi bộ sạc",
   RUNTIME_STATE_CHANGED: "Trạng thái vận hành đã thay đổi",
+  CONVERSATION_TURN_RECORDED: "Trợ lý đã ghi nhớ lượt hội thoại",
+  OPERATOR_ASSISTANT_TURN_RECORDED: "Trợ lý đã trả lời người vận hành",
 };
 
 function eventLabel(event) {

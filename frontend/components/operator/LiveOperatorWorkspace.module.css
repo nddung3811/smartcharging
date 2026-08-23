@@ -154,6 +154,14 @@
 .contextAssistant > div { display: flex; gap: 7px; padding: 11px 18px; }
 .contextAssistant button { min-height: 36px; border: 1px solid rgba(90,174,24,.35); border-radius: 9px; background: #f3faec; padding: 7px 10px; color: var(--green-dark); font-size: 9px; font-weight: 800; }
 .contextAssistant output { display: block; margin: 0 18px 15px; border-left: 3px solid var(--green); background: #f5faef; padding: 10px 11px; color: var(--secondary); font-size: 10px; line-height: 1.5; }
+.contextAssistant .assistantHistory { display: grid; max-height: 230px; gap: 7px; overflow-y: auto; padding-top: 0; }
+.assistantHistory article { display: grid; gap: 3px; border-radius: 10px; background: #f4f7f2; padding: 9px 10px; }
+.assistantHistory article[data-role="assistant"] { border-left: 3px solid var(--green); background: #f4faed; }
+.assistantHistory strong { color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.assistantHistory span { color: var(--secondary); font-size: 10px; line-height: 1.45; }
+.contextAssistant .assistantComposer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; padding: 0 18px 15px; }
+.assistantComposer input { width: 100%; min-height: 38px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; background: white; padding: 8px 10px; color: var(--ink); font-size: 10px; }
+.contextAssistant .assistantError { margin-bottom: 14px; color: #a73a2f; }
 
 .policyCard { margin-top: 16px; overflow: hidden; }
 .policyCard > header small { color: var(--muted); font-size: 9px; }

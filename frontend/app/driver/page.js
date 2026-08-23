@@ -22,6 +22,7 @@ import styles from "../../components/driver/DriverCore.module.css";
 import { productApi } from "../../lib/api";
 import {
   createDurableDriverRequest,
+  continueDurableConversation,
   driverSessionApi,
   explainDurableOffer,
   listDurableDriverRequests,
@@ -34,7 +35,6 @@ import {
   buildStructuredUtterance,
   currentOffersFromResponse,
   isWhyUtterance,
-  normalizeWhyUtterance,
   productResponseKind,
   isRecoveryState,
   stationName,
@@ -211,7 +211,6 @@ export default function DriverPage() {
     if (!visibleUtterance || busy) return;
     const why = isWhyUtterance(visibleUtterance);
     const nextOperation = why ? "why" : "recommendation";
-    const apiUtterance = why ? normalizeWhyUtterance(visibleUtterance) : visibleUtterance;
     const sequence = ++requestSequence.current;
 
     if (appendUser) appendMessage("driver", visibleUtterance, why ? "why" : "request");
@@ -229,25 +228,32 @@ export default function DriverPage() {
 
     try {
       let requestId = activeRequestId;
-      if (!why) {
-        const durable = await createDurableDriverRequest(visibleUtterance);
+      const canContinueCurrent = Boolean(
+        requestId
+        && durableRequest?.request_id === requestId
+        && !(durableRequest.projection?.offers || []).length
+      );
+      if (!why && !canContinueCurrent) {
+        const durable = await createDurableDriverRequest(visibleUtterance, { deferOptimization: true });
+        setMessages((current) => current.slice(-1));
         requestId = durable.request_id;
         setActiveRequestId(requestId);
         setDurableRequest(durable);
         setRequestHistory((current) => [...current.filter((item) => item.request_id !== durable.request_id), durable]);
       }
       if (!requestId) throw new Error("Chưa có yêu cầu sạc hiện hành để giải thích.");
-      const result = await productApi("/api/product/driver/chat", {
-        method: "POST",
-        body: JSON.stringify({ request_id: requestId, utterance: apiUtterance }),
-      });
+      const result = await continueDurableConversation(requestId, visibleUtterance);
       if (sequence !== requestSequence.current) return;
-      const offers = applyProductResult(result);
+      const persisted = result.request;
+      const persistedOffers = persisted.projection?.offers || [];
+      setDurableRequest(persisted);
+      setRequestHistory((current) => [...current.filter((item) => item.request_id !== persisted.request_id), persisted]);
+      setData((previous) => ({ ...(previous || {}), request: persisted, offers: persistedOffers }));
       appendMessage(
         "agent",
-        agentMessageForResponse(result, offers, why),
-        productResponseKind(result),
-        why && Boolean(result.reply),
+        result.assistant.reply,
+        result.assistant.missing_fields?.length ? "clarification" : "response",
+        Boolean(why && persistedOffers.length),
       );
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
@@ -320,9 +326,16 @@ export default function DriverPage() {
     setLocationResult(null);
     setSelectedMapStationId(null);
     try {
-      const durable = await createDurableDriverRequest(
-        `Tìm trạm từ vị trí hiện tại cho ${vehicle?.manufacturer || "xe"} ${vehicle?.model || ""}.`,
+      const canUseConversationDraft = Boolean(
+        durableRequest?.request_id === activeRequestId
+        && !(durableRequest.projection?.offers || []).length
+        && !durableRequest.projection?.canonical_request
       );
+      const durable = canUseConversationDraft
+        ? durableRequest
+        : await createDurableDriverRequest(
+          `Tìm trạm từ vị trí hiện tại cho ${vehicle?.manufacturer || "xe"} ${vehicle?.model || ""}.`,
+        );
       setActiveRequestId(durable.request_id);
       setDurableRequest(durable);
       setRequestHistory((current) => [...current.filter((item) => item.request_id !== durable.request_id), durable]);
@@ -507,6 +520,18 @@ export default function DriverPage() {
     return [];
   }, [data?.offers, request?.current_verified_alternatives]);
   const recoveryActive = operation === "fault" || isRecoveryState(data, request);
+  const conversationNeedsInput = Boolean(
+    durableRequest?.projection?.conversation_context?.missing_fields?.length
+  );
+  const rememberedFacts = durableRequest?.projection?.conversation_context?.facts || null;
+  const conversationDraft = rememberedFacts && Object.values(rememberedFacts).some(Boolean)
+    ? rememberedFacts
+    : null;
+  const hasOperationalRequest = Boolean(
+    durableRequest?.projection?.canonical_request
+    || offers.length
+    || ["SUBMITTED", "OPTIMIZING", "REVALIDATING"].includes(durableRequest?.status)
+  );
 
   useEffect(() => {
     if (offers.length) setSetupExpanded(false);
@@ -564,6 +589,7 @@ export default function DriverPage() {
                 onLocationRecommendation={submitLocationRecommendation}
                 disabled={interactionDisabled}
                 resetToken={resetToken}
+                conversationDraft={conversationDraft}
               />
             )}
             <details className={styles.conversationDisclosure} open={!offers.length}>
@@ -593,10 +619,10 @@ export default function DriverPage() {
 
           <div className={styles.decisionArea}>
             <FaultNotice snapshot={data} request={request} offers={offers} operation={operation} />
-            {(!offers.length || recoveryActive) && (
+            {((!offers.length && !conversationNeedsInput && hasOperationalRequest) || recoveryActive) && (
               <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
             )}
-            {(!offers.length || recoveryActive || request?.projection?.selection_intent?.station_id) && (
+            {((!offers.length && !conversationNeedsInput && hasOperationalRequest) || recoveryActive || request?.projection?.selection_intent?.station_id) && (
               <VerifiedDecisionRail
                 snapshot={data}
                 request={request}

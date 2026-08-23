@@ -527,6 +527,11 @@
   background: var(--driver-surface);
 }
 .vehicleSetup { margin-bottom: 18px; }
+.rememberedRequest { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 22px 16px; padding: 12px 14px; border: 1px solid rgba(99, 181, 30, .28); border-radius: 12px; background: linear-gradient(110deg, #f4fbe9, #fff); }
+.rememberedRequest > div { display: grid; min-width: 0; gap: 4px; }
+.rememberedRequest strong { color: #397c15; font-size: 12px; }
+.rememberedRequest span { color: var(--driver-secondary); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.rememberedRequest button { flex: 0 0 auto; min-height: 40px; border: 0; border-radius: 10px; background: linear-gradient(110deg, #79cf00, #4b9e20); padding: 9px 13px; color: white; font-size: 11px; font-weight: 800; box-shadow: 0 8px 18px rgba(78, 151, 31, .16); }
 .vehicleForm { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(110px, .7fr) minmax(110px, .7fr) minmax(150px, .9fr) minmax(132px, auto); gap: 12px; align-items: start; padding: 0 22px 18px; }
 .vehicleForm label { display: grid; gap: 6px; min-width: 0; color: var(--driver-secondary); font-size: 11px; font-weight: 750; }
 .deadlineHint { color: var(--driver-secondary); font-size: 10px; font-weight: 500; line-height: 1.35; }
@@ -884,6 +889,8 @@
   .pageHeader::after { top: -120px; right: -125px; }
   .pageHeader h1 { max-width: 520px; font-size: clamp(30px, 10vw, 38px); }
   .pageHeaderMeta { display: none; }
+  .rememberedRequest { align-items: stretch; flex-direction: column; margin: 0 16px 14px; }
+  .rememberedRequest button { width: 100%; }
   .conversation,
   .decision,
   .economicComparison,

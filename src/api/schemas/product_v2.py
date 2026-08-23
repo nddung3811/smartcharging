@@ -9,6 +9,7 @@ from src.domain.charging import ConnectorType
 
 class CreateDriverRequest(ProductModel):
     utterance: str = Field(min_length=1, max_length=2_000)
+    defer_optimization: bool = False
 
 
 class ResetDriverDemo(ProductModel):
@@ -40,3 +41,11 @@ class RuntimeReoptimizationTrigger(ProductModel):
 
 class ExplainDriverOffer(ProductModel):
     station_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*", max_length=80)
+
+
+class ContinueDriverConversation(ProductModel):
+    utterance: str = Field(min_length=1, max_length=2_000)
+
+
+class ContinueOperatorConversation(ProductModel):
+    utterance: str = Field(min_length=1, max_length=2_000)

@@ -38,11 +38,11 @@ export function newIdempotencyKey(prefix = "request") {
   return `${prefix}-${id}`;
 }
 
-export async function createDurableDriverRequest(utterance) {
+export async function createDurableDriverRequest(utterance, { deferOptimization = false } = {}) {
   return driverSessionApi("/api/product/v2/driver/requests", {
     method: "POST",
     headers: { "Idempotency-Key": newIdempotencyKey("create") },
-    body: JSON.stringify({ utterance }),
+    body: JSON.stringify({ utterance, defer_optimization: deferOptimization }),
   });
 }
 
@@ -74,6 +74,13 @@ export async function explainDurableOffer(requestId, stationId) {
   return driverSessionApi(`/api/product/v2/driver/requests/${requestId}/explanations`, {
     method: "POST",
     body: JSON.stringify({ station_id: stationId }),
+  });
+}
+
+export async function continueDurableConversation(requestId, utterance) {
+  return driverSessionApi(`/api/product/v2/driver/requests/${requestId}/conversation`, {
+    method: "POST",
+    body: JSON.stringify({ utterance }),
   });
 }
 
