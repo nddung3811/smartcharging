@@ -44,7 +44,12 @@ from src.application.runtime_disruption import (
 )
 from src.data_pipeline.consumer_scenarios import build_profile_scenario
 from src.data_pipeline.routing import OSRMTableRoutingProvider, RoadRoute, RoadRoutingProvider, RoutingError
-from src.data_pipeline.station_registry import RegistryStation, load_registry, spatial_preselect
+from src.data_pipeline.station_registry import (
+    DEFAULT_MVP_STATION_REGISTRY_PATH,
+    RegistryStation,
+    load_registry,
+    spatial_preselect,
+)
 from src.data_pipeline.tariff_profiles import TariffProvider
 from src.data_pipeline.telemetry import ReconciliationResult, TelemetryRuntimeIngestor, replay_jsonl_events
 from src.data_pipeline.vehicle_catalog import VehicleCatalog
@@ -234,8 +239,8 @@ class ProductDemoService:
         self.data_profile = data_profile or os.getenv("P036_PRODUCT_DATA_PROFILE", "legacy")
         self.data_seed = data_seed
         self.runtime_mode = runtime_mode or os.getenv("P036_RUNTIME_MODE", "simulation")
-        registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH")
-        self._station_registry = load_registry(Path(registry_path)) if registry_path else ()
+        registry_path = station_registry_path or os.getenv("P036_STATION_REGISTRY_PATH") or DEFAULT_MVP_STATION_REGISTRY_PATH
+        self._station_registry = load_registry(Path(registry_path))
         routing_url = os.getenv("P036_OSRM_BASE_URL")
         self._routing_provider = routing_provider or (OSRMTableRoutingProvider.from_environment(routing_url) if routing_url else None)
         self._vehicle_catalog = vehicle_catalog or VehicleCatalog()

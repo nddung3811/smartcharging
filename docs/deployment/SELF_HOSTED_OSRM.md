@@ -18,6 +18,19 @@ with `P036_OSRM_BASE_URL`; Product deliberately has no hard-coded public OSRM
 default. `https://router.project-osrm.org` is acceptable only when explicitly
 configured for development/smoke work, never a production dependency.
 
+## Bundled station registry
+
+The backend image copies the tracked frozen MVP snapshot at
+`data/runtime/vgreen_station_registry.jsonl`, so no external worktree path is
+required. `ProductDemoService` resolves the registry in this order: constructor
+path, `P036_STATION_REGISTRY_PATH`, then the bundled file. The environment
+variable is optional and is reserved for deployment-specific mounted data or a
+future snapshot; an explicit missing or malformed path fails rather than
+silently using the bundled registry. The snapshot preserves station
+identity/geography provenance and connector-enrichment provenance. Operational
+charger state remains `P036_SIMULATED`; OSRM remains static road routing, not
+live traffic.
+
 ## Bootstrap
 
 Place a region-specific `.osm.pbf` outside Git, then preprocess it with the

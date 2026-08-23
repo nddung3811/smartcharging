@@ -45,6 +45,10 @@ data/manifests/*
 !data/demo/**
 !data/reference/
 !data/reference/**
+# One frozen, provenance-preserving runtime snapshot is intentionally tracked.
+!data/runtime/
+data/runtime/*
+!data/runtime/vgreen_station_registry.jsonl
 
 # Private VinUni / operational telemetry snapshots must never enter Git.
 data/private/

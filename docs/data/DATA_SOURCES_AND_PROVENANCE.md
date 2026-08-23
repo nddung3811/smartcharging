@@ -4,7 +4,7 @@ This manifest audits data consumed or displayed by the current Driver, Operator,
 
 | Data family | Current source | Current classification | Runtime authority | Provenance | Future enterprise replacement |
 |---|---|---|---|---|---|
-| Station identity, name, address, coordinates, operator/province/commune | Existing processed station registry assembled from VGreen/canonical supply inputs; nullable fields remain null | SOURCE_DERIVED or UNKNOWN per registry record | Station registry for discovery; request-scoped Product snapshot after composition | Registry `provenance`/`config_src` | Enterprise station inventory DB/API |
+| Station identity, name, address, coordinates, operator/province/commune | Frozen MVP registry at `data/runtime/vgreen_station_registry.jsonl`, assembled from VGreen/canonical supply inputs; nullable fields remain null | SOURCE_DERIVED or UNKNOWN per registry record | Station registry for discovery; request-scoped Product snapshot after composition | Registry `provenance`/`config_src` | Enterprise station inventory DB/API |
 | Station max-power and site power | Existing canonical/processed registry fields | SOURCE_DERIVED where supplied; UNKNOWN records are excluded by registry validation | Product-composed `Station` and runtime snapshot | Registry source/config metadata | Enterprise asset/EMS inventory |
 | Charger count | Existing canonical/processed registry | SOURCE_DERIVED where supplied | Product-composed station snapshot | Registry provenance | Enterprise asset inventory/OCPP device model |
 | Connector configuration | Explicit source plug standard where available; deterministic CCS2 enrichment only for source rows marked ambiguous DC | SOURCE_DERIVED or P036_SIMULATED | Product-composed charger compatibility | `connector_provenance`, including `P036_SIMULATED` | Enterprise connector/device inventory |
@@ -28,7 +28,7 @@ This manifest audits data consumed or displayed by the current Driver, Operator,
 - Live OCPP, live occupancy, enterprise billing, customer retail price, revenue and profit are not present. Those are `FUTURE_ENTERPRISE`, never silently inferred.
 - M5 already splits exact charging slices at tariff-window boundaries. Product composition therefore supplies recurring TOU windows covering each evaluated schedule; it does not charge a crossing schedule solely at its start price.
 - Reference data is parsed and schema/provenance validated once per repository/provider instance, then served through immutable tuples and mapping indexes. No vehicle/tariff internet call occurs on a user request.
-- The generated/processed station registry remains under the repository's ignored-data policy and is not duplicated into tracked reference JSON.
+- The frozen 5,850-row MVP station registry is intentionally tracked at `data/runtime/vgreen_station_registry.jsonl` so a fresh clone can run location discovery. It is a runtime snapshot, not a raw supply extract or canonical source tree; its per-record `provenance`, `config_src`, and `connector_provenance` remain intact. `P036_STATION_REGISTRY_PATH` is an optional explicit override for later deployment data.
 - Runtime state remains authoritative for physical transitions, verifier evidence remains authoritative for feasibility, and workflow remains authoritative for acceptance/freshness/revalidation. Economics cannot make an infeasible plan feasible.
 
 ## Final MVP gap decision

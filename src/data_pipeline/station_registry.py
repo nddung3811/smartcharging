@@ -1,5 +1,4 @@
 """Compact, provenance-preserving registry for location candidate discovery."""
-
 from __future__ import annotations
 
 import csv
@@ -10,6 +9,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from src.domain.charging import ConnectorType
+
+DEFAULT_MVP_STATION_REGISTRY_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "runtime" / "vgreen_station_registry.jsonl"
+)
 
 
 @dataclass(frozen=True, slots=True)
