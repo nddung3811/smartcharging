@@ -1,6 +1,6 @@
 """Run a synthetic charging offer and confirmation without external services."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -44,3 +44,17 @@ def confirm_offer(
         for station in latest_stations
     )
 
+
+if __name__ == "__main__":
+    request = Request(energy_kwh=24, minutes_until_deadline=60, connector="CCS2")
+    stations = (Station("A", 12, 50, "CCS2"), Station("B", 6, 22, "CCS2"))
+    offer = find_offer(request, stations)
+    print(f"Verified offer: {offer}")
+    if offer is not None:
+        latest_stations = (replace(stations[0], available=False), stations[1])
+        confirmed = confirm_offer(request, offer, stations, accepted=True)
+        confirmed_after_change = confirm_offer(
+            request, offer, latest_stations, accepted=True
+        )
+        print(f"Confirmed with current data: {confirmed}")
+        print(f"Confirmed after station becomes unavailable: {confirmed_after_change}")
