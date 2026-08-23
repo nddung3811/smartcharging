@@ -15,7 +15,7 @@
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P8 — UI simplification, accessibility và resilience` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P8-01 — Content inventory: keep/merge/remove cho mọi primary surface` |
+| Việc tiếp theo duy nhất | `P8-03 — Chuẩn hóa disclosure kỹ thuật trên Driver và Operator` |
 | Phase hoàn thành gần nhất | `P7 — Conversational Driver Agent và Operator Copilot` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -1042,7 +1042,7 @@ Dọn toàn bộ technical clutter, duplicate UI và polish responsive sau khi d
 ### Tasks
 
 - [x] `P8-01` Content inventory: keep/merge/remove cho mọi primary surface (`docs/ui_ux/P8_CONTENT_INVENTORY.md`).
-- [ ] `P8-02` Việt hóa primary UI và centralized copy mapping.
+- [x] `P8-02` Việt hóa primary UI và centralized copy mapping.
 - [ ] `P8-03` Technical details disclosure thống nhất.
 - [ ] `P8-04` Loading/empty/error/stale/offline/reconnect states.
 - [ ] `P8-05` Accessibility audit WCAG-oriented: focus, labels, contrast, reduced motion.
@@ -1440,6 +1440,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8-01/P8-06/P8-07.
 - Status: Fixed in P8-01.
 
+### D-024 — Raw backend detail và enum lạ rò ra giao diện chính
+
+- Date: `2026-08-24`.
+- Found during phase/task: P8-02 rà lại trạng thái lỗi và các trang chi tiết.
+- Severity: High.
+- Evidence: lớp API nối nguyên `Product: Not Found.` vào banner đỏ; các fallback copy thay dấu gạch dưới trong enum rồi hiển thị trực tiếp.
+- Impact: giao diện lẫn Anh–Việt, lộ implementation detail và làm lỗi khởi tạo trông nghiêm trọng hơn bản chất.
+- Decision: ánh xạ lỗi HTTP sang câu tiếng Việt có hành động tiếp theo; enum/event chưa biết dùng fallback trung tính, mã gốc chỉ được phép xuất hiện trong disclosure kỹ thuật.
+- Plan change: P8-02/P8-03/P8-04.
+- Status: Fixed in P8-02; tiếp tục audit disclosure ở P8-03.
+
 ---
 
 ## 16. Decision log
@@ -1513,6 +1524,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-047` | 2026-08-24 | P7 LLM guardrails | mocked Responses API structured-output tests | natural rephrase accepted only when every displayed number exists in deterministic draft; invented number falls back; `store:false`, timeout and explicit paid opt-in | P7 working tree |
 | `E-048` | 2026-08-24 | P7 quality gate | full backend + targeted ruff + frontend unit/lint/build | backend `1004 passed, 1 warning` in `363.62s`; targeted P7 `31 passed`; frontend `29 passed`; lint pass; 10-route build pass; Driver `136 kB`, Operator `118 kB` | P7 working tree |
 | `E-049` | 2026-08-24 | P8-01 content inventory + first cleanup | Browser DOM/visual review + frontend unit/lint | content inventory recorded; removed literal `0`/default “Chi tiết”, empty rail column and repeated runtime sentence; `29 passed`, lint pass; screenshot `docs/ui_ux/evidence/p8/driver-draft-clean-desktop.png` | `8268b6d` + P8 working tree |
+| `E-050` | 2026-08-24 | P8-02 Vietnamese primary UI | Browser DOM review of request/station detail + frontend unit/lint | map controls localized; no Leaflet/telemetry/snapshot/raw scheduler/event code on reviewed primary surfaces; API no longer exposes `Product: Not Found.`; `33 passed`, lint pass | P8 working tree |
 
 ---
 

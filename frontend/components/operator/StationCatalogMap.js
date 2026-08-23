@@ -15,7 +15,7 @@ function popup(station, onSelect) {
   const address = document.createElement("span");
   address.textContent = station.address || station.commune_name || "Chưa có địa chỉ chi tiết";
   const status = document.createElement("small");
-  status.textContent = "Chưa có dữ liệu trực tuyến";
+  status.textContent = "Chưa có dữ liệu vận hành tức thời";
   content.append(title, address, status);
   if (onSelect) {
     const action = document.createElement("button");
@@ -34,7 +34,9 @@ export default function StationCatalogMap({ stations, selectedStationId, onSelec
   useEffect(() => {
     const points = stations.filter(validPoint);
     if (!mapElement.current || !points.length) return undefined;
-    const map = L.map(mapElement.current, { scrollWheelZoom: false });
+    const map = L.map(mapElement.current, { scrollWheelZoom: false, zoomControl: false });
+    map.attributionControl.setPrefix(false);
+    L.control.zoom({ zoomInTitle: "Phóng to", zoomOutTitle: "Thu nhỏ" }).addTo(map);
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 19,
@@ -67,7 +69,7 @@ export default function StationCatalogMap({ stations, selectedStationId, onSelec
   return (
     <div className="station-map-frame">
       <div ref={mapElement} className="station-catalog-map" aria-label="Bản đồ các trạm sạc trong trang kết quả" />
-      {tileUnavailable && <span className="station-map-warning">Không tải được nền OSM · marker vẫn giữ đúng tọa độ</span>}
+      {tileUnavailable && <span className="station-map-warning">Không tải được nền OSM · điểm đánh dấu vẫn giữ đúng tọa độ</span>}
     </div>
   );
 }

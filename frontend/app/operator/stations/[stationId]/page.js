@@ -41,14 +41,14 @@ export default function StationPage() {
           <h1>{station?.name || stationId}</h1>
           <p>{station?.address || station?.commune_name || "Chưa có địa chỉ chi tiết"}</p>
         </div>
-        {station && <span className="status status-unresolved"><span className="status-dot" />Chưa có dữ liệu trực tuyến</span>}
+        {station && <span className="status status-unresolved"><span className="status-dot" />Chưa có dữ liệu vận hành tức thời</span>}
       </div>
       {error && <div className="panel error" role="alert">{error}</div>}
       {!station && loading && <div className="panel muted">Đang tải thông tin trạm…</div>}
       {station && (
         <div className="grid">
           <div className="span-6">
-            <Section eyebrow="THÔNG TIN THEO SNAPSHOT" title="Năng lực và cấu hình mô phỏng">
+            <Section eyebrow="THÔNG TIN DỮ LIỆU" title="Năng lực và cấu hình mô phỏng">
               <div className="panel summary-grid">
                 <div className="summary-item"><span className="eyebrow">Đầu nối dùng để mô phỏng</span><strong>{station.connector_types.join(", ")}</strong></div>
                 <div className="summary-item"><span className="eyebrow">Công suất bộ sạc</span><strong>{number(station.charger_power_kw, "kW")}</strong></div>
@@ -58,9 +58,9 @@ export default function StationPage() {
             </Section>
             <Section eyebrow="NGUỒN DỮ LIỆU" title="Phạm vi có thể khẳng định">
               <div className="panel data-list">
-                <div className="data-row"><div><strong>Snapshot</strong><small>{station.snapshot_version}</small></div></div>
-                <div className="data-row"><div><strong>Vị trí/capability</strong><small>{station.provenance}</small></div></div>
-                <div className="data-row"><div><strong>Vận hành hiện tại</strong><small>Chưa kết nối telemetry, không suy diễn rảnh/bận hoặc tình trạng bộ sạc.</small></div></div>
+                <div className="data-row"><div><strong>Phiên bản dữ liệu</strong><small>Dùng cùng một bản dữ liệu trong lần đánh giá hiện tại.</small><details><summary>Xem mã đối chiếu</summary><code>{station.snapshot_version}</code></details></div></div>
+                <div className="data-row"><div><strong>Nguồn vị trí và cấu hình</strong><small>Vị trí lấy từ danh mục đã nhập; cấu hình sạc đang dùng cho mô phỏng.</small><details><summary>Xem nguồn kỹ thuật</summary><code>{station.provenance}</code></details></div></div>
+                <div className="data-row"><div><strong>Vận hành hiện tại</strong><small>Chưa kết nối dữ liệu vận hành tức thời, không suy diễn rảnh/bận hoặc tình trạng bộ sạc.</small></div></div>
               </div>
             </Section>
           </div>

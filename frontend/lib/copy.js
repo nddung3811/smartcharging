@@ -59,6 +59,17 @@ const authorityDescriptions = {
 
 const eventMessages = {
   REQUEST_SUBMITTED: "Đã gửi yêu cầu sạc.",
+  OPTIMIZATION_QUEUED: "Yêu cầu đã được đưa vào hàng chờ tối ưu.",
+  LOCATION_UPDATED: "Vị trí và nhu cầu sạc đã được cập nhật.",
+  OPTIMIZATION_COMPLETED: "Lần tối ưu đã hoàn tất và kết quả đã được lưu.",
+  DRIVER_SELECTION_SUBMITTED: "Tài xế đã gửi lựa chọn phương án.",
+  SELECTION_REVALIDATED: "Lựa chọn đã được kiểm tra lại theo trạng thái mới nhất.",
+  SELECTION_REQUIRES_REVIEW: "Lựa chọn cần người vận hành xem lại.",
+  ROLLING_TICK: "Hệ thống đang kiểm tra lại phương án theo chu kỳ.",
+  CHARGER_FAULT: "Đã ghi nhận lỗi bộ sạc.",
+  RUNTIME_STATE_CHANGED: "Trạng thái vận hành đã thay đổi.",
+  CONVERSATION_TURN_RECORDED: "Trợ lý đã lưu lượt trao đổi với tài xế.",
+  OPERATOR_ASSISTANT_TURN_RECORDED: "Trợ lý đã lưu lượt trao đổi với người vận hành.",
   VERIFIED_OPTIONS: "Đã có phương án sạc được xác minh để xem xét.",
   CLARIFICATION_REQUIRED: "Cần bổ sung thông tin trước khi xác minh phương án.",
   EXPLICIT_ACCEPTANCE: "Tài xế đã xác nhận đúng phương án được hiển thị.",
@@ -69,13 +80,7 @@ const eventMessages = {
   VERIFIED_ALTERNATIVE: "Đã có phương án thay thế mới được xác minh.",
   FRESH_ACCEPTANCE_REQUIRED: "Cần tài xế xác nhận lại trước khi xác minh lại trạng thái.",
   GROUNDED_EXPLANATION: "Trợ lý đã tạo giải thích dựa trên bằng chứng hiện tại.",
-  OPTIMIZATION_QUEUED: "Yêu cầu đã được đưa vào hàng chờ tối ưu.",
   OFFER_EXPIRED: "Phương án cũ đã hết hạn và đang được kiểm tra lại.",
-  CHARGER_FAULT: "Trạng thái lỗi bộ sạc đã kích hoạt kiểm tra lại phương án.",
-  RUNTIME_STATE_CHANGED: "Trạng thái vận hành mới đã kích hoạt kiểm tra lại phương án.",
-  ROLLING_TICK: "Hệ thống đang kiểm tra lại phương án theo chu kỳ.",
-  LOCATION_UPDATED: "Vị trí và nhu cầu sạc đã được cập nhật.",
-  OPTIMIZATION_COMPLETED: "Lần tối ưu đã hoàn tất và kết quả đã được lưu.",
   OPTIMIZATION_FAILED: "Dịch vụ tính phương án chưa phản hồi; yêu cầu vẫn được lưu để thử lại.",
 };
 
@@ -83,16 +88,16 @@ export function statusLabel(value) {
   if (!value) return unavailable;
   const canonical = String(value);
   const translated = statusLabels[canonical];
-  return translated || canonical.replaceAll("_", " ");
+  return translated || "Trạng thái chưa được Việt hóa";
 }
 
 export function workflowLabel(stage) {
   if (!stage) return unavailable;
-  return workflowLabels[stage] || String(stage).replaceAll("_", " ");
+  return workflowLabels[stage] || "Bước xử lý chưa được Việt hóa";
 }
 
 export function workflowStatusLabel(status) {
-  return workflowStatusLabels[status] || status || unavailable;
+  return workflowStatusLabels[status] || (status ? "Trạng thái bước chưa được Việt hóa" : unavailable);
 }
 
 export function preferenceLabel(preference) {
@@ -101,7 +106,7 @@ export function preferenceLabel(preference) {
   if (preference === "ONLY") return "Chỉ trạm này";
   if (preference === "PREFER") return "Ưu tiên";
   if (preference === "ANY") return "Bất kỳ";
-  return preference || unavailable;
+  return preference ? "Mức ưu tiên chưa được Việt hóa" : unavailable;
 }
 
 export function authorityDescription(source) {
@@ -109,7 +114,7 @@ export function authorityDescription(source) {
 }
 
 export function authorityLabel(source) {
-  return ({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý", PRODUCT: "Hệ thống", OPTIMIZER: "Bộ tối ưu", DRIVER: "Tài xế" })[source]
+  return ({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý", PRODUCT: "Hệ thống", OPTIMIZER: "Bộ tối ưu", DRIVER: "Tài xế", OPERATOR: "Người vận hành", SCHEDULER: "Lịch tự động" })[source]
     || source
     || unavailable;
 }
@@ -158,7 +163,7 @@ export function stationDisplayName(name, stationId) {
 
 export function eventMessage(event) {
   if (!event) return unavailable;
-  return eventMessages[event.type] || "Đã ghi nhận sự kiện " + (event.type || unavailable) + ".";
+  return eventMessages[event.type] || "Đã ghi nhận một thay đổi trong hệ thống.";
 }
 
 export function notificationMessage(notification) {

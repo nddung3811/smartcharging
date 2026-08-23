@@ -54,12 +54,12 @@ export default function RequestPage() {
       const [next, persisted, persistedEvents] = await Promise.all([
         productApi("/api/product/snapshot"),
         productApi(`/api/product/v2/operator/requests/${requestId}`).catch(() => null),
-        productApi("/api/product/v2/operator/events").catch(() => ({ events: [] })),
+        productApi(`/api/product/v2/operator/events?request_id=${encodeURIComponent(requestId)}`).catch(() => ({ events: [] })),
       ]);
       dataRef.current = next;
       setData(next);
       setDurableRequest(persisted);
-      setDurableEvents((persistedEvents.events || []).filter((event) => event.request_id === requestId));
+      setDurableEvents(persistedEvents.events || []);
       setStale(false);
     } catch (loadError) {
       setStale(Boolean(dataRef.current));
@@ -97,7 +97,7 @@ export default function RequestPage() {
       <div className="page-heading">
         <div>
           <span className="eyebrow">CHI TIẾT YÊU CẦU</span>
-          <h1>{requestId}</h1>
+          <h1>Yêu cầu #{String(requestId).slice(0, 8).toUpperCase()}</h1>
           <p>Toàn cảnh vòng đời, phân biệt rõ nguồn vận hành, kiểm chứng, quy trình và trợ lý.</p>
         </div>
         {request && <Status value={request.status} />}
@@ -108,12 +108,12 @@ export default function RequestPage() {
 
       {request ? (
         <>
-          <Section eyebrow="NHU CẦU CỦA TÀI XẾ" title={durableOnly ? "Đang chờ bộ tối ưu xử lý" : "Yêu cầu đã tiếp nhận"}>
+          <Section eyebrow="NHU CẦU CỦA TÀI XẾ" title={durableOnly ? statusLabel(request.status) : "Yêu cầu đã tiếp nhận"}>
             <div className="panel data-list">
               <div className="data-row">
                 <div>
                   <strong>{request.utterance}</strong>
-                  <small>Mã {request.request_id}{request.version ? ` · phiên bản ${request.version}` : ""} · trạng thái {request.status}</small>
+                  <details><summary>Xem mã đối chiếu kỹ thuật</summary><code>{request.request_id}{request.version ? ` · phiên bản ${request.version}` : ""} · {request.status}</code></details>
                 </div>
               </div>
             </div>
@@ -128,14 +128,15 @@ export default function RequestPage() {
                     <small>Tự cập nhật mỗi 2 giây; tải lại trang không làm mất kết quả.</small>
                   </div>
                   <div className="span-4 panel summary-item">
-                    <span className="eyebrow">SNAPSHOT MẠNG</span>
-                    <strong>{request.projection?.optimization?.network_snapshot_version || unavailable}</strong>
+                    <span className="eyebrow">PHIÊN BẢN DỮ LIỆU MẠNG</span>
+                    <strong>{request.projection?.optimization?.network_snapshot_version ? "Đã khóa cho lần tối ưu" : unavailable}</strong>
                     <small>Nguồn đầu vào cố định của lần tối ưu này.</small>
+                    {request.projection?.optimization?.network_snapshot_version && <details><summary>Xem mã đối chiếu</summary><code>{request.projection.optimization.network_snapshot_version}</code></details>}
                   </div>
                   <div className="span-4 panel summary-item">
                     <span className="eyebrow">THỜI GIAN XỬ LÝ</span>
                     <strong>{request.projection?.optimization?.duration_ms ?? unavailable}{Number.isFinite(request.projection?.optimization?.duration_ms) ? " ms" : ""}</strong>
-                    <small>Đo tại worker, không phải thời gian chờ hiển thị.</small>
+                    <small>Đo tại bộ xử lý, không phải thời gian chờ hiển thị.</small>
                   </div>
                 </div>
               </Section>
@@ -149,11 +150,11 @@ export default function RequestPage() {
                         <div className="offer-meta">
                           <span>{offer.station?.address || "Chưa có địa chỉ chi tiết"}</span>
                           <span>{formatTravel(offer.travel_time_min ?? offer.travel_minutes)}</span>
-                          <span>{offer.power_kw ? `${offer.power_kw} kW` : "Công suất theo bằng chứng offer"}</span>
+                          <span>{offer.charger_power_kw ? `${offer.charger_power_kw} kW` : "Chưa có dữ liệu công suất"}</span>
                         </div>
                       </div>
                     </div>
-                  )) : <div className="panel muted">{request.status === "OPTIMIZING" ? "Worker đang đánh giá trên snapshot đã lưu." : "Chưa có phương án đã xác minh cho yêu cầu này."}</div>}
+                  )) : <div className="panel muted">{request.status === "OPTIMIZING" ? "Bộ xử lý đang đánh giá trên phiên bản dữ liệu đã lưu." : "Chưa có phương án đã xác minh cho yêu cầu này."}</div>}
                 </div>
               </Section>
               <Section eyebrow="HOẠT ĐỘNG NGHIỆP VỤ" title={`${events.length} sự kiện đã lưu`}>
