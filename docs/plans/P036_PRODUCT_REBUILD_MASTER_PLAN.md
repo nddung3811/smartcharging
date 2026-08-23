@@ -13,9 +13,9 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P5 — Driver Recommendation Experience` |
+| Phase hiện hành | `P6 — Live Operator Workspace` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P5-01 — Refactor Driver information architecture theo lifecycle` |
+| Việc tiếp theo duy nhất | `P6-01 — KPI projections có source/time và honest empty states` |
 | Phase hoàn thành gần nhất | `P4 — Event-driven optimization và realtime projections` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -914,7 +914,7 @@ Mỗi request/runtime event tự kích hoạt tối ưu có persist, không cầ
 
 ## P5 — Driver Recommendation Experience
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -922,18 +922,18 @@ Biến kết quả tối ưu thành khoảnh khắc quyết định rõ, gọn v
 
 ### Tasks
 
-- [ ] `P5-01` Refactor Driver information architecture theo lifecycle.
-- [ ] `P5-02` Implement optimization loading/progress từ persisted run.
-- [ ] `P5-03` Desktop result dialog + mobile bottom sheet.
-- [ ] `P5-04` Top 3 + expand to 10 candidates.
-- [ ] `P5-05` Compact cards, verified selection rules và detail pane.
-- [ ] `P5-06` Map card/marker synchronization và Google Maps directions.
-- [ ] `P5-07` Auto-open/version/dismiss behavior đúng accessibility.
-- [ ] `P5-08` Structured explanation endpoint/artifact + deterministic fallback.
-- [ ] `P5-09` LLM explanation của station/time/cost/deadline từ fact bundle.
-- [ ] `P5-10` Collapse form sau submit; gộp duplicate status/proposal surfaces.
-- [ ] `P5-11` Vietnamese number/time/date formatting regression tests.
-- [ ] `P5-12` Desktop/mobile/keyboard/screen-reader E2E và screenshots trước/sau.
+- [x] `P5-01` Refactor Driver information architecture theo lifecycle.
+- [x] `P5-02` Implement optimization loading/progress từ persisted run.
+- [x] `P5-03` Desktop result dialog + mobile bottom sheet.
+- [x] `P5-04` Top 3 + expand to 10 candidates.
+- [x] `P5-05` Compact cards, verified selection rules và detail pane.
+- [x] `P5-06` Map card/marker synchronization và Google Maps directions.
+- [x] `P5-07` Auto-open/version/dismiss behavior đúng accessibility.
+- [x] `P5-08` Structured explanation endpoint/artifact + deterministic fallback.
+- [x] `P5-09` LLM explanation của station/time/cost/deadline từ fact bundle.
+- [x] `P5-10` Collapse form sau submit; gộp duplicate status/proposal surfaces.
+- [x] `P5-11` Vietnamese number/time/date formatting regression tests.
+- [x] `P5-12` Desktop/mobile/keyboard/screen-reader E2E và screenshots trước/sau.
 
 ### Quality gate
 
@@ -943,9 +943,18 @@ Biến kết quả tối ưu thành khoảnh khắc quyết định rõ, gọn v
 - Explanation không chứa số ngoài fact bundle.
 - Reload giữ overlay/result/decision đúng version, nhưng không gây auto-open loop.
 
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: `2026-08-24`
+- Base commit: `66f8a66`
+- Completion commit: `ca03423`
+- Evidence IDs: `E-034` đến `E-037`
+- Remaining risks: nền OSM có thể bị chặn bởi mạng trình duyệt nhưng marker vẫn dùng tọa độ thật; diễn giải LLM live là opt-in có chủ đích vì có thể phát sinh chi phí, mặc định dùng deterministic fallback; so sánh khung giờ chỉ được diễn giải khi economics artifact cung cấp bằng chứng tương ứng.
+
 ## P6 — Live Operator Workspace
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1332,6 +1341,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8/P9 phải benchmark exact path khi có telemetry thật; không được bỏ nhãn mô phỏng hoặc diễn giải fast path thành telemetry/live feasibility.
 - Status: Mitigated for demo, exact-production benchmark remains open.
 
+### D-017 — Kết quả tốt nhưng bị chìm dưới các bề mặt Driver trùng ý
+
+- Date: `2026-08-24`.
+- Found during phase/task: P5 browser review sau khi durable offer đã khôi phục qua reload.
+- Severity: High.
+- Evidence: kết quả nằm sau form, hội thoại, trạng thái và decision rail; đóng modal xong trang vẫn buộc Driver đọc lại cùng một trạng thái dưới nhiều cách diễn đạt.
+- Impact: giảm độ chú ý vào quyết định chính và tạo cảm giác sản phẩm là màn kỹ thuật thay vì trợ lý cho người lái.
+- Decision: dùng result dialog/mobile sheet làm decision surface chính; sau khi có kết quả thì thu gọn setup và hội thoại, ẩn status/rail trùng lặp cho đến khi có lựa chọn hoặc recovery; giữ result dock để mở lại có chủ đích.
+- Plan change: hoàn tất P5-01/P5-03/P5-10 cùng một information architecture; Operator P6 cũng phải tránh lặp KPI, event và technical provenance trên nhiều card.
+- Status: Fixed in P5.
+
 ---
 
 ## 16. Decision log
@@ -1389,6 +1409,10 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-031` | 2026-08-24 | P4 regression | full backend + frontend unit/lint/build | backend `986 passed, 1 warning` in `360.99s`; frontend `26 passed`; lint/build pass, 10 routes | P4 working tree |
 | `E-032` | 2026-08-24 | P4 runtime triggers | targeted persistence/API/executor tests + ruff + Compose config | `18 passed, 1 warning`; fault/runtime/tick dedup, offer expiry and selection revalidation covered | `4d3624f` |
 | `E-033` | 2026-08-24 | P4 final regression | `python -m pytest -q` + frontend unit/lint | backend `990 passed, 1 warning` in `361.13s`; frontend `26 passed`; lint pass | `4d3624f` |
+| `E-034` | 2026-08-24 | P5 overlay browser | Chrome desktop/mobile, reload/dismiss/reopen, nested detail | centered desktop dialog and mobile bottom sheet; top 3 verified offers, square map and 10 candidates render; reload keeps result but does not auto-open the same run again | P5 working tree |
+| `E-035` | 2026-08-24 | P5 accessibility/semantics | Chrome accessibility snapshot + keyboard Escape + candidate disclosure | 3 verified offers selectable; 7 candidate-only stations labelled and not selectable; Escape closes overlay; dialog has accessible name and focus restoration | P5 working tree |
+| `E-036` | 2026-08-24 | P5 explanation | targeted backend tests + live localhost click | `10 passed, 1 warning`; explanation endpoint returns grounded deterministic copy from persisted offer; paid LLM path remains explicit opt-in and rejects prose containing unbound numbers | P5 working tree |
+| `E-037` | 2026-08-24 | P5 frontend quality | frontend unit, lint, production build | `26 passed`; lint pass; 10-route production build pass; Driver first-load JS `136 kB` | P5 working tree |
 
 ---
 
