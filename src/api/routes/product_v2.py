@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+
+from fastapi import APIRouter, Header, HTTPException, status
+
+from src.api.schemas.product_v2 import CreateDriverRequest, ResetDriverDemo, SubmitDriverSelection
+from src.product.persistence import DurableRequestService, database_from_url
+from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
+from src.product.persistence.service import RequestAccessError
+from src.product.session_tokens import AnonymousSessionSigner, InvalidSessionTokenError
+
+router = APIRouter(prefix="/api/product/v2", tags=["product-v2"])
+
+DEVELOPMENT_SIGNING_KEY = "p036-development-session-signing-key-change-me"
+
+
+@lru_cache
+def durable_request_service() -> DurableRequestService:
+    app_env = os.getenv("APP_ENV", "development")
+    database_url = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
+    return DurableRequestService(database_from_url(database_url, app_env=app_env))
+
+
+@lru_cache
+def anonymous_session_signer() -> AnonymousSessionSigner:
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    signing_key = os.getenv("P036_SESSION_SIGNING_KEY")
+    if not signing_key and app_env == "production":
+        raise RuntimeError("P036_SESSION_SIGNING_KEY is required in production")
+    return AnonymousSessionSigner.from_text(signing_key or DEVELOPMENT_SIGNING_KEY)
+
+
+def driver_session_id(authorization: str = Header(alias="Authorization")) -> str:
+    scheme, separator, token = authorization.partition(" ")
+    if not separator or scheme.casefold() != "bearer":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="anonymous session token required")
+    try:
+        return anonymous_session_signer().verify(token)
+    except InvalidSessionTokenError as error:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
+
+
+@router.post("/driver/sessions", status_code=status.HTTP_201_CREATED)
+def create_driver_session() -> dict[str, str]:
+    session_id = durable_request_service().create_driver_session()
+    return {
+        "session_id": session_id,
+        "session_token": anonymous_session_signer().sign(session_id),
+    }
+
+
+@router.post("/driver/requests", status_code=status.HTTP_201_CREATED)
+def create_driver_request(
+    request: CreateDriverRequest,
+    session_id: str = Header(alias="X-Driver-Session", include_in_schema=False, default=""),
+    authorization: str = Header(alias="Authorization"),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128),
+) -> dict:
+    verified_session_id = driver_session_id(authorization)
+    if session_id and session_id != verified_session_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="session identity mismatch")
+    try:
+        return durable_request_service().create_request(
+            driver_session_id=verified_session_id,
+            utterance=request.utterance,
+            idempotency_key=idempotency_key,
+        )
+    except IdempotencyConflictError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.get("/driver/requests")
+def list_driver_requests(authorization: str = Header(alias="Authorization")) -> dict:
+    session_id = driver_session_id(authorization)
+    return {"requests": durable_request_service().list_requests(driver_session_id=session_id)}
+
+
+@router.get("/driver/requests/{request_id}")
+def get_driver_request(request_id: str, authorization: str = Header(alias="Authorization")) -> dict:
+    session_id = driver_session_id(authorization)
+    request = durable_request_service().get_driver_request(
+        driver_session_id=session_id,
+        request_id=request_id,
+    )
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    return request
+
+
+@router.post("/driver/requests/{request_id}/selection")
+def submit_driver_selection(
+    request_id: str,
+    request: SubmitDriverSelection,
+    authorization: str = Header(alias="Authorization"),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128),
+) -> dict:
+    session_id = driver_session_id(authorization)
+    try:
+        return durable_request_service().submit_selection(
+            driver_session_id=session_id,
+            request_id=request_id,
+            station_id=request.station_id,
+            expected_version=request.expected_version,
+            idempotency_key=idempotency_key,
+        )
+    except RequestAccessError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (ConcurrentWriteError, IdempotencyConflictError) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/driver/demo/reset")
+def reset_driver_demo(
+    request: ResetDriverDemo,
+    authorization: str = Header(alias="Authorization"),
+) -> dict[str, int]:
+    del request
+    session_id = driver_session_id(authorization)
+    return {"deleted_requests": durable_request_service().reset_driver_demo(session_id)}
+
+
+@router.get("/operator/requests")
+def list_operator_requests() -> dict:
+    return {"requests": durable_request_service().list_requests()}
+
+
+@router.get("/operator/requests/{request_id}")
+def get_operator_request(request_id: str) -> dict:
+    request = durable_request_service().get_request(request_id)
+    if request is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    return request

@@ -7,7 +7,7 @@ const NAV_ITEMS = {
   operator: [
     ["/operator", "Tổng quan", "dashboard"],
     ["/operator/stations", "Trạm mô phỏng", "station"],
-    ["/operator/requests/RQ-1042", "Yêu cầu", "request"],
+    ["/operator/requests", "Yêu cầu", "request"],
     ["/operator/events", "Sự kiện", "events"],
   ],
   driver: [["/driver", "Yêu cầu sạc", "charge"]],

@@ -43,15 +43,20 @@ export default function RequestPage() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [stale, setStale] = useState(false);
+  const [durableRequest, setDurableRequest] = useState(null);
   const dataRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const next = await productApi("/api/product/snapshot");
+      const [next, persisted] = await Promise.all([
+        productApi("/api/product/snapshot"),
+        productApi(`/api/product/v2/operator/requests/${requestId}`).catch(() => null),
+      ]);
       dataRef.current = next;
       setData(next);
+      setDurableRequest(persisted);
       setStale(false);
     } catch (loadError) {
       setStale(Boolean(dataRef.current));
@@ -59,11 +64,13 @@ export default function RequestPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [requestId]);
 
   useEffect(() => { load(); }, [load]);
 
-  const request = data?.requests?.find((item) => item.request_id === requestId);
+  const legacyRequest = data?.requests?.find((item) => item.request_id === requestId);
+  const request = legacyRequest || durableRequest;
+  const durableOnly = Boolean(request && !legacyRequest);
   const operational = request?.current_operational_state;
   const alternatives = request?.current_verified_alternatives || [];
   const authority = request?.authority_summary || {};
@@ -94,6 +101,18 @@ export default function RequestPage() {
 
       {request ? (
         <>
+          <Section eyebrow="NHU CẦU CỦA TÀI XẾ" title={durableOnly ? "Đang chờ bộ tối ưu xử lý" : "Yêu cầu đã tiếp nhận"}>
+            <div className="panel data-list">
+              <div className="data-row">
+                <div>
+                  <strong>{request.utterance}</strong>
+                  <small>Mã {request.request_id}{request.version ? ` · phiên bản ${request.version}` : ""} · trạng thái {request.status}</small>
+                </div>
+              </div>
+            </div>
+          </Section>
+          {!durableOnly && (
+            <>
           <Section eyebrow="TÓM TẮT HIỆN TẠI" title="Nội dung cần chú ý lúc này">
             <div className="grid">
               <div className="span-4 panel summary-item">
@@ -209,6 +228,8 @@ export default function RequestPage() {
                 </p>
               </div>
             </Section>
+          )}
+            </>
           )}
         </>
       ) : data && !loading ? <div className="panel muted">Không tìm thấy dữ liệu cho yêu cầu này.</div> : null}

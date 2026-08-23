@@ -22,7 +22,12 @@ import {
 import styles from "../../components/driver/DriverCore.module.css";
 import { productApi } from "../../lib/api";
 import {
-  DRIVER_REQUEST_ID,
+  createDurableDriverRequest,
+  driverSessionApi,
+  listDurableDriverRequests,
+  resetDurableDriverDemo,
+} from "../../lib/driver-session";
+import {
   agentMessageForResponse,
   buildStructuredUtterance,
   currentOffersFromResponse,
@@ -70,6 +75,9 @@ export default function DriverPage() {
   const [locationResult, setLocationResult] = useState(null);
   const [selectedMapStationId, setSelectedMapStationId] = useState(null);
   const [resetToken, setResetToken] = useState(0);
+  const [activeRequestId, setActiveRequestId] = useState(null);
+  const [durableRequest, setDurableRequest] = useState(null);
+  const [requestHistory, setRequestHistory] = useState([]);
   const messageSequence = useRef(0);
   const requestSequence = useRef(0);
 
@@ -99,18 +107,34 @@ export default function DriverPage() {
     setInitializing(true);
     setError("");
     try {
-      const snapshot = await productApi("/api/product/snapshot");
+      const [snapshot, requestHistory] = await Promise.all([
+        productApi("/api/product/snapshot"),
+        listDurableDriverRequests(),
+      ]);
       if (sequence !== requestSequence.current) return;
-      setData(snapshot);
-      if (!snapshot.request) {
+      const latestDurable = requestHistory.at(-1) || null;
+      setRequestHistory(requestHistory);
+      const currentRequest = snapshot.request?.request_id === latestDurable?.request_id
+        ? snapshot.request
+        : latestDurable;
+      setActiveRequestId(currentRequest?.request_id || null);
+      setDurableRequest(latestDurable);
+      setData({
+        ...snapshot,
+        request: currentRequest,
+        offers: currentRequest === snapshot.request ? snapshot.offers : [],
+      });
+      if (!currentRequest) {
         setLocationResult(null);
         setSelectedMapStationId(null);
       }
       setMessages((current) => {
-        if (!snapshot.request) return [];
-        if (current.length > 0 || !snapshot.request.utterance) return current;
-        const transcript = Array.isArray(snapshot.request.conversation)
-          ? snapshot.request.conversation
+        if (!currentRequest) return [];
+        if (current.length > 0 || !currentRequest.utterance) return current;
+        const transcript = Array.isArray(currentRequest.conversation)
+          ? currentRequest.conversation
+          : Array.isArray(currentRequest.projection?.conversation)
+            ? currentRequest.projection.conversation
           : [];
         if (transcript.length) {
           return transcript.map((message) => {
@@ -119,14 +143,14 @@ export default function DriverPage() {
             return {
               id: `${role}-${messageSequence.current}`,
               role,
-              text: message.text,
+              text: message.text || message.content,
               kind: role === "driver" ? "request" : "response",
               evidence: false,
             };
           });
         }
         messageSequence.current += 1;
-        return [{ id: `driver-${messageSequence.current}`, role: "driver", text: snapshot.request.utterance, kind: "request", evidence: false }];
+        return [{ id: `driver-${messageSequence.current}`, role: "driver", text: currentRequest.utterance, kind: "request", evidence: false }];
       });
       setLastAttempt(null);
     } catch (requestError) {
@@ -165,9 +189,18 @@ export default function DriverPage() {
     setLastAttempt({ type: "chat", utterance: visibleUtterance });
 
     try {
+      let requestId = activeRequestId;
+      if (!why) {
+        const durable = await createDurableDriverRequest(visibleUtterance);
+        requestId = durable.request_id;
+        setActiveRequestId(requestId);
+        setDurableRequest(durable);
+        setRequestHistory((current) => [...current.filter((item) => item.request_id !== durable.request_id), durable]);
+      }
+      if (!requestId) throw new Error("Chưa có yêu cầu sạc hiện hành để giải thích.");
       const result = await productApi("/api/product/driver/chat", {
         method: "POST",
-        body: JSON.stringify({ request_id: DRIVER_REQUEST_ID, utterance: apiUtterance }),
+        body: JSON.stringify({ request_id: requestId, utterance: apiUtterance }),
       });
       if (sequence !== requestSequence.current) return;
       const offers = applyProductResult(result);
@@ -199,7 +232,20 @@ export default function DriverPage() {
     setError("");
     setLastAttempt(null);
     try {
-      const result = await productApi(`/api/product/driver/requests/${DRIVER_REQUEST_ID}/accept`, {
+      const requestId = request?.request_id || activeRequestId;
+      if (!requestId) throw new Error("Chưa có yêu cầu sạc hiện hành để chọn trạm.");
+      if (durableRequest?.request_id === requestId) {
+        const persistedSelection = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}/selection`, {
+          method: "POST",
+          headers: { "Idempotency-Key": `selection-${requestId}-${stationId}-${durableRequest.version}` },
+          body: JSON.stringify({ station_id: stationId, expected_version: durableRequest.version }),
+        });
+        setDurableRequest(persistedSelection);
+        setRequestHistory((current) => current.map((item) => (
+          item.request_id === persistedSelection.request_id ? persistedSelection : item
+        )));
+      }
+      const result = await productApi(`/api/product/driver/requests/${requestId}/accept`, {
         method: "POST",
         body: JSON.stringify({ utterance: `Accept ${stationId}` }),
       });
@@ -235,10 +281,16 @@ export default function DriverPage() {
     setLocationResult(null);
     setSelectedMapStationId(null);
     try {
+      const durable = await createDurableDriverRequest(
+        `Tìm trạm từ vị trí hiện tại cho ${vehicle?.manufacturer || "xe"} ${vehicle?.model || ""}.`,
+      );
+      setActiveRequestId(durable.request_id);
+      setDurableRequest(durable);
+      setRequestHistory((current) => [...current.filter((item) => item.request_id !== durable.request_id), durable]);
       const result = await productApi("/api/product/driver/location-recommendations", {
         method: "POST",
         body: JSON.stringify({
-          request_id: DRIVER_REQUEST_ID,
+          request_id: durable.request_id,
           latitude: location.latitude,
           longitude: location.longitude,
           connector_type: derived.connector_type,
@@ -316,6 +368,10 @@ export default function DriverPage() {
       if (sequence !== requestSequence.current) return;
       setData(result);
       if (action === "reset") {
+        await resetDurableDriverDemo();
+        setActiveRequestId(null);
+        setDurableRequest(null);
+        setRequestHistory([]);
         setMessages([]);
         setInput("");
         setLocationResult(null);
@@ -359,6 +415,30 @@ export default function DriverPage() {
     submitChat(buildStructuredUtterance(structured));
   }
 
+  function selectHistoricalRequest(requestId) {
+    const selected = requestHistory.find((item) => item.request_id === requestId);
+    if (!selected) return;
+    setActiveRequestId(selected.request_id);
+    setDurableRequest(selected);
+    setLocationResult(null);
+    setSelectedMapStationId(null);
+    setData((previous) => ({ ...(previous || {}), request: selected, offers: [] }));
+    const transcript = Array.isArray(selected.projection?.conversation)
+      ? selected.projection.conversation
+      : [{ role: "driver", content: selected.utterance }];
+    setMessages(transcript.map((message) => {
+      messageSequence.current += 1;
+      const role = message.role === "assistant" ? "agent" : "driver";
+      return {
+        id: `${role}-${messageSequence.current}`,
+        role,
+        text: message.text || message.content,
+        kind: role === "driver" ? "request" : "response",
+        evidence: false,
+      };
+    }));
+  }
+
   const request = data?.request || null;
   const interactionDisabled = busy || initializing;
   const offers = useMemo(() => {
@@ -380,6 +460,24 @@ export default function DriverPage() {
           </div>
           <div className={styles.pageHeaderMeta}>Phương án chưa giữ chỗ · Lựa chọn chưa phải cam kết bắt đầu phiên sạc</div>
         </header>
+
+        {requestHistory.length > 1 && (
+          <div className={styles.requestHistory}>
+            <label htmlFor="driver-request-history">Yêu cầu đã lưu</label>
+            <select
+              id="driver-request-history"
+              value={activeRequestId || ""}
+              onChange={(event) => selectHistoricalRequest(event.target.value)}
+              disabled={interactionDisabled}
+            >
+              {requestHistory.map((item, index) => (
+                <option value={item.request_id} key={item.request_id}>
+                  {`#${index + 1} · ${item.utterance}`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <DemoControls
           mode={data?.mode}

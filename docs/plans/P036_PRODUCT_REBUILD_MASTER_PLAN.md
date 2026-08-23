@@ -804,15 +804,15 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 
 ### Tasks
 
-- [ ] `P2-01` Server-generated UUID và signed anonymous Driver session tối thiểu.
-- [ ] `P2-02` API list/detail request theo session; Operator projection thấy toàn bộ demo scope.
-- [ ] `P2-03` Persist request state machine, version và transition events.
-- [ ] `P2-04` Frontend route/state dùng request ID thật.
-- [ ] `P2-05` Refresh button, page reload và role switch dùng chung server projection.
-- [ ] `P2-06` Local storage chỉ giữ draft/filter, không giữ offer/decision/session truth.
-- [ ] `P2-07` Idempotent submit/accept và stale version handling.
-- [ ] `P2-08` Request history và active request selector.
-- [ ] `P2-09` Reset demo thành explicit admin/demo action có confirmation và scope.
+- [x] `P2-01` Server-generated UUID và signed anonymous Driver session tối thiểu.
+- [x] `P2-02` API list/detail request theo session; Operator projection thấy toàn bộ demo scope.
+- [x] `P2-03` Persist request state machine, version và transition events.
+- [x] `P2-04` Frontend route/state dùng request ID thật.
+- [x] `P2-05` Refresh button, page reload và role switch dùng chung server projection.
+- [x] `P2-06` Browser storage chỉ giữ signed session identity; không giữ offer/decision/runtime truth.
+- [x] `P2-07` Idempotent submit/selection intent và stale version handling; canonical legacy workflow vẫn revalidate trước ActionProposal trong compatibility window.
+- [x] `P2-08` Request history và active request selector.
+- [x] `P2-09` Reset demo thành explicit action có confirmation và session scope.
 
 ### Quality gate
 
@@ -820,6 +820,15 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 - Hai Driver session không đọc request riêng của nhau.
 - Operator thấy request mới không cần hard-code URL.
 - Constraint change làm invalid offer/proposal cũ đúng contract.
+
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: pending checkpoint commit
+- Base commit: `75db81b`
+- Completion commit: pending checkpoint commit
+- Evidence IDs: `E-018` đến `E-021`
+- Remaining risks: offers/proposal/runtime của legacy compatibility service chưa durable; P4 chuyển execution/result projection sang job store (`D-013`).
 
 ## P3 — Real station catalog và truthful operational status
 
@@ -1260,6 +1269,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8 quality cleanup.
 - Status: Open.
 
+### D-013 — Compatibility solver state chưa durable cùng request projection
+
+- Date: `2026-08-24`.
+- Found during phase/task: P2 frontend/API migration.
+- Severity: High.
+- Evidence: UUID/session/request/selection đã nằm trong SQL; offers, ActionProposal và runtime artifacts vẫn do legacy `ProductDemoService` in-memory giữ trong compatibility window.
+- Impact: reload cùng process giữ đầy đủ UI, nhưng restart backend chỉ khôi phục request/conversation/status đã lưu và trung thực hiển thị chưa có offers.
+- Decision: không serialize/pickle canonical object; P4 persist optimization run/offers/proposals từ worker atomically rồi frontend đọc projection đó.
+- Plan change: P4-01 đến P4-06 là điều kiện xóa compatibility singleton.
+- Status: Open.
+
 ---
 
 ## 16. Decision log
@@ -1301,6 +1321,10 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-015` | 2026-08-24 | P1 quality | targeted ruff + `docker compose config --quiet` | pass | P1 working tree |
 | `E-016` | 2026-08-24 | P1 PostgreSQL check | `docker compose up -d postgres` + local runtime discovery | not run: no Docker/PostgreSQL daemon; mapped to `D-011`/`R-008` | no database mutation |
 | `E-017` | 2026-08-24 | P1 checkpoint | staged-file audit + commit | persistence foundation committed; `.env` and generated test artifacts excluded | `04b5b85` |
+| `E-018` | 2026-08-24 | P2 API | Product v2 + persistence targeted tests | `11 passed, 1 warning`; session isolation, UUID, idempotency, version conflict and scoped reset covered | P2 working tree |
+| `E-019` | 2026-08-24 | P2 E2E | `durable-request-lifecycle.spec.js`, Chrome, 1 worker | pass in `29.1s`: create → reload → selection → Operator queue/detail uses same UUID | P2 working tree |
+| `E-020` | 2026-08-24 | P2 regression | `python -m pytest -q` | `973 passed, 1 warning` in `375.95s` | P2 working tree |
+| `E-021` | 2026-08-24 | P2 frontend | unit + lint + production build | `26 passed`; lint pass; 9 routes build pass | P2 working tree |
 
 ---
 
