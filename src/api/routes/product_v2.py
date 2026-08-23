@@ -34,6 +34,28 @@ router = APIRouter(prefix="/api/product/v2", tags=["product-v2"])
 DEVELOPMENT_SIGNING_KEY = "p036-development-session-signing-key-change-me"
 
 
+def _compact_operator_request(request: dict) -> dict:
+    projection = request.get("projection") or {}
+    offers = projection.get("offers") or []
+    canonical = projection.get("canonical_request") or {}
+    optimization = projection.get("optimization") or {}
+    selection = projection.get("selection_intent") or {}
+    return {
+        "request_id": request["request_id"],
+        "status": request["status"],
+        "utterance": request["utterance"],
+        "version": request["version"],
+        "created_at": request["created_at"],
+        "updated_at": request["updated_at"],
+        "offer_count": sum(offer.get("status") == "VERIFIED_FEASIBLE" for offer in offers),
+        "selected_station_id": selection.get("station_id"),
+        "energy_deadline_at": canonical.get("energy_deadline_at"),
+        "required_energy_kwh": canonical.get("required_energy_kwh"),
+        "connector_type": canonical.get("connector_type"),
+        "optimization_status": optimization.get("status"),
+    }
+
+
 @lru_cache
 def durable_request_service() -> DurableRequestService:
     app_env = os.getenv("APP_ENV", "development")
@@ -223,8 +245,14 @@ def reset_driver_demo(
 
 
 @router.get("/operator/requests")
-def list_operator_requests() -> dict:
-    return {"requests": durable_request_service().list_requests()}
+def list_operator_requests(
+    compact: bool = Query(default=False),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict:
+    requests = durable_request_service().list_requests()[-limit:]
+    if compact:
+        requests = [_compact_operator_request(request) for request in requests]
+    return {"requests": requests}
 
 
 @router.get("/operator/requests/{request_id}")
@@ -236,8 +264,14 @@ def get_operator_request(request_id: str) -> dict:
 
 
 @router.get("/operator/events")
-def list_operator_events(after_sequence: int = Query(default=0, ge=0)) -> dict:
-    events = durable_request_service().list_events(after_sequence=after_sequence)
+def list_operator_events(
+    after_sequence: int = Query(default=0, ge=0),
+    request_id: str | None = Query(default=None),
+) -> dict:
+    events = durable_request_service().list_events(
+        after_sequence=after_sequence,
+        request_id=request_id,
+    )
     return {"events": events, "next_cursor": events[-1]["sequence"] if events else after_sequence}
 
 

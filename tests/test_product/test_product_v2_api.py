@@ -217,3 +217,39 @@ def test_operator_runtime_event_enqueues_reoptimization_once(client: TestClient)
     assert first.status_code == 202
     assert first.json()["queued_count"] == 1
     assert repeated.json()["queued_count"] == 0
+
+
+def test_operator_compact_queue_and_request_scoped_events(client: TestClient) -> None:
+    _, headers = create_session(client)
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "operator-compact-request"},
+        json={"utterance": "Tìm trạm phù hợp"},
+    ).json()
+
+    queue = client.get(
+        "/api/product/v2/operator/requests",
+        params={"compact": "true", "limit": 1},
+    )
+    assert queue.status_code == 200
+    assert queue.json()["requests"] == [
+        {
+            "request_id": created["request_id"],
+            "status": "OPTIMIZING",
+            "utterance": "Tìm trạm phù hợp",
+            "version": 2,
+            "created_at": created["created_at"],
+            "updated_at": queue.json()["requests"][0]["updated_at"],
+            "offer_count": 0,
+            "selected_station_id": None,
+            "energy_deadline_at": None,
+            "required_energy_kwh": None,
+            "connector_type": None,
+            "optimization_status": "QUEUED",
+        }
+    ]
+    events = client.get(
+        "/api/product/v2/operator/events",
+        params={"request_id": created["request_id"]},
+    ).json()["events"]
+    assert {event["request_id"] for event in events} == {created["request_id"]}

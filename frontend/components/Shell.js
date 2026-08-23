@@ -67,10 +67,8 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
                 <Icon name={icon} /><span>{label}</span>
               </Link>
             ))}
-            <div className="sidebar-rule" />
-            <Link className="nav-item" href="/operator/simulation?copilot=1"><Icon name="assistant" /><span>Trợ lý mô phỏng</span></Link>
           </nav>
-          <div className="sidebar-foot"><span><i aria-hidden="true" />Bản trình diễn điều phối</span><small>Snapshot trạm và trạng thái mô phỏng được tách riêng</small></div>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Dữ liệu vận hành đã lưu</span><small>Kịch bản thử nghiệm được tách riêng trong Phòng mô phỏng</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>
