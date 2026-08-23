@@ -18,7 +18,6 @@ jobs:
     env:
       APP_ENV: testing
       APP_DEBUG: "false"
-      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ev_charging_test
       OPENAI_API_KEY: test-key
       MAPBOX_API_KEY: pk.test-token
       JWT_SECRET_KEY: test-only-secret-that-is-long-enough
@@ -30,7 +29,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          # Let Docker select a free host port on the shared self-hosted runner.
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres -d ev_charging_test"
           --health-interval 5s
@@ -38,6 +38,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Configure database connection
+        run: echo "DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:${{ job.services.postgres.ports[5432] }}/ev_charging_test" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
