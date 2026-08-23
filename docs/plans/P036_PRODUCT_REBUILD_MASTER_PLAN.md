@@ -13,10 +13,10 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P4 — Event-driven optimization và realtime projections` |
+| Phase hiện hành | `P5 — Driver Recommendation Experience` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P4-09 — Nối durable runtime/fault/expiry/rolling-tick triggers; request/location/selection đã hoạt động` |
-| Phase hoàn thành gần nhất | `P3 — Real station catalog và truthful operational status` |
+| Việc tiếp theo duy nhất | `P5-01 — Refactor Driver information architecture theo lifecycle` |
+| Phase hoàn thành gần nhất | `P4 — Event-driven optimization và realtime projections` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
 
@@ -867,7 +867,7 @@ Loại bỏ `RQ-1042`, tách refresh khỏi reset và bảo đảm mọi client 
 
 ## P4 — Event-driven optimization và realtime projections
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -883,7 +883,7 @@ Mỗi request/runtime event tự kích hoạt tối ưu có persist, không cầ
 - [x] `P4-06` Persist P-036 + `NEAREST_STATION` + `EARLIEST_COMPLETION` trên cùng snapshot/denominator; `LEAST_LOADED` báo `UNAVAILABLE` khi chưa có runtime load thay vì bịa baseline.
 - [x] `P4-07` Atomic publish projection/events sau run.
 - [x] `P4-08` SSE stream + polling fallback; Driver/Operator dùng polling 2 giây và API có cursor/SSE.
-- [ ] `P4-09` Trigger reoptimization cho request, acceptance, expiry, fault, runtime event và rolling tick.
+- [x] `P4-09` Trigger reoptimization cho request, acceptance, expiry, fault, runtime event và rolling tick; external event/bucket dedup chống enqueue lặp và selection revalidation không tự đổi trạm.
 - [x] `P4-10` Timeout/fallback semantics và partial failure reporting; retry/terminal failure/lease expiry/baseline unavailable đều có trạng thái bền vững.
 - [x] `P4-11` Load/performance benchmark và query/solver profiling (`E-029`, `E-030`).
 
@@ -903,9 +903,18 @@ Mỗi request/runtime event tự kích hoạt tối ưu có persist, không cầ
 - Operator update < 2 giây sau persisted event.
 - Không candidate nào vượt hard solve deadline mà không tạo timeout evidence.
 
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: `2026-08-24`
+- Base commit: `160c4c2`
+- Completion commit: `4d3624f`
+- Evidence IDs: `E-027` đến `E-033`
+- Remaining risks: PostgreSQL multi-worker runtime gate vẫn chờ CI/release (`D-011`, `R-008`); exact-solver production profile chờ telemetry authoritative (`D-016`); SSE frontend hiện dùng polling fallback 2 giây làm primary và sẽ được harden ở P8.
+
 ## P5 — Driver Recommendation Experience
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1113,19 +1122,19 @@ Một task chỉ được check khi:
 | ID | Risk | Severity | Mitigation | Owner phase | Status |
 | --- | --- | --- | --- | --- | --- |
 | `R-001` | Migration làm thay đổi canonical authority semantics | Critical | Repository chỉ persist/restore typed state; contract regression tests | P0–P2 | Open |
-| `R-002` | Multi-worker duplicate optimization | High | DB job claim + dedup key + atomic result publish | P4 | Open |
-| `R-003` | Solver latency làm UI treo | High | Async worker, bounded candidate, timeout, progress state | P4 | Open |
+| `R-002` | Multi-worker duplicate optimization | High | DB job claim + dedup key + atomic result publish | P4 | Mitigated; PostgreSQL CI gate remains |
+| `R-003` | Solver latency làm UI treo | High | Async worker, bounded candidate, timeout, progress state | P4 | Mitigated for simulation; exact path monitor |
 | `R-004` | 5.850 stations gây query/map chậm | High | Index, viewport query, clustering/bounded render | P3 | Open |
 | `R-005` | Registry bị hiểu nhầm là telemetry live | Critical | Separate source/status fields and labels | P3/P6 | Open |
 | `R-006` | LLM hallucinate cost/time/feasibility | Critical | Structured fact bundle, tools, eval, deterministic fallback | P5/P7 | Open |
-| `R-007` | SSE disconnect làm UI stale | Medium | Cursor reconnect + polling fallback + freshness marker | P4/P8 | Open |
+| `R-007` | SSE disconnect làm UI stale | Medium | Cursor reconnect + polling fallback + freshness marker | P4/P8 | Poll fallback implemented; SSE hardening open |
 | `R-008` | SQLite behavior lệch PostgreSQL | High | PostgreSQL CI/integration tests for lock/job/migration | P1/P4 | Open |
 | `R-009` | Old UI docs khiến agent khôi phục A/B/C/Scenario layout | High | Source priority + superseded notices | P0/P10 | Open |
 | `R-010` | Test optimization flaky dưới full-suite load | High | Full suite pass + focused 5/5; tiếp tục giữ deterministic budgets, không tăng timeout mù | P0/P3 | Monitoring |
 | `R-011` | Public geocoder/OSRM rate or network failure | Medium | Self-host/private endpoints in prod, truthful degraded UI | P3/P9 | Open |
 | `R-012` | Reset demo xóa nhầm dữ liệu | Critical | Explicit scoped reset, confirmation, environment guard | P1/P2/P9 | Open |
 | `R-013` | Conversation growth tăng cost/latency | Medium | Summary + recent turns + bounded retrieval | P7 | Open |
-| `R-014` | Comparison thiên lệch do khác workload/denominator | Critical | Persist shared snapshot and fairness contract | P4/P6 | Open |
+| `R-014` | Comparison thiên lệch do khác workload/denominator | Critical | Persist shared snapshot and fairness contract | P4/P6 | Snapshot/denominator fixed; Operator presentation open |
 | `R-015` | UI redesign trước data flow dẫn đến làm lại | High | Enforce phase dependencies; P5/P6 chỉ sau P1–P4 gates | All | Open |
 | `R-016` | Connector/power profile mô phỏng bị hiểu nhầm là telemetry hay capability đã xác minh | Critical | Gắn provenance riêng, label “cấu hình mô phỏng”, không suy diễn online/availability | P3/P4/P6 | Mitigated, monitor |
 
@@ -1378,6 +1387,8 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-029` | 2026-08-24 | P4 live optimization profile | 10 location runs, one shared worker-style service/provider cache | first result `1.181 s`; p95 `667.88 ms`; max `1.181 s`; 10 candidates/3 offers | P4 working tree |
 | `E-030` | 2026-08-24 | P4 persistence profile | 100 SQLite local request writes/reads on disposable DB | submit p95 `8.19 ms`; projection read p95 `0.44 ms` | P4 working tree |
 | `E-031` | 2026-08-24 | P4 regression | full backend + frontend unit/lint/build | backend `986 passed, 1 warning` in `360.99s`; frontend `26 passed`; lint/build pass, 10 routes | P4 working tree |
+| `E-032` | 2026-08-24 | P4 runtime triggers | targeted persistence/API/executor tests + ruff + Compose config | `18 passed, 1 warning`; fault/runtime/tick dedup, offer expiry and selection revalidation covered | `4d3624f` |
+| `E-033` | 2026-08-24 | P4 final regression | `python -m pytest -q` + frontend unit/lint | backend `990 passed, 1 warning` in `361.13s`; frontend `26 passed`; lint pass | `4d3624f` |
 
 ---
 
