@@ -122,15 +122,17 @@ test("clarification and safe failure produce conversational copy without offers"
     request: { status: "CLARIFICATION_REQUIRED", current_verified_alternatives: [], proposal: null },
     offers: [],
     clarification: "What completion deadline should be used?",
+    clarification_fields: ["energy_deadline_minute"],
   };
   const safeFailure = {
     request: { status: "SAFE_FAILURE", current_verified_alternatives: [], proposal: null },
     offers: [],
   };
   assert.equal(productResponseKind(clarification), "clarification");
-  assert.match(agentMessageForResponse(clarification, []), /Vui lòng bổ sung thông tin còn thiếu/);
+  assert.match(agentMessageForResponse(clarification, []), /ngày giờ cần sạc xong/);
+  assert.match(agentMessageForResponse(clarification, []), /đã ghi nhớ/i);
   assert.doesNotMatch(agentMessageForResponse(clarification, []), /What completion deadline/);
-  assert.match(agentMessageForResponse(clarification), /cần thêm thông tin/i);
+  assert.match(agentMessageForResponse(clarification), /cho mình biết thêm/i);
   assert.deepEqual(currentOffersFromResponse(clarification), []);
   assert.equal(productResponseKind(safeFailure), "safe-failure");
   assert.match(agentMessageForResponse(safeFailure), /chưa có phương án đủ bằng chứng/i);

@@ -75,10 +75,10 @@ export function ConversationPanel({
         {messages.length === 0 ? (
           <div className={styles.welcome}>
             <span className={styles.welcomeMark} aria-hidden="true">P</span>
-            <h3>Bạn cần sạc bao nhiêu năng lượng và trước thời điểm nào?</h3>
-            <p>Hãy mô tả bằng ngôn ngữ tự nhiên. P-036 chỉ hiển thị phương án đã được kiểm tra khả năng phục vụ.</p>
+            <h3>Hãy cho mình biết xe, mức pin và thời điểm bạn cần sạc xong</h3>
+            <p>Bạn có thể nói tự nhiên qua nhiều lượt. Mình sẽ ghi nhớ thông tin đã có, hỏi tiếp phần còn thiếu và chỉ hiển thị phương án đã được kiểm tra khả năng phục vụ.</p>
             <div className={styles.suggestions} aria-label="Gợi ý yêu cầu">
-              {["Tôi cần 20 kWh trước 18:00.", "Tôi cần 25 kWh trước 20:30.", "Tôi cần 20 kWh trước 18:00, ưu tiên trạm C."].map((text) => (
+              {["Xe tôi là VF 8 Plus, pin còn 15% và muốn sạc lên 80%.", "Tôi cần sạc xong trước 20:30.", "Tôi cần 20 kWh trước 18:00, ưu tiên trạm C."].map((text) => (
                 <button type="button" key={text} onClick={() => onSuggestion(text)} disabled={disabled}>{text}</button>
               ))}
             </div>
@@ -111,7 +111,7 @@ export function ConversationPanel({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder="Ví dụ: Tôi cần 20 kWh trước 18:00, ưu tiên trạm C."
+          placeholder="Ví dụ: Xe tôi là VF 8 Plus, pin còn 15% và muốn sạc lên 80% trước 20:30."
           rows={2}
           disabled={disabled}
         />

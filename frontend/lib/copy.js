@@ -16,6 +16,10 @@ const statusLabels = {
   REQUESTED: "Đã gửi yêu cầu",
   CLARIFICATION_REQUIRED: "Cần làm rõ",
   PASS: "Đạt",
+  WAITING: "Đang chờ",
+  CHARGING: "Đang sạc",
+  COMPLETED: "Đã hoàn tất",
+  BLOCKED_BY_FAULT: "Bị chặn do lỗi bộ sạc",
 };
 
 const workflowLabels = {
@@ -95,6 +99,37 @@ export function authorityLabel(source) {
     || unavailable;
 }
 
+export function requestDescription(value) {
+  if (!value) return unavailable;
+  if (value === "location-aware recommendation") return "Tìm trạm phù hợp theo vị trí";
+  return value;
+}
+
+export function runtimePhaseLabel(value) {
+  return ({
+    WAITING: "Đang chờ",
+    CHARGING: "Đang sạc",
+    COMPLETED: "Đã hoàn tất",
+    BLOCKED_BY_FAULT: "Bị gián đoạn do lỗi bộ sạc",
+  })[value] || (value ? "Trạng thái chưa được Việt hóa" : unavailable);
+}
+
+export function serviceStatusLabel(value) {
+  return ({
+    ACTIVE: "Đang phục vụ",
+    DISRUPTED: "Bị gián đoạn",
+    COMPLETED: "Đã hoàn tất",
+    WAITING: "Đang chờ",
+  })[value] || (value ? statusLabel(value) : unavailable);
+}
+
+export function powerSourceLabel(value) {
+  return ({
+    REFERENCE_PLAN: "Kế hoạch phân bổ hiện hành",
+    RUNTIME_STATE: "Trạng thái bộ sạc hiện tại",
+  })[value] || unavailable;
+}
+
 export function stationName(stationId) {
   if (!stationId) return unavailable;
   return "Trạm sạc " + String(stationId).replace("station-", "").toUpperCase();
@@ -133,7 +168,7 @@ export function driverAction(request) {
   if (stage === "ACTION_PROPOSAL_READY") {
     return {
       label: "Không cần thêm thao tác thực thi",
-      detail: "ActionProposal là đề xuất không ràng buộc; không phải đặt chỗ, cam kết phiên sạc hoặc di chuyển phương tiện.",
+      detail: "Đây là đề xuất không ràng buộc; không phải đặt chỗ, cam kết phiên sạc hoặc tự động di chuyển phương tiện.",
     };
   }
   if (request?.current_verified_alternatives?.length) {
@@ -165,7 +200,7 @@ export function verdictExplanation(verdict, stationId) {
 export function copilotAnswer(answer) {
   if (!answer) return "Đang tải…";
   if (answer.includes("No current trusted runtime")) {
-    return "Chưa có bằng chứng RUNTIME hoặc WORKFLOW đáng tin cậy cho thấy yêu cầu này đang bị gián đoạn.";
+    return "Chưa có bằng chứng vận hành hoặc quy trình đáng tin cậy cho thấy yêu cầu này đang bị gián đoạn.";
   }
   if (answer.includes("No current verified alternative")) {
     return "Hiện chưa có phương án thay thế đã được xác minh cho yêu cầu này.";
@@ -175,9 +210,9 @@ export function copilotAnswer(answer) {
     return "Các phương án thay thế hiện đã được xác minh: " + stations.join(", ") + ". Cần xác nhận lại; hệ thống chưa thực hiện di chuyển phương tiện.";
   }
   if (answer.includes("entered BLOCKED_BY_FAULT") || answer.includes("workflow is disrupted")) {
-    return "Bộ sạc C-02 tại Trạm sạc C đã chuyển sang BLOCKED_BY_FAULT. Tiến trình sạc bị gián đoạn; hệ thống không thực hiện di chuyển phương tiện.";
+    return "Bộ sạc C-02 tại Trạm sạc C đã bị chặn do lỗi. Tiến trình sạc bị gián đoạn; hệ thống không thực hiện di chuyển phương tiện.";
   }
   const count = answer.match(/There are (\d+) current action-required/);
   if (count) return "Hiện có " + count[1] + " thông báo cần xử lý.";
-  return "Trợ lý có thể giải thích sự kiện RUNTIME, kết quả VERIFIER, trạng thái WORKFLOW và bước tiếp theo an toàn dựa trên bằng chứng hiện tại.";
+  return "Trợ lý có thể giải thích sự kiện vận hành, kết quả kiểm chứng, trạng thái quy trình và bước tiếp theo an toàn dựa trên bằng chứng hiện tại.";
 }

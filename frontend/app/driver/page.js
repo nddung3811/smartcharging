@@ -109,14 +109,24 @@ export default function DriverPage() {
       setMessages((current) => {
         if (!snapshot.request) return [];
         if (current.length > 0 || !snapshot.request.utterance) return current;
+        const transcript = Array.isArray(snapshot.request.conversation)
+          ? snapshot.request.conversation
+          : [];
+        if (transcript.length) {
+          return transcript.map((message) => {
+            messageSequence.current += 1;
+            const role = message.role === "assistant" ? "agent" : "driver";
+            return {
+              id: `${role}-${messageSequence.current}`,
+              role,
+              text: message.text,
+              kind: role === "driver" ? "request" : "response",
+              evidence: false,
+            };
+          });
+        }
         messageSequence.current += 1;
-        return [{
-          id: `driver-${messageSequence.current}`,
-          role: "driver",
-          text: snapshot.request.utterance,
-          kind: "request",
-          evidence: false,
-        }];
+        return [{ id: `driver-${messageSequence.current}`, role: "driver", text: snapshot.request.utterance, kind: "request", evidence: false }];
       });
       setLastAttempt(null);
     } catch (requestError) {

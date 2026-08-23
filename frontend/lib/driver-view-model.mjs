@@ -319,29 +319,35 @@ export function productResponseKind(result) {
   return "response";
 }
 
-function clarificationCopy(value) {
+function clarificationCopy(value, explicitFields = []) {
   const text = String(value || "");
   if (/identify the exact current station/i.test(text)) {
     return "Vui lòng cho biết chính xác trạm bạn muốn hỏi.";
   }
   const fieldText = text.match(/recommendation can be requested:\s*(.+)$/i)?.[1];
-  if (fieldText) {
+  const requestedFields = explicitFields.length ? explicitFields : fieldText?.split(",").map((field) => field.trim()) || [];
+  if (requestedFields.length) {
     const fieldLabels = {
       current_minute: "thời điểm hiện tại",
       charger_availability: "tình trạng bộ sạc",
       travel_times: "thời gian di chuyển",
-      origin_id: "vị trí bắt đầu",
-      station_constraint_strength: "mức độ ưu tiên trạm",
+      origin_id: "vị trí hiện tại hoặc địa chỉ xuất phát",
+      station_constraint_strength: "trạm đó là bắt buộc hay chỉ được ưu tiên",
+      required_energy_kwh: "mẫu xe và mức pin hiện tại/mục tiêu, hoặc số kWh cần sạc",
+      energy_deadline_minute: "ngày giờ cần sạc xong",
+      max_power_kw: "mẫu xe để xác định công suất sạc phù hợp",
+      connector_type: "mẫu xe để xác định chuẩn đầu sạc",
+      location_coordinates: "địa chỉ chi tiết hơn hoặc vị trí từ trình duyệt",
     };
-    const fields = fieldText.split(",").map((field) => fieldLabels[field.trim()] || "thông tin yêu cầu");
-    return `Vui lòng xác nhận: ${[...new Set(fields)].join(", ")}.`;
+    const fields = requestedFields.map((field) => fieldLabels[field] || "thông tin còn thiếu");
+    return `Mình đã ghi nhớ các thông tin trước. Bạn cho mình biết thêm: ${[...new Set(fields)].join("; ")}.`;
   }
-  return "Vui lòng bổ sung thông tin còn thiếu để P-036 có thể đánh giá phương án.";
+  return "Mình cần thêm thông tin để đánh giá phương án. Bạn có thể bổ sung mẫu xe, mức pin, hạn hoàn tất hoặc vị trí xuất phát.";
 }
 
 export function agentMessageForResponse(result, offers = currentOffersFromResponse(result), explainCurrentOffer = false) {
   if (result?.clarification) {
-    return `P-036 cần thêm thông tin để đánh giá phương án. ${clarificationCopy(result.clarification)}`;
+    return clarificationCopy(result.clarification, result.clarification_fields || []);
   }
   if (result?.verdict === "PROVEN_INFEASIBLE" && offers.length === 0) {
     return "Hiện chưa có phương án đã xác minh để đề xuất. Các phương án được đánh giá đã được chứng minh không đáp ứng ràng buộc hiện hành; bạn có thể điều chỉnh thời hạn hoặc yêu cầu sạc rồi thử lại.";

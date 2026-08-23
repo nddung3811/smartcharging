@@ -9,7 +9,10 @@ import {
   driverAction,
   eventMessage,
   preferenceLabel,
+  runtimePhaseLabel,
+  serviceStatusLabel,
   stationName,
+  statusLabel,
   unavailable,
   workflowLabel,
   workflowStatusLabel,
@@ -29,8 +32,8 @@ function formatTravel(minutes) {
 function operationalDetail(operational) {
   if (!operational) return "Chưa có ngữ cảnh vận hành hiện tại.";
   const charger = operational.charger_id || "Chưa có bộ sạc";
-  const phase = operational.phase || "Chưa có pha vận hành";
-  const serviceStatus = operational.service_status || "Chưa có trạng thái dịch vụ";
+  const phase = runtimePhaseLabel(operational.phase);
+  const serviceStatus = serviceStatusLabel(operational.service_status);
   return charger + " · " + phase + " · " + serviceStatus;
 }
 
@@ -52,7 +55,7 @@ export default function RequestPage() {
       setStale(false);
     } catch (loadError) {
       setStale(Boolean(dataRef.current));
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải request hiện hành.");
+      setError(loadError instanceof Error ? loadError.message : "Không thể tải yêu cầu hiện hành.");
     } finally {
       setLoading(false);
     }
@@ -87,7 +90,7 @@ export default function RequestPage() {
       </div>
 
       {error && <div className="panel error" role="alert">{error} {stale ? "Dữ liệu bên dưới có thể đã cũ." : "Không có snapshot để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
-      {!data && loading && <div className="panel muted" role="status">Đang tải request hiện hành…</div>}
+      {!data && loading && <div className="panel muted" role="status">Đang tải yêu cầu hiện hành…</div>}
 
       {request ? (
         <>
@@ -96,7 +99,7 @@ export default function RequestPage() {
               <div className="span-4 panel summary-item">
                 <span className="eyebrow">QUY TRÌNH HIỆN TẠI</span>
                 <strong>{workflowLabel(request.current_workflow?.stage)}</strong>
-                <small>{request.current_workflow?.stage || unavailable}</small>
+                <small>Trạng thái quy trình đã được cập nhật theo dữ liệu hiện hành</small>
               </div>
               <div className="span-4 panel summary-item">
                 <span className="eyebrow">TRẠNG THÁI VẬN HÀNH HIỆN TẠI</span>
@@ -118,7 +121,7 @@ export default function RequestPage() {
                   <div className="data-row" key={`${work.station_id}-${work.charger_id}`}>
                     <div>
                       <strong>{stationName(work.station_id)} · {work.charger_id}</strong>
-                      <small>{work.phase} · còn lại {work.remaining_energy_kwh} kWh · hạn {formatDatedMinute(work.energy_deadline_minute, data?.clock?.anchor_date || data?.clock?.date)} · cập nhật {formatDatedMinute(work.current_minute, data?.clock?.anchor_date || data?.clock?.date)}</small>
+                      <small>{runtimePhaseLabel(work.phase)} · còn lại {work.remaining_energy_kwh} kWh · hạn {formatDatedMinute(work.energy_deadline_minute, data?.clock?.anchor_date || data?.clock?.date)} · cập nhật {formatDatedMinute(work.current_minute, data?.clock?.anchor_date || data?.clock?.date)}</small>
                     </div>
                     <Status value={work.service_status} />
                   </div>
@@ -153,7 +156,7 @@ export default function RequestPage() {
                       <span>Hoàn tất dự kiến {formatMinute(offer.completion_minute)}</span>
                     </div>
                     <div className="offer-note">
-                      Trạng thái kiểm chứng: {offer.verification_status || unavailable} · {preferenceLabel(offer.preference)}.
+                      Trạng thái kiểm chứng: {statusLabel(offer.verification_status)} · {preferenceLabel(offer.preference)}.
                     </div>
                   </div>
                 </div>
@@ -168,7 +171,7 @@ export default function RequestPage() {
                 const label = item.available
                   ? (source === "AGENT" ? "Đã có giải thích dựa trên bằng chứng hiện tại." : authorityDescription(source))
                   : source === "AGENT"
-                    ? "Chưa ghi nhận bằng chứng AGENT cho yêu cầu này."
+                    ? "Chưa ghi nhận giải thích của trợ lý cho yêu cầu này."
                     : authorityDescription(source);
                 return (
                   <div className="data-row" key={source}>

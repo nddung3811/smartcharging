@@ -79,7 +79,7 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
   await test.step("clean Driver state", async () => {
     await page.goto("/driver");
     await expect(page.locator("#driver-message")).toBeVisible();
-    await expect(page.getByText("Bạn cần sạc bao nhiêu năng lượng và trước thời điểm nào?")).toBeVisible();
+    await expect(page.getByText("Hãy cho mình biết xe, mức pin và thời điểm bạn cần sạc xong")).toBeVisible();
     await expect(page.locator("details").filter({ hasText: "Nhập nhanh bằng biểu mẫu" })).not.toHaveAttribute("open", "");
     await expect(page.getByTestId("action-proposal")).toHaveCount(0);
     await expect(page.getByTestId("fault-notice")).toHaveCount(0);
@@ -301,7 +301,7 @@ test("P-036 final UI acceptance — Driver decision, fault recovery, Operator ev
     expect(resetState.offers).toEqual([]);
     expect(resetState.notifications).toEqual([]);
     await page.goto("/driver");
-    await expect(page.getByText("Bạn cần sạc bao nhiêu năng lượng và trước thời điểm nào?")).toBeVisible();
+    await expect(page.getByText("Hãy cho mình biết xe, mức pin và thời điểm bạn cần sạc xong")).toBeVisible();
     await expect(page.getByTestId("action-proposal")).toHaveCount(0);
     await expect(page.getByTestId("fault-notice")).toHaveCount(0);
     await page.goto("/operator");

@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 import src.api.routes.product as product_routes
 import src.product.demo as product_demo
+from src.data_pipeline.geocoding import GeocodedLocation
+from src.data_pipeline.routing import RoadRoute
 from src.product.demo import ProductDemoService
 from src.product.main import app
 
@@ -490,6 +492,67 @@ def test_valid_deterministic_charging_request_still_works() -> None:
     assert any(
         offer["station_id"] == "station-c" and offer["status"] == "VERIFIED_FEASIBLE" for offer in body["offers"]
     )
+
+
+def test_driver_chat_remembers_vehicle_soc_and_completes_request_on_a_later_turn() -> None:
+    client = _client()
+    first = client.post(
+        "/api/product/driver/chat",
+        json={
+            "request_id": "RQ-MULTI-TURN",
+            "utterance": "Xe của tôi là VF 8 Plus, pin hiện tại 15%, tôi muốn sạc lên 80%.",
+        },
+    ).json()
+
+    assert first["request"]["status"] == "CLARIFICATION_REQUIRED"
+    assert first["clarification_fields"] == ["energy_deadline_minute"]
+    assert [item["role"] for item in first["request"]["conversation"]] == ["driver", "assistant"]
+
+    second = client.post(
+        "/api/product/driver/chat",
+        json={"request_id": "RQ-MULTI-TURN", "utterance": "Tôi cần sạc xong trước 18:00."},
+    ).json()
+
+    assert second["request"]["status"] == "OPTIONS_AVAILABLE"
+    assert second["verdict"] == "VERIFIED_FEASIBLE"
+    assert second["request"]["canonical_request"]["required_energy_kwh"] == pytest.approx(57.005)
+    assert second["request"]["canonical_request"]["max_charge_power_kw"] == pytest.approx(149.0)
+    assert second["request"]["canonical_request"]["connector_type"] == "CCS2"
+    assert [item["role"] for item in second["request"]["conversation"]] == [
+        "driver",
+        "assistant",
+        "driver",
+        "assistant",
+    ]
+
+
+def test_natural_driver_chat_geocodes_address_before_location_recommendation() -> None:
+    class Geocoder:
+        def geocode(self, query: str) -> GeocodedLocation:
+            assert query == "43 Lương Khánh Thiện, Hà Nội"
+            return GeocodedLocation(20.997, 105.848, query, "TEST_GEOCODER")
+
+    class Router:
+        def route_table(self, latitude, longitude, destinations):
+            assert (latitude, longitude) == (20.997, 105.848)
+            return tuple(
+                RoadRoute(station_id, float(index + 1), index + 3, "TEST_ROUTE")
+                for index, (station_id, _, _) in enumerate(destinations)
+            )
+
+    service = ProductDemoService(geocoding_provider=Geocoder(), routing_provider=Router())
+    service._recommender = service._deterministic_recommender
+    body = service.recommend(
+        "RQ-NATURAL-LOCATION",
+        "Xe của tôi là VF 8 Plus, pin hiện tại 15%, muốn sạc lên 80% trước 18:00, "
+        "vị trí của tôi đang đứng là 43 Lương Khánh Thiện, Hà Nội.",
+    )
+
+    assert body["verdict"] == "VERIFIED_FEASIBLE"
+    assert body["driver_location"] == {"latitude": 20.997, "longitude": 105.848}
+    assert body["request"]["canonical_request"]["origin_id"] == "driver-location"
+    assert body["request"]["canonical_request"]["required_energy_kwh"] == pytest.approx(57.005)
+    assert body["candidates"]
 
 
 def test_copilot_after_reset_has_no_false_disruption_or_alternative_evidence() -> None:
