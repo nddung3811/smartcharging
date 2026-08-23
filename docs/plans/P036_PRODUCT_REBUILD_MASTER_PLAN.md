@@ -15,7 +15,7 @@
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P9 — Deploy, security, observability và performance hardening` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P9-02/P9-03 — backup rehearsal và dependency health` |
+| Việc tiếp theo duy nhất | `P9-02/P9-07/P9-08 — staging rehearsal cần Docker/PostgreSQL/OSRM` |
 | Phase hoàn thành gần nhất | `P8 — UI simplification, accessibility và resilience` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -1080,13 +1080,13 @@ Chạy ổn định trong topology deploy nhiều process với dependency thậ
 
 - [x] `P9-01` Production Compose/deployment topology: frontend, API, worker, PostgreSQL, OSRM.
 - [ ] `P9-02` Explicit migration release step và backup/restore rehearsal.
-- [ ] `P9-03` Readiness/liveness cho DB, worker, OSRM, geocoder, LLM degraded mode.
+- [x] `P9-03` Readiness/liveness cho DB, worker, OSRM, geocoder, LLM degraded mode.
 - [x] `P9-04` CORS/session/cookie/CSRF policy phù hợp deployment topology.
 - [x] `P9-05` Rate limiting, request size limit và abuse protection cho chat/geocoder.
-- [ ] `P9-06` Structured logs, metrics, correlation IDs và error monitoring.
+- [x] `P9-06` Structured logs, metrics, correlation IDs và error monitoring.
 - [ ] `P9-07` Load test concurrent submit/read/SSE/worker.
 - [ ] `P9-08` Failure drills: DB restart, worker crash, OSRM timeout, LLM timeout.
-- [ ] `P9-09` Data retention và demo reset procedure.
+- [x] `P9-09` Data retention và demo reset procedure.
 - [x] `P9-10` Production config validation fail-fast; không fallback public service trong production.
 
 ### Phase P9 execution record
@@ -1094,11 +1094,11 @@ Chạy ổn định trong topology deploy nhiều process với dependency thậ
 - Status: IN_PROGRESS
 - Started at: `2026-08-24`
 - Base commit: `c29c7fb`
-- Tasks completed: `P9-01`, `P9-04`, `P9-05`, `P9-10`
-- Implementation: Compose có release migration gate và secret bắt buộc; production config fail-fast; exact-origin CORS; operator login bằng token ký có hạn; payload/rate guard; correlation JSON log; liveness/readiness tách riêng.
-- Tests/evidence IDs: `E-054`
-- Remaining risks: readiness mới xác minh cấu hình và DB, chưa probe OSRM/geocoder/worker; distributed ingress rate limit vẫn là yêu cầu khi scale nhiều API replica; backup/restore và failure drill chưa chạy.
-- Next action: `P9-02/P9-03`.
+- Tasks completed: `P9-01`, `P9-03`, `P9-04`, `P9-05`, `P9-06`, `P9-09`, `P9-10`
+- Implementation: Compose có release migration gate và secret bắt buộc; production config fail-fast; exact-origin CORS; operator login bằng token ký có hạn; payload/rate guard; correlation JSON log và bounded metrics; liveness/readiness probe DB, worker/scheduler heartbeat, OSRM, geocoder; backup/restore tooling và retention runbook.
+- Tests/evidence IDs: `E-054`, `E-055`
+- Remaining risks: distributed ingress rate limit vẫn là yêu cầu khi scale nhiều API replica; backup/restore, service restart và near-production load test chưa chạy vì Docker daemon/PostgreSQL client/OSRM dataset không khả dụng trên host.
+- Next action: chạy staging rehearsal cho `P9-02/P9-07/P9-08`; không tuyên bố quality gate production trước evidence này.
 
 ### Quality gate
 
@@ -1494,6 +1494,17 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P8-05/P8-08.
 - Status: Contained in P8-08: active Playwright gate chỉ chạy durable primary spec; historical files được giữ ngoài active match làm migration reference cho P10.
 
+### D-027 — Host kiểm thử không có production dependency runtime
+
+- Date: `2026-08-24`.
+- Found during phase/task: P9-02/P9-07/P9-08.
+- Severity: High for production evidence, none for local demo code path.
+- Evidence: Docker CLI có nhưng `com.docker.service` dừng và tiến trình hiện tại không có quyền khởi động; Docker Desktop executable không tồn tại ở đường dẫn cài mặc định; `pg_dump`/`pg_restore` không có; `osrm-data` không có dataset đã prepare.
+- Impact: không thể chạy PostgreSQL backup/restore, multi-container restart hoặc OSRM failure/load rehearsal thật trên host này.
+- Decision: cung cấp tooling/runbook và automated component drills; giữ P9 `IN_PROGRESS`, không ngụy tạo evidence; staging phải chạy ba gate còn lại.
+- Plan change: `P9-02`, `P9-07`, `P9-08` giữ unchecked; P10 application/demo verification có thể chuẩn bị nhưng final production closeout không được COMPLETE nếu chưa có staging evidence/waiver.
+- Status: Open external environment blocker.
+
 ---
 
 ## 16. Decision log
@@ -1572,6 +1583,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-052` | 2026-08-24 | P8-05/P8-06/P8-07 quality | `p8-primary-quality.spec.js` + unit/lint/build + Browser screenshots | `4 passed`: zero serious/critical axe violations, keyboard reachability, 1440/768/390 no overflow, reconnect; unit `33 passed`, lint/build pass, 10 routes; four screenshots in `docs/ui_ux/evidence/p8/` | P8 working tree |
 | `E-053` | 2026-08-24 | P8-08 legacy isolation | active Playwright quality + durable detail Browser/API audit | `5 passed`; detail route calls only scoped v2 request/events, mobile has no overflow; request detail bundle reduced from `6.4 kB / 118 kB` to `2.73 kB / 114 kB`; production build 10 routes | P8 working tree |
 | `E-054` | 2026-08-24 | P9 topology/security foundation | targeted backend tests + ruff + frontend unit/lint/build + Compose config | backend focused gates pass except one pre-existing stale P8 copy assertion in broader Product MVP file; targeted auth/config/health tests `25 passed`; frontend `33 passed`, lint and 11-route build pass; Compose validates with non-secret placeholders | P9 working tree |
+| `E-055` | 2026-08-24 | P9 dependency health/recovery tooling | migration, heartbeat, backup safety, metrics and local concurrency tests | `26 passed` persistence/health/backup suite; Alembic up/down includes service heartbeat table; 100 requests at concurrency 8 persisted 100 unique IDs, submit median `14.83 ms`, p95 `955.47 ms`, read p95 `0.44 ms` on serialized local SQLite; Docker/PostgreSQL/OSRM staging gate unavailable per D-027 | P9 working tree |
 
 ---
 

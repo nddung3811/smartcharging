@@ -68,7 +68,9 @@ async def test_readiness_reports_local_database_and_optional_dependencies(client
         "dependencies": {
             "configuration": {"status": "ok", "required": True},
             "database": {"status": "ok", "required": True},
-            "routing": {"status": "error", "required": False},
+            "worker": {"status": "error", "required": False},
+            "scheduler": {"status": "error", "required": False},
+            "routing": {"status": "disabled", "required": False},
             "geocoder": {"status": "disabled", "required": False},
             "llm": {"status": "disabled", "required": False},
         },

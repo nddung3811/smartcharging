@@ -95,6 +95,16 @@ class IdempotencyRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class ServiceHeartbeatRow(Base):
+    __tablename__ = "service_heartbeats"
+    __table_args__ = (Index("ix_service_heartbeats_kind_updated", "service_kind", "last_heartbeat_at"),)
+
+    service_id: Mapped[str] = mapped_column(String(140), primary_key=True)
+    service_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class StationCatalogSnapshotRow(Base):
     __tablename__ = "station_catalog_snapshots"
 

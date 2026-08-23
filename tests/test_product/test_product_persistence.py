@@ -172,6 +172,7 @@ def test_alembic_upgrade_and_downgrade_on_disposable_database(tmp_path: Path) ->
         "optimization_runs",
         "recommendation_offers",
         "policy_run_results",
+        "service_heartbeats",
     }.issubset(set(inspect(database.engine).get_table_names()))
     database.engine.dispose()
 

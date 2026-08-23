@@ -32,3 +32,13 @@ def test_rate_window_is_bounded_without_sleeping() -> None:
     assert middleware._allowed(("client", "login"), count=2, window_seconds=60, now=101.0)
     assert not middleware._allowed(("client", "login"), count=2, window_seconds=60, now=102.0)
     assert middleware._allowed(("client", "login"), count=2, window_seconds=60, now=161.0)
+
+
+def test_metrics_use_bounded_route_groups() -> None:
+    with TestClient(app) as client:
+        client.get("/health")
+        response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert 'p036_http_requests_total{route="health",status="2xx"}' in response.text
+    assert "product_requests" not in response.text

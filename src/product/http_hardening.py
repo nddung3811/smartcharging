@@ -17,6 +17,59 @@ LOGGER = logging.getLogger("p036.http")
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 
+class HttpMetrics:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._counts: dict[tuple[str, str], int] = defaultdict(int)
+        self._duration_ms: dict[str, float] = defaultdict(float)
+
+    @staticmethod
+    def route_group(path: str) -> str:
+        if path in {"/health", "/ready", "/metrics"}:
+            return path.removeprefix("/")
+        if path.startswith("/api/product/v2/driver"):
+            return "driver_v2"
+        if path.startswith("/api/product/v2/operator"):
+            return "operator_v2"
+        if path.startswith("/api/product/v2/stations"):
+            return "stations_v2"
+        if path.startswith("/api/product"):
+            return "legacy_product"
+        return "other"
+
+    def observe(self, path: str, status_code: int, duration_ms: float) -> None:
+        route = self.route_group(path)
+        status_class = f"{status_code // 100}xx"
+        with self._lock:
+            self._counts[(route, status_class)] += 1
+            self._duration_ms[route] += duration_ms
+
+    def render(self) -> str:
+        with self._lock:
+            count_lines = [
+                f'p036_http_requests_total{{route="{route}",status="{status_class}"}} {count}'
+                for (route, status_class), count in sorted(self._counts.items())
+            ]
+            duration_lines = [
+                f'p036_http_request_duration_milliseconds_sum{{route="{route}"}} {duration:.2f}'
+                for route, duration in sorted(self._duration_ms.items())
+            ]
+        return "\n".join(
+            [
+                "# HELP p036_http_requests_total HTTP requests grouped without high-cardinality IDs.",
+                "# TYPE p036_http_requests_total counter",
+                *count_lines,
+                "# HELP p036_http_request_duration_milliseconds_sum Total HTTP duration in milliseconds.",
+                "# TYPE p036_http_request_duration_milliseconds_sum counter",
+                *duration_lines,
+                "",
+            ]
+        )
+
+
+HTTP_METRICS = HttpMetrics()
+
+
 class HttpHardeningMiddleware(BaseHTTPMiddleware):
     """Bound payloads, rate-limit abuse-prone routes, and emit correlation logs."""
 
@@ -79,6 +132,8 @@ class HttpHardeningMiddleware(BaseHTTPMiddleware):
             request.state.request_id = request_id
             response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        HTTP_METRICS.observe(request.url.path, response.status_code, duration_ms)
         LOGGER.info(
             json.dumps(
                 {
@@ -87,7 +142,7 @@ class HttpHardeningMiddleware(BaseHTTPMiddleware):
                     "method": request.method,
                     "path": request.url.path,
                     "status": response.status_code,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "duration_ms": duration_ms,
                 },
                 separators=(",", ":"),
             )

@@ -34,7 +34,12 @@ described in `SELF_HOSTED_OSRM.md`.
 2. Pull/build the reviewed images.
 3. Run the `migrate` service and require exit code 0.
 4. Start PostgreSQL, OSRM, API, worker, scheduler, and frontend.
-5. Require `/health` for process liveness and `/ready` for production configuration/database readiness.
+5. Require `/health` for process liveness and `/ready` for configuration, database, worker/scheduler heartbeat, OSRM, and geocoder readiness.
+
+Scrape `/metrics` on the private API network. Metrics group requests by bounded
+product surface rather than raw paths, so request/station UUIDs do not create
+unbounded labels. Alert on sustained readiness failures, 5xx rate, worker heartbeat
+age, and optimization failure events.
 
 The API fails at startup when production configuration is incomplete. It never
 falls back to SQLite, a development signing key, public OSRM, or public geocoding
