@@ -34,14 +34,14 @@ live traffic.
 ## Bootstrap
 
 Place a region-specific `.osm.pbf` outside Git, then preprocess it with the
-same `osrm/osrm-backend:v5.27.1` image and mount the resulting files at
+same `osrm/osrm-backend:latest` image and mount the resulting files at
 `./osrm-data`. For MLD, the input must be extracted, partitioned, and
 customized before starting `osrm-routed`:
 
 ```sh
-docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:v5.27.1 osrm-extract -p /opt/car.lua /data/region.osm.pbf
-docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:v5.27.1 osrm-partition /data/region.osrm
-docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:v5.27.1 osrm-customize /data/region.osrm
+docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:latest osrm-extract -p /opt/car.lua /data/region.osm.pbf
+docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:latest osrm-partition /data/region.osrm
+docker run --rm -t -v "$(pwd)/osrm-data:/data" osrm/osrm-backend:latest osrm-customize /data/region.osrm
 ```
 
 Do not commit the PBF or generated `.osrm*` artifacts. Select the regional

@@ -22,7 +22,7 @@ services:
       osrm:
         condition: service_started
   osrm:
-    image: osrm/osrm-backend:v5.27.1
+    image: osrm/osrm-backend:latest
     command: osrm-routed --algorithm mld /data/region.osrm
     volumes:
       # Prepared local dataset only; never commit OSM PBF or generated *.osrm files.
