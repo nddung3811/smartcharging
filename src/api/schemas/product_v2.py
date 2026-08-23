@@ -16,6 +16,10 @@ class ResetDriverDemo(ProductModel):
     confirmation: Literal["RESET_MY_DEMO"]
 
 
+class OperatorLogin(ProductModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
 class SubmitDriverSelection(ProductModel):
     station_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*", max_length=80)
     expected_version: StrictInt = Field(ge=1)

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 from functools import lru_cache
 from urllib.request import Request, urlopen
 
-from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from src.api.schemas.product_v2 import (
@@ -14,6 +15,7 @@ from src.api.schemas.product_v2 import (
     ContinueOperatorConversation,
     CreateDriverRequest,
     ExplainDriverOffer,
+    OperatorLogin,
     ResetDriverDemo,
     RuntimeReoptimizationTrigger,
     SetDriverLocation,
@@ -31,6 +33,7 @@ from src.product.explanations import (
     explain_offer,
     parse_openai_response,
 )
+from src.product.operator_auth import InvalidOperatorTokenError, OperatorTokenSigner, operator_auth_enabled
 from src.product.persistence import DurableRequestService, database_from_url
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
 from src.product.persistence.service import RequestAccessError
@@ -88,6 +91,35 @@ def driver_session_id(authorization: str = Header(alias="Authorization")) -> str
         return anonymous_session_signer().verify(token)
     except InvalidSessionTokenError as error:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
+
+
+def _operator_token_signer() -> OperatorTokenSigner:
+    secret = os.getenv("P036_SESSION_SIGNING_KEY") or DEVELOPMENT_SIGNING_KEY
+    ttl_seconds = min(max(int(os.getenv("P036_OPERATOR_SESSION_TTL_SECONDS", "28800")), 300), 86_400)
+    return OperatorTokenSigner.from_text(secret, ttl_seconds=ttl_seconds)
+
+
+def require_operator(authorization: str | None = Header(alias="Authorization", default=None)) -> None:
+    if not operator_auth_enabled():
+        return
+    scheme, separator, token = (authorization or "").partition(" ")
+    if not separator or scheme.casefold() != "bearer":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="operator authentication required")
+    try:
+        _operator_token_signer().verify(token)
+    except InvalidOperatorTokenError as error:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="operator authentication required") from error
+
+
+@router.post("/operator/session")
+def create_operator_session(body: OperatorLogin) -> dict[str, str | int]:
+    if not operator_auth_enabled():
+        return {"access_token": _operator_token_signer().sign(), "expires_in": _operator_token_signer().ttl_seconds}
+    expected = os.getenv("P036_OPERATOR_PASSWORD", "")
+    if not expected or not hmac.compare_digest(body.password, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid operator credentials")
+    signer = _operator_token_signer()
+    return {"access_token": signer.sign(), "expires_in": signer.ttl_seconds}
 
 
 @router.post("/driver/sessions", status_code=status.HTTP_201_CREATED)
@@ -310,6 +342,7 @@ def reset_driver_demo(
 def list_operator_requests(
     compact: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
+    _: None = Depends(require_operator),
 ) -> dict:
     requests = durable_request_service().list_requests()[-limit:]
     if compact:
@@ -318,7 +351,7 @@ def list_operator_requests(
 
 
 @router.get("/operator/requests/{request_id}")
-def get_operator_request(request_id: str) -> dict:
+def get_operator_request(request_id: str, _: None = Depends(require_operator)) -> dict:
     request = durable_request_service().get_request(request_id)
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
@@ -326,7 +359,11 @@ def get_operator_request(request_id: str) -> dict:
 
 
 @router.post("/operator/requests/{request_id}/assistant")
-def continue_operator_conversation(request_id: str, body: ContinueOperatorConversation) -> dict:
+def continue_operator_conversation(
+    request_id: str,
+    body: ContinueOperatorConversation,
+    _: None = Depends(require_operator),
+) -> dict:
     service = durable_request_service()
     request = service.get_request(request_id)
     if request is None:
@@ -362,6 +399,7 @@ def continue_operator_conversation(request_id: str, body: ContinueOperatorConver
 def list_operator_events(
     after_sequence: int = Query(default=0, ge=0),
     request_id: str | None = Query(default=None),
+    _: None = Depends(require_operator),
 ) -> dict:
     events = durable_request_service().list_events(
         after_sequence=after_sequence,
@@ -371,7 +409,10 @@ def list_operator_events(
 
 
 @router.post("/operator/reoptimization-events", status_code=status.HTTP_202_ACCEPTED)
-def trigger_operator_reoptimization(request: RuntimeReoptimizationTrigger) -> dict:
+def trigger_operator_reoptimization(
+    request: RuntimeReoptimizationTrigger,
+    _: None = Depends(require_operator),
+) -> dict:
     try:
         return durable_request_service().trigger_reoptimization(
             reason=request.reason,

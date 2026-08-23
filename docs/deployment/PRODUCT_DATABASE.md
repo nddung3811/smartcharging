@@ -6,11 +6,18 @@ P-036 uses PostgreSQL for deployed Product state and permits SQLite only for loc
 
 - `DATABASE_URL=postgresql+psycopg://...` in deployed environments.
 - `DATABASE_URL=sqlite:///./data/app.db` is allowed only when `APP_ENV` is not `production`.
-- Never commit a real password or connection string. Compose defaults are local-demo credentials only.
+- Never commit a real password or connection string. Compose deliberately has no password default.
 
 ## Migration
 
-Run migrations explicitly as a release step:
+Run migrations explicitly as a release step. In Compose, the one-shot `migrate`
+service must complete before API, worker, or scheduler start:
+
+```powershell
+docker compose run --rm migrate
+```
+
+Outside Compose:
 
 ```powershell
 python -m alembic upgrade head
@@ -38,7 +45,7 @@ When a Docker-compatible daemon is available:
 
 ```powershell
 docker compose up -d postgres
-$env:DATABASE_URL = "postgresql+psycopg://p036:p036@localhost:5432/p036"
+$env:DATABASE_URL = "postgresql+psycopg://p036:<url-encoded-password>@localhost:5432/p036"
 python -m alembic upgrade head
 ```
 

@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { statusLabel } from "../lib/copy";
+import { clearOperatorToken, getOperatorToken } from "../lib/api";
 
 const NAV_ITEMS = {
   operator: [
@@ -32,6 +34,8 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   const operator = role === "operator";
   const simulation = operator && pathname.startsWith("/operator/simulation");
   const links = operator ? NAV_ITEMS.operator : NAV_ITEMS.driver;
+  const [canLogout, setCanLogout] = useState(false);
+  useEffect(() => setCanLogout(operator && Boolean(getOperatorToken())), [operator]);
   return <div className={`app ${operator ? "operator-app" : "driver-app"}`}>
     <a className="skip-link" href="#main-content">Bỏ qua điều hướng</a>
     <header className="topbar">
@@ -43,6 +47,7 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       <div className="top-actions">
         <span className="live-indicator"><i aria-hidden="true" />{simulation ? "Phòng mô phỏng" : "Dữ liệu đã lưu"}</span>
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
+        {canLogout && <button type="button" className="quiet-button" onClick={() => { clearOperatorToken(); window.location.assign("/operator/login"); }}><span>Đăng xuất</span></button>}
         <nav aria-label="Chuyển giao diện">
           <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
             <Icon name="switch" />
