@@ -21,7 +21,7 @@ test("A — explicit acceptance is separated from revalidation and creates a cur
   await expect(page.getByTestId("rail-driver-choice")).toHaveAttribute("data-state", "passed");
   await expect(page.getByTestId("rail-latest-state")).toHaveAttribute("data-state", "passed");
   await expect(page.getByTestId("rail-action-proposal")).toHaveAttribute("data-state", "passed");
-  await expect(page.getByTestId("action-proposal")).toContainText("Đây là đề xuất không ràng buộc");
+  await expect(page.getByTestId("action-proposal")).toContainText("Phương án này chưa giữ chỗ");
   await expect(page.getByText("Đặt chỗ thành công")).toHaveCount(0);
   await expect(page.getByText("Đã commit phiên sạc")).toHaveCount(0);
 
@@ -33,11 +33,35 @@ test("B — Why keeps the current Top-K coherent before acceptance", async ({ pa
   const before = await snapshot(request);
   const beforeIds = before.offers.map((offer) => offer.offer_id);
 
-  await page.getByTestId("option-station-c").getByRole("button", { name: "Tại sao phương án này?" }).click();
-  await expect(page.getByText(/station-c is currently VERIFIED_FEASIBLE/)).toBeVisible();
+  const card = page.getByTestId("option-station-c");
+  await card.getByRole("button", { name: "Xem chi tiết" }).click();
+  const dialog = card.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Tại sao phương án này?" }).click();
+  await expect(page.getByText(/Trạm C đã được kiểm tra khả năng phục vụ/).last()).toBeVisible();
   const afterWhy = await snapshot(request);
   expect(afterWhy.offers.map((offer) => offer.offer_id)).toEqual(beforeIds);
 
   await selectStation(page, "C");
   expectCurrentProposalCoherent(await snapshot(request), "station-c");
+});
+
+test("C — location offer opens Google Maps with driver and station coordinates", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:3000" });
+  await context.setGeolocation({ latitude: 21.0285, longitude: 105.8542 });
+  await page.goto("/driver");
+  await expect(page.locator("select").first()).not.toHaveValue("");
+  await page.getByRole("button", { name: "Tạo yêu cầu sạc" }).click();
+  await expect(page.getByTestId("canonical-request")).toBeVisible();
+  await page.getByRole("button", { name: "Dùng vị trí trình duyệt" }).click();
+  await page.getByRole("button", { name: "Tìm trạm phù hợp" }).click();
+  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
+
+  const directions = page.locator('[data-testid^="option-"]').first().getByRole("link", { name: "Chỉ đường" });
+  const href = await directions.getAttribute("href");
+  const url = new URL(href);
+  expect(url.origin).toBe("https://www.google.com");
+  expect(url.searchParams.get("origin")).toBe("21.0285,105.8542");
+  expect(url.searchParams.get("destination")).toMatch(/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/);
+  expect(url.searchParams.get("travelmode")).toBe("driving");
 });

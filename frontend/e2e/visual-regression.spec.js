@@ -42,7 +42,7 @@ test("verified decision and ActionProposal retain their hierarchy", async ({ pag
   expect(result.offers?.length, `${browserName} requires a clean verified recommendation`).toBeGreaterThan(0);
 
   await page.goto("/driver");
-  await expect(page.getByRole("heading", { name: "So sánh phương án hiện hành" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
   await expect(page).toHaveScreenshot("driver-top-k.png", PAGE_SNAPSHOT_OPTIONS);
 
   await selectStation(page, "C");

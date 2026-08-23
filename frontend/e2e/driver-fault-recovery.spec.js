@@ -33,7 +33,7 @@ test("C — fault invalidates the old acceptance and ActionProposal", async ({ p
   expect(state.request.current_workflow.stage).toBe("FRESH_ACCEPTANCE_REQUIRED");
   expect(state.offers.every((offer) => !old.offerIds.includes(offer.offer_id))).toBe(true);
   await expect(page.getByTestId("action-proposal")).toHaveCount(0);
-  await expect(page.getByTestId("affected-session")).toContainText("BLOCKED_BY_FAULT");
+  await expect(page.getByTestId("affected-session")).toContainText("Bị gián đoạn do lỗi");
   await expect(page.getByTestId("affected-session")).toContainText("18 kWh");
 });
 
@@ -65,7 +65,7 @@ test("E — reset after fault restores the clean Driver state", async ({ page, r
   await triggerFault(page);
   const controls = page.getByTestId("demo-controls");
   await ensureDemoControlsOpen(controls);
-  await controls.getByRole("button", { name: "Reset demo" }).click();
+  await controls.getByRole("button", { name: "Đặt lại dữ liệu thử nghiệm" }).click();
 
   await expect(page.getByText("Bạn cần sạc bao nhiêu năng lượng và trước thời điểm nào?")).toBeVisible();
   await expect(page.getByTestId("fault-notice")).toHaveCount(0);
@@ -84,7 +84,7 @@ test("F — reset makes the happy path repeatable without state leakage", async 
 
   const controls = page.getByTestId("demo-controls");
   await ensureDemoControlsOpen(controls);
-  await controls.getByRole("button", { name: "Reset demo" }).click();
+  await controls.getByRole("button", { name: "Đặt lại dữ liệu thử nghiệm" }).click();
   await submitRecommendation(page);
   await selectStation(page, "C");
   const second = await snapshot(request);

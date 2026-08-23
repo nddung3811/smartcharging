@@ -343,11 +343,6 @@
 .formAction button:disabled { cursor: not-allowed; opacity: .55; }
 .composerHint { margin: 0; padding: 0 22px 15px; color: var(--driver-muted); font-size: 11px; text-align: right; }
 
-.decision {
-  position: sticky;
-  top: 86px;
-}
-
 .decisionBody { padding: 20px 22px; }
 .decisionStatus { display: flex; align-items: center; gap: 9px; }
 .decisionStatus strong { font-size: 14px; }
@@ -611,8 +606,6 @@
       "decision"
       "economics";
   }
-
-  .decision { position: static; }
 }
 
 @media (max-width: 767px) {
@@ -705,4 +698,230 @@
   .pageHeader h1 { font-size: 29px; }
   .pageHeaderMeta { max-width: none; text-align: left; }
   .driverLayout { gap: 20px; }
+}
+
+/* EVCS-inspired product layer: bright mobility cues, calm decision surfaces. */
+.driverPage {
+  --driver-accent: #58a719;
+  --driver-accent-dark: #397c15;
+  --driver-ink: #172033;
+  --driver-secondary: #566278;
+  --driver-muted: #6b7688;
+  --driver-border: rgba(43, 61, 52, .13);
+  --driver-surface: #fff;
+  --driver-subtle: #f3f7f1;
+  --driver-verified: #258b43;
+}
+
+.pageHeader {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 24px;
+  padding: 34px 36px;
+  border: 1px solid rgba(68, 117, 40, .14);
+  border-radius: 24px;
+  background: linear-gradient(112deg, #fff 0%, #fff 54%, #efffd7 100%);
+  box-shadow: 0 20px 55px rgba(35, 67, 42, .08);
+}
+
+.pageHeader::after {
+  position: absolute;
+  z-index: -1;
+  top: -90px;
+  right: -70px;
+  width: 300px;
+  height: 300px;
+  border: 42px solid rgba(117, 204, 21, .12);
+  border-radius: 50%;
+  content: "";
+}
+
+.pageHeader h1 { max-width: 720px; margin-top: 10px; font-size: clamp(32px, 3.2vw, 46px); line-height: 1.02; }
+.pageHeader p { max-width: 660px; color: #566278; font-size: 14px; }
+.pageHeaderMeta { max-width: 250px; padding: 10px 13px; border: 1px solid rgba(75, 138, 27, .18); border-radius: 999px; background: rgba(255,255,255,.72); color: #487026; font-size: 11px; font-weight: 700; line-height: 1.4; text-align: center; }
+
+.driverLayout { gap: 24px; }
+.conversationArea { display: grid; gap: 20px; }
+.economicsArea { display: grid; gap: 20px; }
+
+.conversation,
+.decision,
+.economicComparison,
+.vehicleSetup,
+.locationMap,
+.lifecycle,
+.workflowArtifact,
+.actionProposal,
+.faultNotice,
+.proposalPending,
+.invalidatedArtifact,
+.faultPending,
+.demoControls,
+.option {
+  border-color: var(--driver-border);
+  border-radius: 18px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 2px 4px rgba(30, 48, 39, .035), 0 16px 40px rgba(30, 48, 39, .065);
+}
+
+.sectionHeading { padding: 21px 23px 17px; }
+.sectionHeading > div > span,
+.optionsHeading > div > span { color: #598536; }
+.sectionHeading h2,
+.optionsHeading h2 { color: var(--driver-ink); letter-spacing: -.018em; }
+.contextNote { max-width: 360px; }
+
+.messageList { background: linear-gradient(180deg, #f8faf6, #f2f7ef); }
+.welcomeMark { border: 0; border-radius: 14px; background: linear-gradient(145deg, #86da16, #4c9e1d); color: white; box-shadow: 0 10px 24px rgba(80, 157, 29, .22); }
+.message { border-radius: 14px; }
+.agentMessage { border-left-color: #73c81c; background: white; }
+.driverMessage { border-color: rgba(88, 167, 25, .17); background: #edf8e4; }
+
+.suggestions button,
+.whyButton,
+.demoControls button { border-radius: 10px; background: white; }
+.suggestions button:hover,
+.whyButton:hover { border-color: #69b928; background: #f4fbe9; color: #397c15; }
+
+.composer textarea,
+.formGrid input,
+.formGrid select,
+.vehicleForm input,
+.vehicleForm select,
+.lifecycleState input { border-radius: 11px; background: #f4f7f2; }
+
+.composer button,
+.selectButton,
+.formAction button,
+.vehicleForm > button,
+.primaryLocationAction,
+.lifecycleState button {
+  border: 0;
+  border-radius: 11px;
+  background: linear-gradient(110deg, #79cf00, #4b9e20);
+  color: white;
+  box-shadow: 0 8px 18px rgba(78, 151, 31, .2);
+}
+
+.composer button:hover,
+.selectButton:hover,
+.formAction button:hover,
+.vehicleForm > button:hover,
+.primaryLocationAction:hover,
+.lifecycleState button:hover { background: linear-gradient(110deg, #6fc300, #397c15); }
+
+.decision { border-top: 4px solid #78ce1b; }
+.decisionDot { background: #6fc300; box-shadow: 0 0 0 5px rgba(111,195,0,.12); }
+.proposalNote { border-left-color: #70c21d; background: #f2fae9; }
+.actionProposal { border-color: rgba(71, 143, 34, .28); background: linear-gradient(135deg, #fff, #f3fbe9); box-shadow: inset 4px 0 0 #6fc51d, 0 16px 40px rgba(30,48,39,.06); }
+
+.optionsHeading { padding: 4px 2px 0; }
+.optionPrimary { border-color: rgba(80, 160, 31, .3); background: linear-gradient(135deg, #fff, #f5fce9); box-shadow: inset 5px 0 0 #70c51e, 0 16px 38px rgba(45, 83, 37, .07); }
+.optionSelected { outline-color: #63b51e; }
+.statusBadge.verified { color: #328b25; }
+
+.mapCanvas { border-radius: 15px; background-color: #edf5e7; }
+.driverMarker { border-color: white; background: #172033; box-shadow: 0 7px 18px rgba(23,32,51,.2); }
+.stationMarker { border-color: white; background: #65b91e; box-shadow: 0 6px 16px rgba(61,132,25,.2); }
+.stationMarkerSelected { background: #172033; }
+
+@media (max-width: 767px) {
+  .pageHeader { margin: -4px -2px 22px; padding: 26px 22px 28px; border-radius: 20px; }
+  .pageHeader::after { top: -120px; right: -125px; }
+  .pageHeader h1 { max-width: 520px; font-size: clamp(30px, 10vw, 38px); }
+  .pageHeaderMeta { display: none; }
+  .conversation,
+  .decision,
+  .economicComparison,
+  .vehicleSetup,
+  .locationMap,
+  .lifecycle,
+  .workflowArtifact,
+  .actionProposal,
+  .faultNotice,
+  .demoControls,
+  .option { border-radius: 15px; }
+}
+
+/* Compact station list: scan first, inspect details on demand. */
+.optionsGrid { gap: 12px; }
+.option,
+.optionPrimary,
+.optionAlternative { padding: 14px 16px; }
+.optionPrimary { border-color: rgba(80, 160, 31, .3); box-shadow: inset 4px 0 0 #70c51e, 0 12px 30px rgba(45, 83, 37, .065); }
+.optionAlternative { box-shadow: 0 8px 24px rgba(30, 48, 39, .045); }
+.optionTopline > span:first-child { color: #598536; font-size: 10px; }
+.optionTitle { margin-top: 5px; }
+.optionTitle h3,
+.optionAlternative .optionTitle h3 { font-size: 18px; line-height: 1.2; }
+.stationAddress { max-width: 760px; margin-top: 4px; font-size: 12px; }
+
+.quickFacts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 8px; color: var(--driver-secondary); font-size: 12px; }
+.quickFacts span { position: relative; }
+.quickFacts span + span::before { position: absolute; left: -12px; color: #9aa59f; content: "·"; }
+.quickOutcome { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 6px; }
+.quickOutcome > div { display: flex; align-items: baseline; gap: 6px; }
+.quickOutcome span { color: var(--driver-secondary); font-size: 12px; }
+.quickOutcome strong { color: var(--driver-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.quickOutcome > div:last-child strong { color: var(--driver-accent-dark); }
+
+.optionLabels { margin-top: 8px; }
+.optionLabels strong,
+.optionLabels span { display: inline-flex; align-items: center; min-height: 23px; padding: 2px 8px; border: 1px solid rgba(82, 157, 29, .2); border-radius: 999px; background: #f2fae8; color: #447821; font-size: 10px; font-weight: 750; }
+.optionLabels .selectedLabel { border-color: #5eaf20; background: #5eaf20; color: white; }
+
+.optionActions { display: grid; grid-template-columns: auto auto minmax(108px, auto); justify-content: end; gap: 7px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--driver-border); }
+.detailButton,
+.directionsButton,
+.explainButton { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; border: 1px solid var(--driver-border); border-radius: 10px; background: white; padding: 7px 13px; color: var(--driver-secondary); font-size: 12px; font-weight: 750; }
+.directionsButton { border-color: rgba(82, 157, 29, .34); color: var(--driver-accent-dark); }
+.detailButton:hover,
+.directionsButton:hover,
+.explainButton:hover { border-color: var(--driver-accent); background: #f4fbe9; color: var(--driver-accent-dark); }
+.optionActions .selectButton { min-height: 38px; }
+
+.detailDialog { width: min(580px, calc(100vw - 32px)); max-height: min(820px, calc(100vh - 32px)); margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 22px; background: white; color: var(--driver-ink); box-shadow: 0 28px 90px rgba(13, 26, 20, .28); }
+.detailDialog::backdrop { background: rgba(18, 27, 36, .58); backdrop-filter: blur(3px); }
+.detailDialogPanel { padding: 24px 26px 22px; }
+.detailDialogPanel > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.detailDialogPanel > header span { color: #598536; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.detailDialogPanel > header h2 { margin: 5px 0 0; font-size: 24px; line-height: 1.15; letter-spacing: -.02em; }
+.dialogClose { display: grid; width: 44px; height: 44px; flex: 0 0 44px; place-items: center; border: 0; border-radius: 50%; background: #f1f4ef; color: var(--driver-secondary); font-size: 27px; line-height: 1; }
+.dialogClose:hover { background: #e8eee4; color: var(--driver-ink); }
+.dialogAddress { margin: 8px 50px 18px 0; color: var(--driver-secondary); font-size: 13px; line-height: 1.5; }
+.detailRows { display: grid; gap: 0; margin: 0; padding: 8px 0; border-top: 1px solid var(--driver-border); }
+.detailRows div { display: flex; justify-content: space-between; gap: 22px; padding: 7px 0; }
+.detailRows dt { color: var(--driver-secondary); font-size: 13px; }
+.detailRows dd { margin: 0; font-size: 13px; font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
+.dialogCost { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 14px 0; border-top: 1px solid var(--driver-border); }
+.dialogCost span { color: var(--driver-secondary); font-size: 13px; }
+.dialogCost strong { color: var(--driver-accent-dark); font-size: 19px; font-variant-numeric: tabular-nums; }
+.verifiedLine { padding: 13px 14px; border-radius: 11px; background: #f2fae9; }
+.verifiedLine .statusBadge { font-size: 12px; }
+.explainButton { width: 100%; margin-top: 12px; }
+.detailDialog .evidence { margin-top: 12px; }
+.detailDialogPanel > footer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--driver-border); }
+.detailDialogPanel > footer .selectButton,
+.detailDialogPanel > footer .directionsButton { min-height: 46px; }
+
+@media (max-width: 767px) {
+  .option,
+  .optionPrimary,
+  .optionAlternative { padding: 16px; }
+  .optionTopline { align-items: center; flex-direction: row; }
+  .optionTitle { margin-top: 8px; }
+  .quickFacts { display: grid; gap: 4px; margin-top: 12px; }
+  .quickFacts span + span::before { display: none; }
+  .quickOutcome { display: grid; gap: 5px; }
+  .quickOutcome > div { justify-content: space-between; }
+  .optionActions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .detailButton,
+  .directionsButton,
+  .optionActions .selectButton { width: 100%; min-height: 44px; padding-inline: 7px; font-size: 11px; }
+  .detailDialog { width: calc(100vw - 20px); max-height: calc(100vh - 20px); border-radius: 18px; }
+  .detailDialogPanel { padding: 20px 18px 18px; }
+  .detailDialogPanel > header h2 { font-size: 21px; }
+  .dialogAddress { margin-right: 0; }
+  .detailRows div { gap: 14px; }
 }

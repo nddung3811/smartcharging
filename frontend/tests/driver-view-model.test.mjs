@@ -8,12 +8,20 @@ import {
   currentProposalState,
   affectedSessionFromSnapshot,
   economicEvidence,
+  evidenceSourceLabel,
+  formatDriverMoney,
+  formatDriverNumber,
   formatMinute,
+  formatTravel,
+  googleMapsDirectionsUrl,
   isOfferSelectable,
   normalizeWhyUtterance,
   offerStatusMeta,
+  proofStateLabel,
   productResponseKind,
   recoveryDecisionRail,
+  runtimePhaseLabel,
+  serviceStatusLabel,
   verifiedDecisionRail,
 } from "../lib/driver-view-model.mjs";
 
@@ -72,13 +80,14 @@ test("current offers always come from the current Product response", () => {
 });
 
 test("verified, infeasible and unresolved semantics stay distinct", () => {
-  assert.equal(offerStatusMeta("VERIFIED_FEASIBLE").label, "Khả thi — đã xác minh");
+  assert.equal(offerStatusMeta("VERIFIED_FEASIBLE").label, "Đã kiểm tra khả năng phục vụ");
   assert.equal(offerStatusMeta("PROVEN_INFEASIBLE").label, "Đã chứng minh không khả thi");
   assert.equal(offerStatusMeta("UNRESOLVED").label, "Chưa đủ bằng chứng");
   assert.equal(isOfferSelectable(verifiedOffer), true);
   assert.equal(isOfferSelectable({ status: "PROVEN_INFEASIBLE" }), false);
   assert.equal(isOfferSelectable({ status: "UNRESOLVED" }), false);
   assert.match(offerStatusMeta("UNRESOLVED").description, /không có nghĩa/);
+  assert.equal(offerStatusMeta("UNKNOWN_INTERNAL_STATUS").label, "Đang cập nhật khả năng phục vụ");
 });
 
 test("evidence fields and time values remain canonical", () => {
@@ -88,6 +97,11 @@ test("evidence fields and time values remain canonical", () => {
   assert.equal(verifiedOffer.source_version, "version-2");
   assert.equal(formatMinute(verifiedOffer.completion_minute), "10:44");
   assert.equal(formatMinute(null), null);
+  assert.equal(formatTravel(5), "Khoảng 5 phút di chuyển");
+  assert.equal(evidenceSourceLabel("PURE_SYNTHETIC"), "Dữ liệu mô phỏng");
+  assert.equal(proofStateLabel("EVIDENCE_ONLY"), "Chỉ dựa trên bằng chứng đã ghi nhận");
+  assert.equal(runtimePhaseLabel("BLOCKED_BY_FAULT"), "Bị gián đoạn do lỗi");
+  assert.equal(serviceStatusLabel("DISRUPTED"), "Bị gián đoạn");
 });
 
 test("economics renders only evaluated non-missing backend evidence", () => {
@@ -114,6 +128,8 @@ test("clarification and safe failure produce conversational copy without offers"
     offers: [],
   };
   assert.equal(productResponseKind(clarification), "clarification");
+  assert.match(agentMessageForResponse(clarification, []), /Vui lòng bổ sung thông tin còn thiếu/);
+  assert.doesNotMatch(agentMessageForResponse(clarification, []), /What completion deadline/);
   assert.match(agentMessageForResponse(clarification), /cần thêm thông tin/i);
   assert.deepEqual(currentOffersFromResponse(clarification), []);
   assert.equal(productResponseKind(safeFailure), "safe-failure");
@@ -255,4 +271,48 @@ test("acceptance conversation uses grounded workflow copy instead of raw diagnos
   assert.match(message, /Bạn đã chọn Trạm B/);
   assert.match(message, /không ràng buộc/);
   assert.doesNotMatch(message, /request_id=/);
+});
+
+test("Driver-facing numbers use Vietnamese display conventions without changing source values", () => {
+  assert.equal(formatDriverMoney("35788.799", "VND"), "35.789 đ");
+  assert.equal(formatDriverMoney("27960.000", "VND"), "27.960 đ");
+  assert.equal(formatDriverMoney("120000.4", "VND"), "120.000 đ");
+  assert.equal(formatDriverMoney("2.000", "TEST_CURRENCY"), "2.000 TEST_CURRENCY");
+  assert.equal(formatDriverNumber(1.5, "km"), "1,5 km");
+  assert.equal(formatDriverNumber(30, "kW"), "30 kW");
+  assert.equal(formatDriverNumber(11.24, "kWh"), "11,2 kWh");
+  assert.equal(formatDriverNumber(null, "km"), null);
+});
+
+test("Google Maps directions use driver and station coordinates when available", () => {
+  const url = googleMapsDirectionsUrl({
+    origin: { latitude: 21.01, longitude: 105.8 },
+    destination: { latitude: 21.03, longitude: 105.82 },
+    destinationLabel: "Trạm thử nghiệm",
+  });
+  const parsed = new URL(url);
+  assert.equal(parsed.origin, "https://www.google.com");
+  assert.equal(parsed.searchParams.get("origin"), "21.01,105.8");
+  assert.equal(parsed.searchParams.get("destination"), "21.03,105.82");
+  assert.equal(parsed.searchParams.get("travelmode"), "driving");
+  assert.match(googleMapsDirectionsUrl({ destinationLabel: "Trạm C, Hà Nội" }), /destination=Tr%E1%BA%A1m\+C%2C\+H%C3%A0\+N%E1%BB%99i/);
+});
+
+test("Driver explanation translates technical offer terms without changing the offer evidence", () => {
+  const displayOffer = {
+    ...verifiedOffer,
+    economic: { ...verifiedOffer.economic, estimated_procurement_cost: "35788.799", currency: "VND" },
+  };
+  const result = {
+    reply: "station-b is currently VERIFIED_FEASIBLE with 5 minutes travel on charger B-01.",
+    offers: [displayOffer],
+  };
+  const recommendation = agentMessageForResponse(result, [displayOffer]);
+  const explanation = agentMessageForResponse(result, [displayOffer], true);
+  assert.match(recommendation, /Đã tìm thấy 1 phương án hiện tại/);
+  assert.match(explanation, /Trạm B đã được kiểm tra khả năng phục vụ/);
+  assert.match(explanation, /35\.789 đ/);
+  assert.doesNotMatch(explanation, /35788\.799|Dữ liệu mô phỏng/);
+  assert.doesNotMatch(explanation, /VERIFIED_FEASIBLE|PURE_SYNTHETIC|EVIDENCE_ONLY/);
+  assert.equal(result.offers[0].status, "VERIFIED_FEASIBLE");
 });

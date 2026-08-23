@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatMinute, stationName } from "../../lib/driver-view-model.mjs";
+import { formatDriverNumber, formatMinute, runtimePhaseLabel, serviceStatusLabel, stationName } from "../../lib/driver-view-model.mjs";
 import { productApi } from "../../lib/api";
 import styles from "./DriverCore.module.css";
 
@@ -67,7 +67,7 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     const current = numeric(currentSoc);
     const target = numeric(targetSoc);
     if (!vehicleId || current === null || target === null) {
-      setError("Chọn xe và nhập SOC hợp lệ trước khi tạo yêu cầu chuẩn.");
+      setError("Chọn xe và nhập mức pin hợp lệ trước khi tạo yêu cầu sạc.");
       return;
     }
     setDeriving(true);
@@ -81,7 +81,7 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
       setLocation(null);
     } catch (deriveError) {
       setDerived(null);
-      setError(deriveError instanceof Error ? deriveError.message : "Không thể tạo yêu cầu chuẩn.");
+      setError(deriveError instanceof Error ? deriveError.message : "Không thể tạo yêu cầu sạc.");
     } finally {
       setDeriving(false);
     }
@@ -123,10 +123,10 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     <section className={styles.vehicleSetup} aria-labelledby="vehicle-setup-title" data-testid="vehicle-location-setup">
       <div className={styles.sectionHeading}>
         <div>
-          <span>VEHICLE · LOCATION</span>
+          <span>XE VÀ VỊ TRÍ</span>
           <h2 id="vehicle-setup-title">Bắt đầu từ xe và vị trí hiện tại</h2>
         </div>
-        <span className={styles.contextNote}>SOC chỉ là đầu vào · Product tạo canonical request</span>
+        <span className={styles.contextNote}>Mức pin dùng để tính nhu cầu sạc</span>
       </div>
       <form className={styles.vehicleForm} onSubmit={derive}>
         <label>
@@ -136,29 +136,29 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
           </select>
         </label>
         <label>
-          <span>SOC hiện tại (%)</span>
+          <span>Pin hiện tại (%)</span>
           <input type="number" min="0" max="100" step="1" value={currentSoc} onChange={(event) => setCurrentSoc(event.target.value)} disabled={disabled} required />
         </label>
         <label>
-          <span>SOC mục tiêu (%)</span>
+          <span>Pin mục tiêu (%)</span>
           <input type="number" min="0" max="100" step="1" value={targetSoc} onChange={(event) => setTargetSoc(event.target.value)} disabled={disabled} required />
         </label>
         <label>
           <span>Hạn hoàn tất</span>
           <input type="time" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={disabled} required />
         </label>
-        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tạo…" : "Tạo yêu cầu chuẩn"}</button>
+        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tạo…" : "Tạo yêu cầu sạc"}</button>
       </form>
-      {selectedVehicle && <p className={styles.vehicleFacts}>{selectedVehicle.battery_usable_kwh} kWh usable · DC {selectedVehicle.max_dc_charge_kw} kW · {selectedVehicle.connector_dc}</p>}
+      {selectedVehicle && <p className={styles.vehicleFacts}>Dung lượng sử dụng {formatDriverNumber(selectedVehicle.battery_usable_kwh, "kWh")} · Sạc nhanh tối đa {formatDriverNumber(selectedVehicle.max_dc_charge_kw, "kW")} · {selectedVehicle.connector_dc}</p>}
       {derived && (
         <div className={styles.derivedRequest} data-testid="canonical-request">
-          <strong>Yêu cầu chuẩn từ Product</strong>
-          <span>{derived.required_energy_kwh} kWh · tối đa {derived.max_charge_power_kw} kW · {derived.connector_type}</span>
+          <strong>Nhu cầu sạc đã tính</strong>
+          <span>{formatDriverNumber(derived.required_energy_kwh, "kWh")} · tối đa {formatDriverNumber(derived.max_charge_power_kw, "kW")} · {derived.connector_type}</span>
           <div className={styles.locationActions}>
             <button type="button" onClick={requestLocation} disabled={disabled || locating}>{locating ? "Đang lấy vị trí…" : "Dùng vị trí trình duyệt"}</button>
-            {location && <button type="button" className={styles.primaryLocationAction} onClick={findStations} disabled={disabled}>Tìm trạm đã xác minh</button>}
+            {location && <button type="button" className={styles.primaryLocationAction} onClick={findStations} disabled={disabled}>Tìm trạm phù hợp</button>}
           </div>
-          {location && <small>Vị trí đã nhận từ trình duyệt. Road distance/time sẽ đến từ Product routing, không tính ở giao diện.</small>}
+          {location && <small>Đã nhận vị trí từ trình duyệt. Khoảng cách và thời gian di chuyển sẽ được tính theo đường bộ.</small>}
         </div>
       )}
       {error && <div className={styles.integrationError} role="alert">{error}</div>}
@@ -181,7 +181,7 @@ export function LocationRecommendationMap({ locationResult, selectedStationId, o
   const minLng = Math.min(...longitudes); const maxLng = Math.max(...longitudes);
   return (
     <section className={styles.locationMap} aria-labelledby="location-map-title" data-testid="location-map">
-      <div className={styles.sectionHeading}><div><span>LOCATION / ROAD ROUTING</span><h2 id="location-map-title">Trạm từ vị trí hiện tại</h2></div><span className={styles.contextNote}>Marker dùng toạ độ Product; thời gian/đường đi dùng routing backend</span></div>
+      <div className={styles.sectionHeading}><div><span>VỊ TRÍ VÀ ĐƯỜNG ĐI</span><h2 id="location-map-title">Trạm từ vị trí hiện tại</h2></div><span className={styles.contextNote}>Thời gian và khoảng cách được tính theo đường bộ</span></div>
       <div className={styles.mapCanvas} role="group" aria-label="Bản đồ vị trí hiện tại và các trạm đề xuất">
         <span className={styles.mapGrid} aria-hidden="true" />
         <span className={styles.driverMarker} style={{ left: `${coordinate(driver.longitude, minLng, maxLng)}%`, top: `${100 - coordinate(driver.latitude, minLat, maxLat)}%` }} aria-label="Vị trí hiện tại">Bạn</span>
@@ -225,21 +225,21 @@ export function ChargingLifecycle({ request, charging, onAction, busy }) {
   };
   return (
     <section className={styles.lifecycle} aria-labelledby="lifecycle-title" data-testid="charging-lifecycle">
-      <div className={styles.sectionHeading}><div><span>RUNTIME CHARGING</span><h2 id="lifecycle-title">Phiên sạc theo Runtime</h2></div><span className={styles.contextNote}>Không có timer hoặc SOC runtime tại frontend</span></div>
-      {proposalReady && !charging && <div className={styles.lifecycleState}><strong>ActionProposal sẵn sàng để Runtime xét admission</strong><p>Proposal vẫn không ràng buộc. Admission là runtime transition riêng.</p><button type="button" onClick={() => onAction("admit", { occurred_minute: currentMinute })} disabled={busy}>Admit vào Runtime</button></div>}
+      <div className={styles.sectionHeading}><div><span>TRẠNG THÁI PHIÊN SẠC</span><h2 id="lifecycle-title">Theo dõi phiên sạc</h2></div><span className={styles.contextNote}>Cập nhật từ hệ thống vận hành</span></div>
+      {proposalReady && !charging && <div className={styles.lifecycleState}><strong>Phương án đã sẵn sàng để hệ thống vận hành xem xét</strong><p>Phương án này chưa giữ chỗ. Hệ thống vận hành sẽ kiểm tra riêng trước khi mở phiên sạc.</p><button type="button" onClick={() => onAction("admit", { occurred_minute: currentMinute })} disabled={busy}>Gửi sang hệ thống vận hành</button></div>}
       {(charging || phase) && <div className={styles.lifecycleState}>
         <dl>
-          <div><dt>Runtime phase</dt><dd>{phase || "Chưa có session"}</dd></div>
-          <div><dt>Service status</dt><dd>{session?.service_status || "Không có"}</dd></div>
-          <div><dt>Charger</dt><dd>{session?.charger_id || "Đã rời"}</dd></div>
-          <div><dt>Năng lượng còn lại (Runtime)</dt><dd>{session?.remaining_energy_kwh ?? "Không có"}{session ? " kWh" : ""}</dd></div>
-          <div><dt>Occupancy</dt><dd>{charging?.occupancy_retained ? "Xe vẫn chiếm chỗ" : "Đã được giải phóng"}</dd></div>
+          <div><dt>Trạng thái phiên sạc</dt><dd>{runtimePhaseLabel(phase)}</dd></div>
+          <div><dt>Tình trạng phục vụ</dt><dd>{serviceStatusLabel(session?.service_status)}</dd></div>
+          <div><dt>Bộ sạc</dt><dd>{session?.charger_id || "Đã rời"}</dd></div>
+          <div><dt>Năng lượng còn lại</dt><dd>{session ? formatDriverNumber(session.remaining_energy_kwh, "kWh") : "Không có"}</dd></div>
+          <div><dt>Vị trí sạc</dt><dd>{charging?.occupancy_retained ? "Xe vẫn đang sử dụng" : "Đã được giải phóng"}</dd></div>
         </dl>
-        {phase === "WAITING" && <form onSubmit={submit("connect")}><label>Runtime minute<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Kết nối xe</button></form>}
-        {phase === "CONNECTED_CHARGING" && <form onSubmit={submit("observe")}><label>Runtime minute<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Ghi nhận RuntimeObservation</button><button type="button" className={styles.faultAction} onClick={reportFault} disabled={busy}>Báo fault từ Runtime</button></form>}
-        {phase === "CONNECTED_COMPLETE" && <div className={styles.occupancyNotice}><strong>Sạc điện đã hoàn tất, nhưng xe vẫn đang chiếm bộ sạc.</strong><p>Chỉ VehicleDeparted mới giải phóng occupancy.</p><form onSubmit={submit("depart")}><label>Runtime minute<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><input type="hidden" value={remaining} readOnly /><button disabled={busy}>Xác nhận xe rời đi</button></form></div>}
-        {phase === "BLOCKED_BY_FAULT" && <p className={styles.faultLifecycle}>Phiên đã bị gián đoạn bởi Runtime. Reroute chỉ là phương án mới; xe không tự di chuyển.</p>}
-        {phase === "VEHICLE_DEPARTED" && <p className={styles.departedLifecycle}>Xe đã rời trạm theo Runtime; occupancy đã được giải phóng.</p>}
+        {phase === "WAITING" && <form onSubmit={submit("connect")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Kết nối xe</button></form>}
+        {phase === "CONNECTED_CHARGING" && <form onSubmit={submit("observe")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Ghi nhận trạng thái sạc</button><button type="button" className={styles.faultAction} onClick={reportFault} disabled={busy}>Báo lỗi bộ sạc</button></form>}
+        {phase === "CONNECTED_COMPLETE" && <div className={styles.occupancyNotice}><strong>Sạc điện đã hoàn tất, nhưng xe vẫn đang chiếm bộ sạc.</strong><p>Vị trí sạc chỉ được giải phóng sau khi xe rời đi.</p><form onSubmit={submit("depart")}><label>Thời điểm ghi nhận (phút)<input type="number" min={currentMinute} value={minute} onChange={(event) => setMinute(event.target.value)} /></label><input type="hidden" value={remaining} readOnly /><button disabled={busy}>Xác nhận xe rời đi</button></form></div>}
+        {phase === "BLOCKED_BY_FAULT" && <p className={styles.faultLifecycle}>Phiên sạc đã bị gián đoạn do lỗi. Phương án thay thế không tự di chuyển xe.</p>}
+        {phase === "VEHICLE_DEPARTED" && <p className={styles.departedLifecycle}>Xe đã rời trạm và vị trí sạc đã được giải phóng.</p>}
       </div>}
     </section>
   );

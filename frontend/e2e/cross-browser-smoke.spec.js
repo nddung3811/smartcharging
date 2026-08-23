@@ -13,10 +13,15 @@ test("representative Driver fault and Operator mobile workflow", async ({ page, 
   expect(result.offers?.length, `${browserName} requires a clean verified recommendation`).toBeGreaterThan(0);
 
   await page.goto("/driver");
-  await expect(page.getByRole("heading", { name: "So sánh phương án hiện hành" })).toBeVisible();
-  const evidence = page.getByTestId("option-station-c").locator("details");
+  await expect(page.getByRole("heading", { name: "So sánh phương án hiện tại" })).toBeVisible();
+  const card = page.getByTestId("option-station-c");
+  await card.getByRole("button", { name: "Xem chi tiết" }).click();
+  const dialog = card.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const evidence = dialog.locator("details");
   await evidence.locator("summary").click();
   await expect(evidence).toHaveAttribute("open", "");
+  await dialog.getByRole("button", { name: /Đóng chi tiết/ }).click();
   await selectStation(page, "C");
   await triggerFault(page);
 
