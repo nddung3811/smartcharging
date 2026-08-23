@@ -102,6 +102,21 @@
   color: var(--muted);
 }
 
+.driver-app .quiet-button,
+.driver-app .role-switch,
+.operator-app .quiet-button,
+.operator-app .role-switch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.driver-app .quiet-button:disabled,
+.operator-app .quiet-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 @media (max-width: 620px) {
   .summary-grid {
     grid-template-columns: 1fr;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell, Section, Status } from "../../../../components/Shell";
 import {
   authorityDescription,
@@ -14,6 +14,7 @@ import {
   workflowStatusLabel,
 } from "../../../../lib/copy";
 import { productApi } from "../../../../lib/api";
+import { currentOperatorProposal } from "../../../../lib/operator-view-model.mjs";
 
 function formatMinute(minute) {
   if (minute === null || minute === undefined) return unavailable;
@@ -35,22 +36,46 @@ function operationalDetail(operational) {
 export default function RequestPage() {
   const { requestId } = useParams();
   const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState(false);
+  const dataRef = useRef(null);
 
-  useEffect(() => {
-    productApi("/api/product/snapshot").then(setData);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await productApi("/api/product/snapshot");
+      dataRef.current = next;
+      setData(next);
+      setStale(false);
+    } catch (loadError) {
+      setStale(Boolean(dataRef.current));
+      setError(loadError instanceof Error ? loadError.message : "Không thể tải request hiện hành.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const request = data?.requests?.find((item) => item.request_id === requestId);
   const operational = request?.current_operational_state;
   const alternatives = request?.current_verified_alternatives || [];
   const authority = request?.authority_summary || {};
   const action = request ? driverAction(request) : request?.driver_action;
+  const proposal = currentOperatorProposal(request);
+  const affectedWork = (data?.stations || []).flatMap((station) => (
+    (station.affected_work || [])
+      .filter((work) => work.request_id === requestId)
+      .map((work) => ({ ...work, station_id: station.id, current_minute: station.current_minute }))
+  ));
   const events = (data?.events || []).filter(
-    (event) => event.request_id === requestId || event.request_id === undefined,
+    (event) => event.request_id === requestId,
   );
 
   return (
-    <Shell role="operator">
+    <Shell role="operator" onRefresh={load}>
       <div className="page-heading">
         <div>
           <span className="eyebrow">CHI TIẾT YÊU CẦU</span>
@@ -59,6 +84,9 @@ export default function RequestPage() {
         </div>
         {request && <Status value={request.status} />}
       </div>
+
+      {error && <div className="panel error" role="alert">{error} {stale ? "Dữ liệu bên dưới có thể đã cũ." : "Không có snapshot để hiển thị."} <button type="button" className="inline-retry" onClick={load} disabled={loading}>Thử tải lại</button></div>}
+      {!data && loading && <div className="panel muted" role="status">Đang tải request hiện hành…</div>}
 
       {request ? (
         <>
@@ -81,6 +109,22 @@ export default function RequestPage() {
               </div>
             </div>
           </Section>
+
+          {affectedWork.length > 0 && (
+            <Section eyebrow="RUNTIME" title="Công việc bị ảnh hưởng hiện hành">
+              <div className="panel data-list">
+                {affectedWork.map((work) => (
+                  <div className="data-row" key={`${work.station_id}-${work.charger_id}`}>
+                    <div>
+                      <strong>{stationName(work.station_id)} · {work.charger_id}</strong>
+                      <small>{work.phase} · còn lại {work.remaining_energy_kwh} kWh · deadline {work.energy_deadline_minute} · mốc {work.current_minute}</small>
+                    </div>
+                    <Status value={work.service_status} />
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
 
           <Section eyebrow="WORKFLOW" title="Các bước quy trình hiện tại">
             <div className="panel workflow-steps">
@@ -150,20 +194,20 @@ export default function RequestPage() {
             </div>
           </Section>
 
-          {request.proposal && (
+          {proposal && (
             <Section eyebrow="ĐỀ XUẤT KHÔNG RÀNG BUỘC" title="Đề xuất hành động (ActionProposal)">
               <div className="proposal">
                 <strong>ĐỀ XUẤT HÀNH ĐỘNG ĐÃ SẴN SÀNG</strong>
                 <p>
-                  {stationName(request.proposal.station_id)} · {request.proposal.proposal_id}
+                  {stationName(proposal.station_id)} · {proposal.proposal_id}
                   <br />
-                  Nguồn {request.proposal.source_version || unavailable}. Đây không phải là đặt chỗ, phiên sạc đã cam kết hay di chuyển phương tiện.
+                  Nguồn {proposal.source_version || unavailable}. Đây không phải là đặt chỗ, phiên sạc đã cam kết hay di chuyển phương tiện.
                 </p>
               </div>
             </Section>
           )}
         </>
-      ) : <div className="panel muted">Không tìm thấy dữ liệu cho yêu cầu này.</div>}
+      ) : data && !loading ? <div className="panel muted">Không tìm thấy dữ liệu cho yêu cầu này.</div> : null}
     </Shell>
   );
 }
