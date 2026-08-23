@@ -13,9 +13,9 @@
 | Cập nhật lần cuối | `2026-08-24` |
 | Nhánh được review | `developer1` |
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
-| Phase hiện hành | `P6 — Live Operator Workspace` |
+| Phase hiện hành | `P7 — Conversational Driver Agent và Operator Copilot` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P6-01 — KPI projections có source/time và honest empty states` |
+| Việc tiếp theo duy nhất | `P7-01 — Persisted conversation service và context retrieval` |
 | Phase hoàn thành gần nhất | `P4 — Event-driven optimization và realtime projections` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -954,7 +954,7 @@ Biến kết quả tối ưu thành khoảnh khắc quyết định rõ, gọn v
 
 ## P6 — Live Operator Workspace
 
-**Status:** `IN_PROGRESS`
+**Status:** `COMPLETE`
 
 ### Mục tiêu
 
@@ -962,16 +962,16 @@ Thay dashboard mô phỏng dài bằng workspace điều phối request thật.
 
 ### Tasks
 
-- [ ] `P6-01` KPI projections có source/time và honest empty states.
-- [ ] `P6-02` Live request queue, filters, risk sorting và selected context.
-- [ ] `P6-03` Request decision/detail drawer.
-- [ ] `P6-04` Related station load/session view.
-- [ ] `P6-05` Business activity feed + technical disclosure.
-- [ ] `P6-06` Live same-snapshot policy comparison và delta view.
-- [ ] `P6-07` Di chuyển Scenario Center sang Simulation Lab hoặc xóa khỏi product navigation.
-- [ ] `P6-08` Contextual Copilot drawer placeholder dùng persisted context.
-- [ ] `P6-09` Responsive Operator mobile/tablet behavior.
-- [ ] `P6-10` Cross-role E2E: Driver event xuất hiện đúng trên Operator.
+- [x] `P6-01` KPI projections có source/time và honest empty states.
+- [x] `P6-02` Live request queue, filters, risk sorting và selected context.
+- [x] `P6-03` Request decision/detail drawer.
+- [x] `P6-04` Related station load/session view.
+- [x] `P6-05` Business activity feed + technical disclosure.
+- [x] `P6-06` Live same-snapshot policy comparison và delta view.
+- [x] `P6-07` Di chuyển Scenario Center sang Simulation Lab hoặc xóa khỏi product navigation.
+- [x] `P6-08` Contextual Copilot drawer placeholder dùng persisted context.
+- [x] `P6-09` Responsive Operator mobile/tablet behavior.
+- [x] `P6-10` Cross-role E2E: Driver event xuất hiện đúng trên Operator.
 
 ### Quality gate
 
@@ -981,9 +981,18 @@ Thay dashboard mô phỏng dài bằng workspace điều phối request thật.
 - Không có giant empty panels hoặc lỗi Scenario/Comparison trên primary dashboard.
 - Không trộn Simulation Lab metrics với live projections.
 
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: `2026-08-24`
+- Base commit: `6f0dd6e`
+- Completion commit: `08c62df`
+- Evidence IDs: `E-038` đến `E-043`
+- Remaining risks: runtime load thật chưa có source nên chính sách ít tải hiển thị unavailable thay vì suy diễn; contextual Copilot ở phase này là read-only deterministic preview và sẽ được nối conversation service tại P7; trang hồ sơ kỹ thuật cũ còn được giữ để đối chiếu và sẽ được dọn ở P8.
+
 ## P7 — Conversational Driver Agent và Operator Copilot
 
-**Status:** `PENDING`
+**Status:** `IN_PROGRESS`
 
 ### Mục tiêu
 
@@ -1352,6 +1361,28 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: hoàn tất P5-01/P5-03/P5-10 cùng một information architecture; Operator P6 cũng phải tránh lặp KPI, event và technical provenance trên nhiều card.
 - Status: Fixed in P5.
 
+### D-018 — Polling hàng chờ trả projection đầy đủ cho mọi request
+
+- Date: `2026-08-24`.
+- Found during phase/task: P6-01/P6-02 live queue inspection.
+- Severity: High.
+- Evidence: endpoint `/operator/requests` trả toàn bộ offers, candidates và provenance của mọi request sau mỗi chu kỳ 2 giây; payload tăng nhanh theo lịch sử demo.
+- Impact: UI chậm dần khi dữ liệu được lưu đúng như mục tiêu sản phẩm, đi ngược yêu cầu realtime và khả năng deploy.
+- Decision: thêm contract `compact=true&limit=100` cho hàng chờ và chỉ fetch projection đầy đủ của request đang chọn; event API nhận `request_id` để lấy đúng context.
+- Plan change: P9 load test phải đo riêng compact queue và selected-detail polling; P8 loại bỏ adapter list cũ sau parity.
+- Status: Fixed in P6.
+
+### D-019 — Artifact so sánh chính sách thiếu trên các run cũ
+
+- Date: `2026-08-24`.
+- Found during phase/task: P6-06 browser review.
+- Severity: Medium.
+- Evidence: durable request cũ có offers nhưng không có `policy_comparison`; UI ban đầu hiển thị honest empty state. Reoptimization `ROLLING_TICK` bằng worker hiện hành hoàn tất trong `730 ms`, persist 3 offers và đủ 4 policy rows trên cùng snapshot.
+- Impact: demo không thể chứng minh giá trị tối ưu nếu dùng run cũ; việc dựng số giả sẽ phá invariant evidence.
+- Decision: giữ honest empty state cho dữ liệu lịch sử, chỉ hiển thị comparison khi artifact thật tồn tại; least-loaded tiếp tục unavailable khi thiếu runtime load.
+- Plan change: P8/P10 seed demo phải tạo run bằng worker hiện hành; P9 migration/backfill chỉ thực hiện nếu có contract bằng chứng rõ.
+- Status: Mitigated in P6; historical records intentionally not fabricated.
+
 ---
 
 ## 16. Decision log
@@ -1413,6 +1444,12 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-035` | 2026-08-24 | P5 accessibility/semantics | Chrome accessibility snapshot + keyboard Escape + candidate disclosure | 3 verified offers selectable; 7 candidate-only stations labelled and not selectable; Escape closes overlay; dialog has accessible name and focus restoration | P5 working tree |
 | `E-036` | 2026-08-24 | P5 explanation | targeted backend tests + live localhost click | `10 passed, 1 warning`; explanation endpoint returns grounded deterministic copy from persisted offer; paid LLM path remains explicit opt-in and rejects prose containing unbound numbers | P5 working tree |
 | `E-037` | 2026-08-24 | P5 frontend quality | frontend unit, lint, production build | `26 passed`; lint pass; 10-route production build pass; Driver first-load JS `136 kB` | P5 working tree |
+| `E-038` | 2026-08-24 | P6 compact realtime API | Product v2 API tests + ruff | `7 passed, 1 warning`; compact queue limit and request-scoped events covered; lint pass | P6 working tree |
+| `E-039` | 2026-08-24 | P6 queue/view model | frontend unit + lint | `29 passed`; priority, KPI, filter and unavailable-policy semantics covered; lint pass | P6 working tree |
+| `E-040` | 2026-08-24 | P6 browser desktop/mobile | Chrome live workspace, filter, selected request, responsive viewport | KPI/queue/detail/activity synchronized; ready filter shows exactly 3 requests; mobile `390×844` has no overlap | P6 working tree |
+| `E-041` | 2026-08-24 | P6 contextual assistant | Chrome click on selected durable request | exact response: `11,2 kWh`, `CCS2`, deadline `05:40 24/08/2026`, `3` persisted offers | P6 working tree |
+| `E-042` | 2026-08-24 | P6 same-snapshot comparison | live `ROLLING_TICK` reoptimization + browser verification | completed `730 ms`; 3 offers; 4 policies; least-loaded remains unavailable without runtime source; delta view uses P-036 baseline | P6 working tree |
+| `E-043` | 2026-08-24 | P6 quality gate | targeted backend tests + frontend unit/lint/build | backend `10 passed, 1 warning`; frontend `29 passed`; lint and 10-route production build pass; Operator route `117 kB` first-load JS | P6 working tree |
 
 ---
 
