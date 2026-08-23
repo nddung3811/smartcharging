@@ -1,6 +1,6 @@
 # P8 Content Inventory — primary product surfaces
 
-Ngày kiểm kê: `2026-08-24`  
+Ngày kiểm kê: `2026-08-24`
 Nguồn kiểm tra: live Browser desktop/mobile, DOM accessibility snapshot và source hiện hành.
 
 ## Nguyên tắc
