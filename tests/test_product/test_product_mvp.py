@@ -290,6 +290,19 @@ def test_operator_copilot_is_grounded_and_read_only() -> None:
     assert result["mutated_runtime"] is False
 
 
+def test_operator_copilot_vietnamese_fault_question_keeps_grounded_evidence() -> None:
+    client = _client()
+    client.post("/api/product/demo/control", json={"action": "fault"})
+
+    result = client.post(
+        "/api/product/operator/copilot",
+        json={"request_id": "RQ-1042", "utterance": "Tại sao request này bị gián đoạn?"},
+    ).json()
+
+    assert result["evidence"] == ["evt-fault", "evt-disrupted"]
+    assert result["mutated_runtime"] is False
+
+
 def test_comparison_has_exact_four_policies_and_fairness_flags() -> None:
     body = _client().get("/api/product/comparison").json()
     assert [item["policy"] for item in body["results"]] == [

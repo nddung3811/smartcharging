@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
@@ -929,10 +930,10 @@ class ProductDemoService:
 
     def copilot(self, request_id: str, utterance: str) -> dict[str, Any]:
         """Build a read-only answer from the current Product evidence."""
-        text = utterance.lower()
+        text = _normalized_copilot_text(utterance)
         request = self.requests.get(request_id)
         events = [event for event in self.events if event.get("request_id") in (None, request_id)]
-        if "disrupt" in text or "fault" in text:
+        if any(term in text for term in ("disrupt", "fault", "gian doan", "thay doi", "loi")):
             relevant = [event for event in events if event.get("type") in {"CHARGER_FAULTED", "DISRUPTED"}]
             if not relevant:
                 return {
@@ -947,7 +948,7 @@ class ProductDemoService:
                 "evidence": [str(event["id"]) for event in relevant],
                 "mutated_runtime": False,
             }
-        if "alternative" in text or "reroute" in text or "latest" in text:
+        if any(term in text for term in ("alternative", "reroute", "latest", "thay the", "phuong an")):
             offers = list(request.last_offers) if request is not None else []
             if not offers:
                 return {
@@ -967,7 +968,7 @@ class ProductDemoService:
                 "evidence": evidence,
                 "mutated_runtime": False,
             }
-        if "attention" in text:
+        if any(term in text for term in ("attention", "can chu y", "can xu ly")):
             return {
                 "answer": f"There are {len(self.notifications)} current action-required notification(s).",
                 "evidence": [str(notification["id"]) for notification in self.notifications],
@@ -1426,6 +1427,12 @@ class ProductDemoService:
             ],
             "proposal": self._proposal_payload(result.action_proposal),
         }
+
+
+def _normalized_copilot_text(value: str) -> str:
+    """Normalize bounded Copilot intent phrases without changing evidence authority."""
+    decomposed = unicodedata.normalize("NFKD", value.casefold()).replace("đ", "d")
+    return "".join(character for character in decomposed if not unicodedata.combining(character))
 
 
 def _numeric_value(value: str | int | float | tuple[str, ...]) -> float:
