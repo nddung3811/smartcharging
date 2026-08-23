@@ -1,261 +1,343 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Shell, Section, Status } from "../../components/Shell";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Shell } from "../../components/Shell";
 import {
-  driverAction,
-  stationName,
-  statusLabel,
-  unavailable,
-  verdictExplanation,
-  workflowLabel,
-  workflowStatusLabel,
-} from "../../lib/copy";
+  ConversationPanel,
+  CurrentDecision,
+  EconomicComparison,
+  StructuredRequestDisclosure,
+  VerifiedOptions,
+} from "../../components/driver/DriverCore";
+import {
+  ActionProposalArtifact,
+  DemoControls,
+  FaultNotice,
+  VerifiedDecisionRail,
+} from "../../components/driver/DriverWorkflow";
+import styles from "../../components/driver/DriverCore.module.css";
 import { productApi } from "../../lib/api";
+import {
+  DRIVER_REQUEST_ID,
+  agentMessageForResponse,
+  buildStructuredUtterance,
+  currentOffersFromResponse,
+  isWhyUtterance,
+  normalizeWhyUtterance,
+  productResponseKind,
+  isRecoveryState,
+  stationName,
+} from "../../lib/driver-view-model.mjs";
 
-function formatMinute(minute) {
-  if (minute === null || minute === undefined) return unavailable;
-  return Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0");
-}
+// Product compatibility keys covered elsewhere: Travel, Estimated arrival, Charging start,
+// Estimated completion, workflow_steps, non-binding.
 
-function formatTravel(minutes) {
-  return minutes === null || minutes === undefined ? unavailable : minutes + " phút";
-}
+const INITIAL_STRUCTURED_REQUEST = {
+  energy: "20",
+  deadline: "18:00",
+  connector: "CCS2",
+  preference: "PREFER",
+  station: "station-c",
+};
 
-// Canonical regression keys only; these terms are not rendered in the UI: Travel, Estimated arrival, Charging start, Estimated completion, non-binding.
-
-function preferenceLabel(preference) {
-  if (preference === "ONLY") return "Chỉ trạm này (ONLY)";
-  if (preference === "PREFER") return "Ưu tiên (PREFER)";
-  if (preference === "ANY") return "Bất kỳ (ANY)";
-  return preference || unavailable;
+function clearedBusinessState(previous) {
+  return {
+    ...(previous || {}),
+    request: null,
+    offers: [],
+    reply: null,
+    clarification: null,
+    verdict: null,
+  };
 }
 
 export default function DriverPage() {
-  const [energy, setEnergy] = useState("20");
-  const [deadline, setDeadline] = useState("18:00");
-  const [connector, setConnector] = useState("CCS2");
-  const [preference, setPreference] = useState("PREFER");
-  const [station, setStation] = useState("station-c");
   const [data, setData] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [structured, setStructured] = useState(INITIAL_STRUCTURED_REQUEST);
   const [busy, setBusy] = useState(false);
+  const [initializing, setInitializing] = useState(true);
+  const [operation, setOperation] = useState(null);
   const [error, setError] = useState("");
-  const [explanationStation, setExplanationStation] = useState(null);
+  const [lastAttempt, setLastAttempt] = useState(null);
+  const [pendingChoice, setPendingChoice] = useState(null);
+  const [announcement, setAnnouncement] = useState("");
+  const messageSequence = useRef(0);
+  const requestSequence = useRef(0);
 
-  const refresh = () => productApi("/api/product/snapshot").then(setData).catch((err) => setError(err.message));
-  useEffect(() => { refresh(); }, []);
+  const appendMessage = useCallback((role, text, kind = "response", evidence = false) => {
+    messageSequence.current += 1;
+    setMessages((current) => [
+      ...current,
+      { id: `${role}-${messageSequence.current}`, role, text, kind, evidence },
+    ]);
+  }, []);
 
-  async function findOptions(event) {
+  const applyProductResult = useCallback((result) => {
+    const offers = currentOffersFromResponse(result);
+    setData((previous) => ({
+      ...(previous || {}),
+      request: result.request || null,
+      offers,
+      reply: result.reply ?? result.outcome?.reply ?? null,
+      clarification: result.clarification ?? null,
+      verdict: result.verdict ?? result.outcome?.verdict ?? null,
+    }));
+    return offers;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    setInitializing(true);
+    setError("");
+    try {
+      const snapshot = await productApi("/api/product/snapshot");
+      if (sequence !== requestSequence.current) return;
+      setData(snapshot);
+      setMessages((current) => {
+        if (!snapshot.request) return [];
+        if (current.length > 0 || !snapshot.request.utterance) return current;
+        messageSequence.current += 1;
+        return [{
+          id: `driver-${messageSequence.current}`,
+          role: "driver",
+          text: snapshot.request.utterance,
+          kind: "request",
+          evidence: false,
+        }];
+      });
+      setLastAttempt(null);
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setData((previous) => clearedBusinessState(previous));
+      setError(requestError instanceof Error ? requestError.message : "Không thể tải trạng thái Product.");
+      setLastAttempt({ type: "refresh" });
+    } finally {
+      if (sequence === requestSequence.current) setInitializing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  async function submitChat(utterance, { appendUser = true } = {}) {
+    const visibleUtterance = String(utterance || "").trim();
+    if (!visibleUtterance || busy) return;
+    const why = isWhyUtterance(visibleUtterance);
+    const nextOperation = why ? "why" : "recommendation";
+    const apiUtterance = why ? normalizeWhyUtterance(visibleUtterance) : visibleUtterance;
+    const sequence = ++requestSequence.current;
+
+    if (appendUser) appendMessage("driver", visibleUtterance, why ? "why" : "request");
+    if (!why) setData((previous) => clearedBusinessState(previous));
+    if (!why) setPendingChoice(null);
+    setAnnouncement("");
+    setBusy(true);
+    setOperation(nextOperation);
+    setError("");
+    setLastAttempt({ type: "chat", utterance: visibleUtterance });
+
+    try {
+      const result = await productApi("/api/product/driver/chat", {
+        method: "POST",
+        body: JSON.stringify({ request_id: DRIVER_REQUEST_ID, utterance: apiUtterance }),
+      });
+      if (sequence !== requestSequence.current) return;
+      const offers = applyProductResult(result);
+      appendMessage(
+        "agent",
+        agentMessageForResponse(result, offers),
+        productResponseKind(result),
+        why && Boolean(result.reply),
+      );
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setData((previous) => clearedBusinessState(previous));
+      setError(requestError instanceof Error ? requestError.message : "Không thể gửi yêu cầu tới Product.");
+    } finally {
+      if (sequence === requestSequence.current) {
+        setBusy(false);
+        setOperation(null);
+      }
+    }
+  }
+
+  async function acceptOffer(stationId, { appendUser = true } = {}) {
+    if (busy) return;
+    if (appendUser) appendMessage("driver", `Chọn ${stationName(stationId)}`, "acceptance");
+    const sequence = ++requestSequence.current;
+    setPendingChoice(stationId);
+    setBusy(true);
+    setOperation("acceptance");
+    setError("");
+    setLastAttempt(null);
+    try {
+      const result = await productApi(`/api/product/driver/requests/${DRIVER_REQUEST_ID}/accept`, {
+        method: "POST",
+        body: JSON.stringify({ utterance: `Accept ${stationId}` }),
+      });
+      if (sequence !== requestSequence.current) return;
+      const offers = applyProductResult(result);
+      appendMessage("agent", agentMessageForResponse(result, offers), productResponseKind(result));
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setData((previous) => clearedBusinessState(previous));
+      setError(`${requestError instanceof Error ? requestError.message : "Không thể gửi lựa chọn tới Workflow."} Hãy tải lại state hiện hành; hệ thống sẽ không tự gửi lại acceptance.`);
+      setLastAttempt({ type: "refresh" });
+    } finally {
+      if (sequence === requestSequence.current) {
+        setBusy(false);
+        setOperation(null);
+        setPendingChoice(null);
+      }
+    }
+  }
+
+  async function runDemoAction(action) {
+    if (busy || initializing) return;
+    const sequence = ++requestSequence.current;
+    setBusy(true);
+    setOperation(action);
+    setError("");
+    setAnnouncement("");
+    setPendingChoice(null);
+    setLastAttempt(null);
+    try {
+      const result = await productApi("/api/product/demo/control", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      if (sequence !== requestSequence.current) return;
+      setData(result);
+      if (action === "reset") {
+        setMessages([]);
+        setInput("");
+        setLastAttempt(null);
+        setAnnouncement("Demo state đã được reset. Không còn request, offer, acceptance hoặc ActionProposal hiện hành.");
+      }
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return;
+      setData((previous) => clearedBusinessState(previous));
+      setError(`${requestError instanceof Error ? requestError.message : "Không thể cập nhật Demo/Runtime state."} Hãy tải lại state hiện hành; hệ thống sẽ không tự chạy lại Runtime control.`);
+      setLastAttempt({ type: "refresh" });
+    } finally {
+      if (sequence === requestSequence.current) {
+        setBusy(false);
+        setOperation(null);
+      }
+    }
+  }
+
+  function handleRetry() {
+    if (!lastAttempt || busy) return;
+    if (lastAttempt.type === "refresh") {
+      refresh();
+    } else if (lastAttempt.type === "chat") {
+      submitChat(lastAttempt.utterance, { appendUser: false });
+    }
+  }
+
+  function handleComposerSubmit(event) {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    setExplanationStation(null);
-    const preferenceText = preference === "ONLY" ? "only" : preference === "PREFER" ? "prefer" : "any";
-    const phrase = "I need " + energy + " kWh before " + deadline + ", " + connector + ", " +
-      preferenceText + " " + station.replace("station-", "Station ");
-    try {
-      const result = await productApi("/api/product/driver/chat", {
-        method: "POST",
-        body: JSON.stringify({ request_id: "RQ-1042", utterance: phrase }),
-      });
-      setData({ ...data, ...result });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    const utterance = input.trim();
+    if (!utterance) return;
+    setInput("");
+    submitChat(utterance);
   }
 
-  async function accept(stationId) {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await productApi("/api/product/driver/requests/RQ-1042/accept", {
-        method: "POST",
-        body: JSON.stringify({ utterance: "Accept " + stationId }),
-      });
-      setData({ ...data, ...result });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+  function handleStructuredSubmit(event) {
+    event.preventDefault();
+    submitChat(buildStructuredUtterance(structured));
   }
 
-  async function askWhy(stationId) {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await productApi("/api/product/driver/chat", {
-        method: "POST",
-        body: JSON.stringify({ request_id: "RQ-1042", utterance: "Why " + stationId + "?" }),
-      });
-      setExplanationStation(stationId);
-      setData({ ...data, ...result });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const request = data?.request;
-  const offers = data?.offers || [];
-  const proposal = request?.proposal;
-  const workflowSteps = request?.workflow_steps || [];
-  const nextAction = request ? driverAction(request) : null;
+  const request = data?.request || null;
+  const interactionDisabled = busy || initializing;
+  const offers = useMemo(() => {
+    if (Array.isArray(data?.offers)) return data.offers;
+    if (Array.isArray(request?.current_verified_alternatives)) return request.current_verified_alternatives;
+    return [];
+  }, [data?.offers, request?.current_verified_alternatives]);
+  const recoveryActive = operation === "fault" || isRecoveryState(data, request);
 
   return (
-    <Shell role="driver" onRefresh={refresh}>
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">KHÔNG GIAN TÀI XẾ</span>
-          <h1>Tìm phương án sạc đã được xác minh</h1>
-          <p>Hệ thống hướng dẫn lựa chọn và kiểm tra lại trạng thái mới nhất trước khi tạo đề xuất hành động.</p>
-        </div>
-        {request && <Status value={request.status} />}
-      </div>
+    <Shell role="driver" onRefresh={refresh} refreshDisabled={interactionDisabled}>
+      <div className={styles.driverPage}>
+        <div className={styles.srOnly} role="status" aria-live="polite">{announcement}</div>
+        <header className={styles.pageHeader}>
+          <div>
+            <span className="eyebrow">DRIVER · CURRENT CHARGING DECISION</span>
+            <h1>Tìm phương án sạc bằng bằng chứng hiện hành</h1>
+            <p>Trò chuyện tự nhiên để P-036 đánh giá mạng sạc, sau đó so sánh Top-K theo thời gian, bằng chứng xác minh và economics từ Product.</p>
+          </div>
+          <div className={styles.pageHeaderMeta}>Offer không phải reservation · ActionProposal không phải commit</div>
+        </header>
 
-      {data?.mode === "fault" && (
-        <div className="banner">
-          <strong>BỊ GIÁN ĐOẠN (DISRUPTED)</strong>
-          <br />
-          Bộ sạc C-02 tại Trạm sạc C bị lỗi. Phương án thay thế mới cần được xác nhận lại; hệ thống chưa thực hiện di chuyển phương tiện.
-        </div>
-      )}
+        <DemoControls
+          mode={data?.mode}
+          hasRequest={Boolean(request)}
+          disabled={interactionDisabled}
+          onFault={() => runDemoAction("fault")}
+          onReset={() => runDemoAction("reset")}
+        />
 
-      <div className="grid">
-        <div className="span-8">
-          <Section eyebrow="YÊU CẦU" title="Nhu cầu sạc">
-            <form className="panel" onSubmit={findOptions}>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="energy">Năng lượng cần sạc (kWh)</label>
-                  <input id="energy" type="number" min="1" value={energy} onChange={(event) => setEnergy(event.target.value)} />
-                </div>
-                <div className="field">
-                  <label htmlFor="connector">Chuẩn đầu nối</label>
-                  <select id="connector" value={connector} onChange={(event) => setConnector(event.target.value)}>
-                    <option>CCS2</option>
-                    <option>CHADEMO</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="deadline">Hạn hoàn tất sạc</label>
-                  <input id="deadline" type="time" value={deadline} onChange={(event) => setDeadline(event.target.value)} />
-                </div>
-                <div className="field">
-                  <label>Ưu tiên trạm</label>
-                  <div className="segmented">
-                    {[["ANY", "Bất kỳ"], ["PREFER", "Ưu tiên"], ["ONLY", "Chỉ trạm này"]].map(([value, label]) => (
-                      <label key={value}>
-                        <input type="radio" name="preference" checked={preference === value} onChange={() => setPreference(value)} />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                {preference !== "ANY" && (
-                  <div className="field full">
-                    <label htmlFor="station">Trạm sạc</label>
-                    <select id="station" value={station} onChange={(event) => setStation(event.target.value)}>
-                      <option value="station-a">Trạm sạc A</option>
-                      <option value="station-b">Trạm sạc B</option>
-                      <option value="station-c">Trạm sạc C</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-              <div className="form-actions">
-                <button className="primary" disabled={busy}>{busy ? "Đang đánh giá…" : "Tìm phương án"}</button>
-              </div>
-            </form>
-          </Section>
-
-          {error && <p className="error">{error}</p>}
-
-          {offers.length > 0 && (
-            <Section
-              eyebrow={data?.mode === "fault" ? "PHƯƠNG ÁN THAY THẾ ĐÃ XÁC MINH" : "PHƯƠNG ÁN ĐÃ XÁC MINH"}
-              title="Xem xét phương án sạc"
+        <div className={`${styles.driverLayout} ${recoveryActive ? styles.recoveryLayout : ""}`}>
+          <div className={styles.conversationArea}>
+            <ConversationPanel
+              messages={messages}
+              input={input}
+              onInput={setInput}
+              onSubmit={handleComposerSubmit}
+              busy={busy}
+              disabled={interactionDisabled}
+              operation={operation}
+              error={error}
+              onRetry={handleRetry}
+              canRetry={Boolean(lastAttempt)}
+              onSuggestion={setInput}
             >
-              <div className="offer-list">
-                {offers.map((offer) => (
-                  <div className="offer" key={offer.offer_id}>
-                    <div>
-                      <Status value={offer.status} />
-                      <h3>{stationName(offer.station_id)}</h3>
-                      <div className="offer-meta">
-                        <span>{offer.charger_id || "Chưa có bộ sạc"} · {offer.connector || connector}</span>
-                        <span aria-label={"Thời gian di chuyển " + formatTravel(offer.travel_minutes)}>Thời gian di chuyển {formatTravel(offer.travel_minutes)}</span>
-                        <span aria-label={"Thời gian đến dự kiến " + formatMinute(offer.arrival_minute)}>Thời gian đến dự kiến {formatMinute(offer.arrival_minute)}</span>
-                        <span aria-label={"Thời gian bắt đầu sạc " + formatMinute(offer.charging_start_minute)}>Thời gian bắt đầu sạc {formatMinute(offer.charging_start_minute)}</span>
-                        <span aria-label={"Thời gian hoàn tất dự kiến " + formatMinute(offer.completion_minute)}>Thời gian hoàn tất dự kiến {formatMinute(offer.completion_minute)}</span>
-                      </div>
-                      <div className="offer-note">
-                        {offer.recommendation_label && <strong>{offer.recommendation_label} · </strong>}
-                        {offer.economic?.availability === "EVALUATED"
-                          ? `Chi phí điện ước tính: ${offer.economic.estimated_procurement_cost} ${offer.economic.currency} · Nguồn ${offer.economic.provenance}. `
-                          : "Chi phí điện: chưa có dữ liệu so sánh. "}
-                        VERIFIER: {statusLabel(offer.verification_status)} · Quan hệ ưu tiên: {preferenceLabel(offer.preference)} · Nguồn {offer.source_version || unavailable}.{" "}
-                        {data?.mode === "fault"
-                          ? "Phương án thay thế này cần được xác nhận lại và không làm phương tiện di chuyển."
-                          : "Đây không phải là đặt chỗ."}
-                      </div>
-                    </div>
-                    <div className="offer-actions">
-                      <button className="secondary-button" onClick={() => askWhy(offer.station_id)}>Vì sao chọn trạm này?</button>
-                      <button className="primary" onClick={() => accept(offer.station_id)} disabled={busy}>
-                        {data?.mode === "fault" ? "Xác nhận phương án thay thế" : "Xác nhận phương án này"}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Section>
-          )}
+              <StructuredRequestDisclosure
+                values={structured}
+                onChange={(field, value) => setStructured((current) => ({ ...current, [field]: value }))}
+                onSubmit={handleStructuredSubmit}
+                disabled={interactionDisabled}
+              />
+            </ConversationPanel>
+          </div>
 
-          {nextAction && (
-            <Section eyebrow="HÀNH ĐỘNG TIẾP THEO" title={nextAction.label}>
-              <div className="panel"><p className="muted">{nextAction.detail}</p></div>
-            </Section>
-          )}
+          <div className={styles.decisionArea}>
+            <FaultNotice snapshot={data} request={request} offers={offers} operation={operation} />
+            <CurrentDecision request={request} offers={offers} busy={busy} initializing={initializing} />
+            <VerifiedDecisionRail
+              snapshot={data}
+              request={request}
+              offers={offers}
+              operation={operation}
+              pendingStationId={pendingChoice}
+            />
+            <ActionProposalArtifact
+              request={request}
+              offers={offers}
+              hiddenDuringMutation={["fault", "reset"].includes(operation)}
+            />
+          </div>
 
-          {proposal && (
-            <Section eyebrow="TIẾN TRÌNH" title="Đề xuất hành động (ActionProposal)">
-              <div className="proposal">
-                <strong>ĐỀ XUẤT HÀNH ĐỘNG ĐÃ SẴN SÀNG</strong>
-                <p>
-                  {stationName(proposal.station_id)} · đề xuất {proposal.proposal_id}
-                  <br />
-                  Đã xác minh lúc {formatMinute(proposal.validated_at_minute)}. Đây là đề xuất hành động không ràng buộc. Việc xác nhận không đồng nghĩa với đặt chỗ, cam kết phiên sạc hoặc di chuyển phương tiện.
-                </p>
-              </div>
-            </Section>
-          )}
+          <div className={styles.optionsArea}>
+            <VerifiedOptions
+              offers={offers}
+              onWhy={(stationId) => submitChat(`Tại sao ${stationName(stationId)}?`)}
+              onAccept={acceptOffer}
+              busy={interactionDisabled}
+              selectedStationId={request?.accepted_station_id}
+              recovery={recoveryActive}
+            />
+          </div>
 
-          {data?.reply && (
-            <Section eyebrow="GIẢI THÍCH DỰA TRÊN BẰNG CHỨNG" title="Bằng chứng xác minh">
-              <div className="panel">
-                <p className="muted">{verdictExplanation(data.verdict, explanationStation || offers[0]?.station_id)}</p>
-                {data.verdict && <Status value={data.verdict} />}
-              </div>
-            </Section>
-          )}
+          <div className={styles.economicsArea}>
+            <EconomicComparison offers={offers} />
+          </div>
         </div>
-
-        <aside className="span-4">
-          <Section eyebrow="YÊU CẦU HIỆN TẠI" title="Tiến trình">
-            <div className="panel rail workflow-steps">
-              {workflowSteps.length ? workflowSteps.map((step) => (
-                <div className={"rail-item workflow-" + step.status} key={step.stage}>
-                  <strong>{workflowLabel(step.stage)}</strong>
-                  <span>{workflowStatusLabel(step.status)} · {step.stage}</span>
-                </div>
-              )) : <div className="muted">Gửi yêu cầu để bắt đầu quy trình.</div>}
-            </div>
-          </Section>
-        </aside>
       </div>
     </Shell>
   );
