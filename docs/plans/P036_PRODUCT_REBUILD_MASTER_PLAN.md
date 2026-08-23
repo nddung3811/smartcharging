@@ -763,15 +763,15 @@ Thay business state trong RAM bằng repository bền vững mà không thay aut
 
 ### Tasks
 
-- [ ] `P1-01` Bật SQLAlchemy 2, Alembic và PostgreSQL driver.
-- [ ] `P1-02` Thêm database service vào Compose và config production-safe.
-- [ ] `P1-03` Tạo migration cho driver session, request, conversation, event, idempotency.
-- [ ] `P1-04` Tạo repository interfaces và SQL implementations.
-- [ ] `P1-05` Refactor Product service để inject repositories; không module-global mutable state.
-- [ ] `P1-06` Persist request/conversation/event trong transaction.
-- [ ] `P1-07` Thêm restart persistence test và concurrent write/version test.
-- [ ] `P1-08` Thêm migration upgrade/downgrade smoke test trên database disposable.
-- [ ] `P1-09` Định nghĩa explicit demo reset scope; reset không đồng nghĩa refresh.
+- [x] `P1-01` Bật SQLAlchemy 2, Alembic và PostgreSQL driver.
+- [x] `P1-02` Thêm database service vào Compose và config production-safe.
+- [x] `P1-03` Tạo migration cho driver session, request, conversation, event, idempotency.
+- [x] `P1-04` Tạo repository interfaces và SQL implementations.
+- [x] `P1-05` Tạo `DurableRequestService` inject `Database`; instance không giữ business state. Legacy `/api/product` singleton được giữ đúng compatibility window và sẽ bị UI/API v2 thay thế ở P2.
+- [x] `P1-06` Persist request/conversation/event trong transaction.
+- [x] `P1-07` Thêm restart persistence test và concurrent write/version test.
+- [x] `P1-08` Thêm migration upgrade/downgrade smoke test trên database disposable.
+- [x] `P1-09` Định nghĩa explicit demo reset scope; reset không đồng nghĩa refresh.
 
 ### Quality gate
 
@@ -784,6 +784,15 @@ Thay business state trong RAM bằng repository bền vững mà không thay aut
 
 - Giữ repository interface và optional in-memory adapter cho unit tests trong migration window.
 - Không xóa code path cũ trước khi parity tests đạt.
+
+### Phase completion record
+
+- Started at: `2026-08-24`
+- Completed at: pending checkpoint commit
+- Base commit: `ccf44a9`
+- Completion commit: pending checkpoint commit
+- Evidence IDs: `E-012` đến `E-016`
+- Remaining risks: PostgreSQL runtime check chưa chạy vì máy không có Docker/PostgreSQL daemon (`D-011`, `R-008`); bắt buộc chạy trong CI/release gate trước deploy.
 
 ## P2 — Request identity, lifecycle và refresh consistency
 
@@ -1229,6 +1238,28 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: P5/P8.
 - Status: Open.
 
+### D-011 — Máy thực thi không có PostgreSQL/Docker daemon
+
+- Date: `2026-08-24`.
+- Found during phase/task: P1-02/P1-08 integration verification.
+- Severity: Medium for local demo, High before deployment.
+- Evidence: `docker compose up -d postgres` không kết nối được `dockerDesktopLinuxEngine`; không có Docker Desktop, Podman, `psql` hoặc PostgreSQL service cục bộ.
+- Impact: migration/repository đã test SQLite nhưng PostgreSQL runtime dialect chưa được thực thi trên máy này.
+- Decision: không cài nền tảng container lớn ngoài scope; giữ PostgreSQL Compose/config và bắt buộc CI/release gate chạy migration + repository integration trên PostgreSQL trước deploy.
+- Plan change: P8/P9 CI gate; `R-008` tiếp tục Open.
+- Status: Open.
+
+### D-012 — Full-repository ruff baseline có lỗi ngoài P1
+
+- Date: `2026-08-24`.
+- Found during phase/task: P1 quality gate.
+- Severity: Low.
+- Evidence: 7 lỗi trong `scripts/log_manual.py`, M4 contracts/evaluation, example tool và ACN adapter; targeted persistence ruff pass.
+- Impact: không thể dùng `ruff check .` làm gate xanh cho P1 nếu chưa sửa baseline ngoài phase.
+- Decision: ghi baseline, không trộn cleanup không liên quan vào persistence checkpoint; xử lý ở P8.
+- Plan change: P8 quality cleanup.
+- Status: Open.
+
 ---
 
 ## 16. Decision log
@@ -1264,6 +1295,11 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-009` | 2026-08-24 | P0-05 | Chrome full-page capture at `1440×1000` and `390×844` | four verified Driver/Operator PNGs in `docs/ui_ux/baseline/p0/` | `4647135` + P0 docs |
 | `E-010` | 2026-08-24 | P0-06 | focused location regression repeated 5 times | `5/5 passed`, `13.06–13.41s`; prior flake not reproduced after full suite passed | `4647135` + P0 docs |
 | `E-011` | 2026-08-24 | P0 checkpoint | commit + staged-file audit | P0 contracts/baseline committed; no `.env`, Playwright report or test-result artifact staged | `b2b4dcf` |
+| `E-012` | 2026-08-24 | P1-03/P1-08 | `python -m pytest tests/test_product/test_product_persistence.py -q` | `7 passed`; includes Alembic up/down on disposable DB | P1 working tree |
+| `E-013` | 2026-08-24 | P1-04/P1-07 | restart, two-service, idempotency and optimistic-version tests | pass; two service instances share two durable requests and duplicate key returns one ID | P1 working tree |
+| `E-014` | 2026-08-24 | P1 quality | `python -m pytest -q` | `969 passed, 1 warning` in `407.98s` | P1 working tree |
+| `E-015` | 2026-08-24 | P1 quality | targeted ruff + `docker compose config --quiet` | pass | P1 working tree |
+| `E-016` | 2026-08-24 | P1 PostgreSQL check | `docker compose up -d postgres` + local runtime discovery | not run: no Docker/PostgreSQL daemon; mapped to `D-011`/`R-008` | no database mutation |
 
 ---
 
