@@ -51,6 +51,25 @@ export async function listDurableDriverRequests() {
   return Array.isArray(payload?.requests) ? payload.requests : [];
 }
 
+export async function setDurableDriverLocation(requestId, expectedVersion, values) {
+  return driverSessionApi(`/api/product/v2/driver/requests/${requestId}/location`, {
+    method: "POST",
+    headers: { "Idempotency-Key": newIdempotencyKey("location") },
+    body: JSON.stringify({ ...values, expected_version: expectedVersion }),
+  });
+}
+
+export async function waitForDurableOptimization(requestId, { timeoutMs = 5_000, intervalMs = 500 } = {}) {
+  const startedAt = Date.now();
+  let current = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}`);
+  while (["SUBMITTED", "OPTIMIZING", "REVALIDATING"].includes(current?.status)) {
+    if (Date.now() - startedAt >= timeoutMs) return current;
+    await new Promise((resolve) => globalThis.setTimeout(resolve, intervalMs));
+    current = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}`);
+  }
+  return current;
+}
+
 export async function resetDurableDriverDemo() {
   return driverSessionApi("/api/product/v2/driver/demo/reset", {
     method: "POST",

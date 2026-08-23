@@ -59,25 +59,26 @@ def test_driver_request_uuid_history_idempotency_and_operator_projection(client:
     ]
     operator = client.get("/api/product/v2/operator/requests")
     assert len(operator.json()["requests"]) == 2
+    created_version = first.json()["version"]
 
     selection = client.post(
         f"/api/product/v2/driver/requests/{first.json()['request_id']}/selection",
         headers={**headers, "Idempotency-Key": "select-station-one"},
-        json={"station_id": "station-c", "expected_version": 1},
+        json={"station_id": "station-c", "expected_version": created_version},
     )
     assert selection.status_code == 200
-    assert selection.json()["status"] == "SELECTION_SUBMITTED"
+    assert selection.json()["status"] == "REVALIDATING"
     assert selection.json()["projection"]["selection_intent"] == {"station_id": "station-c"}
     repeated_selection = client.post(
         f"/api/product/v2/driver/requests/{first.json()['request_id']}/selection",
         headers={**headers, "Idempotency-Key": "select-station-one"},
-        json={"station_id": "station-c", "expected_version": 1},
+        json={"station_id": "station-c", "expected_version": created_version},
     )
-    assert repeated_selection.json()["version"] == 2
+    assert repeated_selection.json()["version"] == created_version + 2
     stale_selection = client.post(
         f"/api/product/v2/driver/requests/{first.json()['request_id']}/selection",
         headers={**headers, "Idempotency-Key": "select-station-stale"},
-        json={"station_id": "station-b", "expected_version": 1},
+        json={"station_id": "station-b", "expected_version": created_version},
     )
     assert stale_selection.status_code == 409
 
@@ -95,6 +96,47 @@ def test_driver_cannot_read_another_session_request(client: TestClient) -> None:
         headers=second_headers,
     )
     assert response.status_code == 404
+
+
+def test_location_update_enqueues_new_run_and_event_polling_resumes_from_cursor(client: TestClient) -> None:
+    _, headers = create_session(client)
+    created = client.post(
+        "/api/product/v2/driver/requests",
+        headers={**headers, "Idempotency-Key": "create-location-one"},
+        json={"utterance": "Tìm trạm từ vị trí hiện tại"},
+    ).json()
+    location = client.post(
+        f"/api/product/v2/driver/requests/{created['request_id']}/location",
+        headers={**headers, "Idempotency-Key": "set-location-one"},
+        json={
+            "latitude": 21.012,
+            "longitude": 105.849,
+            "connector_type": "CCS2",
+            "required_energy_kwh": 11.2,
+            "max_power_kw": 36,
+            "energy_deadline_at": "2026-08-25T01:30:00+07:00",
+            "candidate_limit": 10,
+            "expected_version": created["version"],
+        },
+    )
+    assert location.status_code == 202
+    assert location.json()["status"] == "OPTIMIZING"
+    assert location.json()["projection"]["canonical_request"]["latitude"] == 21.012
+    events = client.get(
+        f"/api/product/v2/driver/requests/{created['request_id']}/events",
+        headers=headers,
+    ).json()
+    assert [event["event_type"] for event in events["events"]] == [
+        "REQUEST_SUBMITTED",
+        "OPTIMIZATION_QUEUED",
+        "LOCATION_UPDATED",
+    ]
+    resumed = client.get(
+        f"/api/product/v2/driver/requests/{created['request_id']}/events",
+        headers=headers,
+        params={"after_sequence": events["next_cursor"]},
+    ).json()
+    assert resumed == {"events": [], "next_cursor": events["next_cursor"]}
 
 
 def test_refresh_reads_and_explicit_reset_deletes_only_current_session(client: TestClient) -> None:

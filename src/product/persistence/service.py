@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from src.product.persistence.database import Database
+from src.product.persistence.optimization import OptimizationRepository
 from src.product.persistence.repositories import ProductRepository, RequestRecord
 
 
@@ -50,17 +51,41 @@ class DurableRequestService:
                 request_id=request_id,
                 driver_session_id=driver_session_id,
                 utterance=normalized_utterance,
+                status="SUBMITTED",
                 projection={"conversation": [{"role": "driver", "content": normalized_utterance}]},
             )
             repository.append_turn(request_id, role="driver", content=normalized_utterance)
+            event_id = str(uuid4())
             repository.append_event(
-                event_id=str(uuid4()),
+                event_id=event_id,
                 request_id=request_id,
                 event_type="REQUEST_SUBMITTED",
                 source="DRIVER",
                 payload={"version": record.version, "status": record.status},
             )
+            job = OptimizationRepository(session).enqueue(
+                request_id=request_id,
+                trigger_event_id=event_id,
+                reason="REQUEST_SUBMITTED",
+                deduplication_key=f"request:{request_id}:version:{record.version}",
+            )
+            projection = dict(record.projection)
+            projection["optimization"] = {"job_id": job.job_id, "status": job.status}
+            record = repository.update_request(
+                request_id,
+                expected_version=record.version,
+                status="OPTIMIZING",
+                projection=projection,
+            )
+            repository.append_event(
+                event_id=str(uuid4()),
+                request_id=request_id,
+                event_type="OPTIMIZATION_QUEUED",
+                source="PRODUCT",
+                payload={"job_id": job.job_id, "reason": job.reason, "version": record.version},
+            )
             response = self._payload(record)
+            response["optimization"] = {"job_id": job.job_id, "status": job.status}
             repository.remember_idempotent_response(
                 scope=scope,
                 idempotency_key=idempotency_key,
@@ -131,14 +156,30 @@ class DurableRequestService:
                 status="SELECTION_SUBMITTED",
                 projection=projection,
             )
+            selection_event_id = str(uuid4())
             repository.append_event(
-                event_id=str(uuid4()),
+                event_id=selection_event_id,
                 request_id=request_id,
                 event_type="DRIVER_SELECTION_SUBMITTED",
                 source="DRIVER",
                 payload={"station_id": station_id, "version": updated.version},
             )
+            job = OptimizationRepository(session).enqueue(
+                request_id=request_id,
+                trigger_event_id=selection_event_id,
+                reason="DRIVER_SELECTION_SUBMITTED",
+                deduplication_key=f"selection:{request_id}:version:{updated.version}:{station_id}",
+            )
+            projection = dict(updated.projection)
+            projection["optimization"] = {"job_id": job.job_id, "status": job.status}
+            updated = repository.update_request(
+                request_id,
+                expected_version=updated.version,
+                status="REVALIDATING",
+                projection=projection,
+            )
             response = self._payload(updated)
+            response["optimization"] = {"job_id": job.job_id, "status": job.status}
             repository.remember_idempotent_response(
                 scope=scope,
                 idempotency_key=idempotency_key,
@@ -146,6 +187,93 @@ class DurableRequestService:
                 response_payload=response,
             )
             return response
+
+    def set_location(
+        self,
+        *,
+        driver_session_id: str,
+        request_id: str,
+        expected_version: int,
+        location_request: dict[str, Any],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        fingerprint = self._fingerprint(
+            {
+                "driver_session_id": driver_session_id,
+                "request_id": request_id,
+                "expected_version": expected_version,
+                "location_request": location_request,
+            }
+        )
+        scope = f"set-location:{request_id}"
+        with self.database.transaction() as session:
+            repository = ProductRepository(session)
+            repeated = repository.get_idempotent_response(
+                scope=scope,
+                idempotency_key=idempotency_key,
+                request_fingerprint=fingerprint,
+            )
+            if repeated is not None:
+                return repeated
+            current = repository.get_request(request_id)
+            if current is None or current.driver_session_id != driver_session_id:
+                raise RequestAccessError("request not found")
+            event_id = str(uuid4())
+            optimization = OptimizationRepository(session)
+            optimization.supersede_pending_jobs(request_id=request_id, reason="LOCATION_UPDATED")
+            job = optimization.enqueue(
+                request_id=request_id,
+                trigger_event_id=event_id,
+                reason="LOCATION_UPDATED",
+                deduplication_key=f"location:{request_id}:version:{expected_version + 1}",
+            )
+            projection = dict(current.projection)
+            projection["canonical_request"] = dict(location_request)
+            projection["offers"] = []
+            projection["optimization"] = {"job_id": job.job_id, "status": job.status}
+            updated = repository.update_request(
+                request_id,
+                expected_version=expected_version,
+                status="OPTIMIZING",
+                projection=projection,
+            )
+            optimization.invalidate_current_offers(
+                request_id=request_id,
+                reason="LOCATION_UPDATED",
+            )
+            repository.append_event(
+                event_id=event_id,
+                request_id=request_id,
+                event_type="LOCATION_UPDATED",
+                source="DRIVER",
+                payload={"job_id": job.job_id, "version": updated.version},
+            )
+            response = self._payload(updated)
+            response["optimization"] = {"job_id": job.job_id, "status": job.status}
+            repository.remember_idempotent_response(
+                scope=scope,
+                idempotency_key=idempotency_key,
+                request_fingerprint=fingerprint,
+                response_payload=response,
+            )
+            return response
+
+    def list_events(self, *, after_sequence: int = 0, request_id: str | None = None) -> list[dict[str, Any]]:
+        with self.database.transaction() as session:
+            rows = ProductRepository(session).list_events(after_sequence=after_sequence)
+            return [
+                {
+                    "sequence": row.sequence,
+                    "event_id": row.event_id,
+                    "request_id": row.request_id,
+                    "event_type": row.event_type,
+                    "source": row.source,
+                    "payload": dict(row.payload),
+                    "occurred_at": row.occurred_at.isoformat(),
+                }
+                for row in rows
+                if request_id is None or row.request_id == request_id
+            ]
 
     def reset_driver_demo(self, driver_session_id: str) -> int:
         with self.database.transaction() as session:

@@ -44,35 +44,42 @@ export default function RequestPage() {
   const [loading, setLoading] = useState(true);
   const [stale, setStale] = useState(false);
   const [durableRequest, setDurableRequest] = useState(null);
+  const [durableEvents, setDurableEvents] = useState([]);
   const dataRef = useRef(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError(null);
     try {
-      const [next, persisted] = await Promise.all([
+      const [next, persisted, persistedEvents] = await Promise.all([
         productApi("/api/product/snapshot"),
         productApi(`/api/product/v2/operator/requests/${requestId}`).catch(() => null),
+        productApi("/api/product/v2/operator/events").catch(() => ({ events: [] })),
       ]);
       dataRef.current = next;
       setData(next);
       setDurableRequest(persisted);
+      setDurableEvents((persistedEvents.events || []).filter((event) => event.request_id === requestId));
       setStale(false);
     } catch (loadError) {
       setStale(Boolean(dataRef.current));
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải yêu cầu hiện hành.");
+      if (!silent) setError(loadError instanceof Error ? loadError.message : "Không thể tải yêu cầu hiện hành.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [requestId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const timer = globalThis.setInterval(() => load({ silent: true }), 2_000);
+    return () => globalThis.clearInterval(timer);
+  }, [load]);
 
   const legacyRequest = data?.requests?.find((item) => item.request_id === requestId);
   const request = legacyRequest || durableRequest;
   const durableOnly = Boolean(request && !legacyRequest);
   const operational = request?.current_operational_state;
-  const alternatives = request?.current_verified_alternatives || [];
+  const alternatives = request?.current_verified_alternatives || durableRequest?.projection?.offers || [];
   const authority = request?.authority_summary || {};
   const action = request ? driverAction(request) : request?.driver_action;
   const proposal = currentOperatorProposal(request);
@@ -81,12 +88,12 @@ export default function RequestPage() {
       .filter((work) => work.request_id === requestId)
       .map((work) => ({ ...work, station_id: station.id, current_minute: station.current_minute }))
   ));
-  const events = (data?.events || []).filter(
-    (event) => event.request_id === requestId,
-  );
+  const events = legacyRequest
+    ? (data?.events || []).filter((event) => event.request_id === requestId)
+    : durableEvents;
 
   return (
-    <Shell role="operator" onRefresh={load}>
+    <Shell role="operator" onRefresh={() => load()}>
       <div className="page-heading">
         <div>
           <span className="eyebrow">CHI TIẾT YÊU CẦU</span>
@@ -111,6 +118,57 @@ export default function RequestPage() {
               </div>
             </div>
           </Section>
+          {durableOnly && (
+            <>
+              <Section eyebrow="KẾT QUẢ TỐI ƯU ĐÃ LƯU" title={statusLabel(request.status)}>
+                <div className="grid">
+                  <div className="span-4 panel summary-item">
+                    <span className="eyebrow">TRẠNG THÁI</span>
+                    <strong>{statusLabel(request.status)}</strong>
+                    <small>Tự cập nhật mỗi 2 giây; tải lại trang không làm mất kết quả.</small>
+                  </div>
+                  <div className="span-4 panel summary-item">
+                    <span className="eyebrow">SNAPSHOT MẠNG</span>
+                    <strong>{request.projection?.optimization?.network_snapshot_version || unavailable}</strong>
+                    <small>Nguồn đầu vào cố định của lần tối ưu này.</small>
+                  </div>
+                  <div className="span-4 panel summary-item">
+                    <span className="eyebrow">THỜI GIAN XỬ LÝ</span>
+                    <strong>{request.projection?.optimization?.duration_ms ?? unavailable}{Number.isFinite(request.projection?.optimization?.duration_ms) ? " ms" : ""}</strong>
+                    <small>Đo tại worker, không phải thời gian chờ hiển thị.</small>
+                  </div>
+                </div>
+              </Section>
+              <Section eyebrow="PHƯƠNG ÁN HIỆN TẠI" title={`${alternatives.length} phương án`}>
+                <div className="offer-list">
+                  {alternatives.length ? alternatives.map((offer) => (
+                    <div className="offer" key={offer.offer_id || offer.station_id}>
+                      <div>
+                        <Status value={offer.status} />
+                        <h3>{offer.station?.name || offer.station_id}</h3>
+                        <div className="offer-meta">
+                          <span>{offer.station?.address || "Chưa có địa chỉ chi tiết"}</span>
+                          <span>{formatTravel(offer.travel_time_min ?? offer.travel_minutes)}</span>
+                          <span>{offer.power_kw ? `${offer.power_kw} kW` : "Công suất theo bằng chứng offer"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )) : <div className="panel muted">{request.status === "OPTIMIZING" ? "Worker đang đánh giá trên snapshot đã lưu." : "Chưa có phương án đã xác minh cho yêu cầu này."}</div>}
+                </div>
+              </Section>
+              <Section eyebrow="HOẠT ĐỘNG NGHIỆP VỤ" title={`${events.length} sự kiện đã lưu`}>
+                <div className="panel timeline">
+                  {[...events].reverse().slice(0, 12).map((event) => (
+                    <div className="timeline-row" key={event.event_id || event.id}>
+                      <time>{event.occurred_at ? new Date(event.occurred_at).toLocaleTimeString("vi-VN") : unavailable}</time>
+                      <span className="source">{authorityLabel(event.source)}</span>
+                      <span>{eventMessage({ ...event, type: event.event_type || event.type })}</span>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            </>
+          )}
           {!durableOnly && (
             <>
           <Section eyebrow="TÓM TẮT HIỆN TẠI" title="Nội dung cần chú ý lúc này">

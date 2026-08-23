@@ -750,6 +750,7 @@ class ProductDemoService:
         recommender: NetworkRecommender | None = None,
         owner: InMemoryAuthoritativeNetworkState | None = None,
         provider: GroundingProvider | None = None,
+        settings: RecommendationSettings | None = None,
     ) -> NormalE2EFlow:
         grounding_provider = provider or DeterministicGroundingProvider()
         if provider is None and os.getenv("P036_LLM_MODE", "deterministic").lower() == "live":
@@ -759,7 +760,7 @@ class ProductDemoService:
         return NormalE2EFlow.compose(
             grounding_provider,
             owner or self._owner,
-            RecommendationSettings(3, 5.0),
+            settings or RecommendationSettings(3, 5.0),
             recommender or self._recommender,
         )
 
@@ -1114,10 +1115,25 @@ class ProductDemoService:
         candidates = tuple((station_by_id[route.station_id], route) for route in sorted(
             routes, key=lambda route: (route.travel_time_min, route.road_distance_km, route.station_id)
         )[:candidate_limit])
+        evaluation_mode = os.getenv("P036_LOCATION_EVALUATION_MODE", "auto").strip().lower()
+        if evaluation_mode not in {"auto", "exact", "fast_simulation"}:
+            raise ValueError("P036_LOCATION_EVALUATION_MODE must be auto, exact, or fast_simulation")
+        use_fast_simulation = evaluation_mode == "fast_simulation" or (
+            evaluation_mode == "auto" and self.runtime_mode == "simulation"
+            and self._recommender is recommend_initial_network
+        )
+        evaluation_limit = len(candidates) if use_fast_simulation else min(
+            len(candidates), max(1, int(os.getenv("P036_LOCATION_INITIAL_EVALUATION_LIMIT", "4")))
+        )
+        evaluated_candidates = candidates[:evaluation_limit]
         current_minute = self._current_minute()
-        states = tuple(self._registry_runtime_state(station, connector_type, current_minute) for station, _ in candidates)
+        states = tuple(
+            self._registry_runtime_state(station, connector_type, current_minute)
+            for station, _ in evaluated_candidates
+        )
         travel = tuple(
-            StationTravelTime(station.station_id, route.travel_time_min) for station, route in candidates
+            StationTravelTime(station.station_id, route.travel_time_min)
+            for station, route in evaluated_candidates
         )
         travel_by_station = {item.station_id: item.travel_minutes for item in travel}
         station_ids = tuple(state.station.id for state in states)
@@ -1132,7 +1148,8 @@ class ProductDemoService:
             snapshot: NetworkSnapshotInput, request: InitialNetworkRequest, k: int
         ) -> NetworkRecommendationResult:
             nonlocal captured_result
-            captured_result = self._recommender(snapshot, request, k)
+            evaluator = self._deterministic_recommender if use_fast_simulation else self._recommender
+            captured_result = evaluator(snapshot, request, k)
             return captured_result
 
         workflow_result = self._normal_flow(
@@ -1143,6 +1160,10 @@ class ProductDemoService:
                 required_energy_kwh,
                 max_power_kw,
                 energy_deadline_minute,
+            ),
+            RecommendationSettings(
+                3,
+                float(os.getenv("P036_LOCATION_SOLVE_LIMIT_SECONDS", "2")),
             ),
         ).recommend(RecommendationTurnInput(request_id, "location-aware recommendation"))
         location_state = workflow_result.observed_state
@@ -1172,13 +1193,17 @@ class ProductDemoService:
             energy_deadline_minute,
             energy_deadline_minute - current_minute,
         )
+        evaluated_station_ids = {station.station_id for station, _ in evaluated_candidates}
         return {"request_id": request_id, "canonical_request": self._canonical_request_payload(item.canonical_request),
+                "evaluation_mode": "FAST_SIMULATION" if use_fast_simulation else "EXACT_SOLVER",
                 "candidate_count": len(candidates), "candidates": [
             {"station_id": station.station_id, "name": station.name, "address": station.address,
              "latitude": station.latitude, "longitude": station.longitude, "road_distance_km": route.road_distance_km,
              "travel_time_min": route.travel_time_min, "routing_source": route.routing_source,
              "provenance": station.provenance, "connector_provenance": station.connector_provenance,
-             "operational_state_provenance": "P036_SIMULATED"} for station, route in candidates
+             "operational_state_provenance": "P036_SIMULATED",
+             "evaluation_status": "EVALUATED" if station.station_id in evaluated_station_ids
+             else "CANDIDATE_NOT_EVALUATED_IN_INITIAL_BUDGET"} for station, route in candidates
         ], "offers": offers, "driver_location": {"latitude": latitude, "longitude": longitude}, "diagnostics": [item.station_id for item in result.diagnostics]}
 
     @staticmethod

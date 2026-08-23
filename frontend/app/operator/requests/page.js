@@ -7,8 +7,13 @@ import { productApi } from "../../../lib/api";
 
 const STATUS_LABELS = {
   REQUESTED: "Đã tiếp nhận",
+  SUBMITTED: "Đã tiếp nhận",
   OPTIMIZING: "Đang tìm phương án",
+  REVALIDATING: "Đang xác minh lại",
   OPTIONS_AVAILABLE: "Đã có phương án",
+  CLARIFICATION_REQUIRED: "Cần bổ sung thông tin",
+  NO_FEASIBLE_OPTION: "Chưa có phương án khả thi",
+  OPTIMIZATION_FAILED: "Dịch vụ tối ưu chưa phản hồi",
   ACTION_PROPOSAL_READY: "Chờ tài xế thực hiện",
 };
 
@@ -17,23 +22,27 @@ export default function OperatorRequestsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    if (!silent) setError("");
     try {
       const payload = await productApi("/api/product/v2/operator/requests");
       setRequests(Array.isArray(payload?.requests) ? payload.requests : []);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải hàng chờ yêu cầu.");
+      if (!silent) setError(loadError instanceof Error ? loadError.message : "Không thể tải hàng chờ yêu cầu.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const timer = globalThis.setInterval(() => load({ silent: true }), 2_000);
+    return () => globalThis.clearInterval(timer);
+  }, [load]);
 
   return (
-    <Shell role="operator" onRefresh={load} refreshDisabled={loading}>
+    <Shell role="operator" onRefresh={() => load()} refreshDisabled={loading}>
       <div className="page-heading">
         <div>
           <span className="eyebrow">HÀNG CHỜ ĐIỀU PHỐI</span>

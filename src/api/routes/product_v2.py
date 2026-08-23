@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 
-from src.api.schemas.product_v2 import CreateDriverRequest, ResetDriverDemo, SubmitDriverSelection
+from src.api.schemas.product_v2 import (
+    CreateDriverRequest,
+    ResetDriverDemo,
+    SetDriverLocation,
+    SubmitDriverSelection,
+)
 from src.product.persistence import DurableRequestService, database_from_url
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
 from src.product.persistence.service import RequestAccessError
@@ -90,6 +98,67 @@ def get_driver_request(request_id: str, authorization: str = Header(alias="Autho
     return request
 
 
+@router.post("/driver/requests/{request_id}/location", status_code=status.HTTP_202_ACCEPTED)
+def set_driver_location(
+    request_id: str,
+    request: SetDriverLocation,
+    authorization: str = Header(alias="Authorization"),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128),
+) -> dict:
+    session_id = driver_session_id(authorization)
+    payload = request.model_dump(mode="json", exclude={"expected_version"})
+    try:
+        return durable_request_service().set_location(
+            driver_session_id=session_id,
+            request_id=request_id,
+            expected_version=request.expected_version,
+            location_request=payload,
+            idempotency_key=idempotency_key,
+        )
+    except RequestAccessError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except (ConcurrentWriteError, IdempotencyConflictError) as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.get("/driver/requests/{request_id}/events")
+def list_driver_events(
+    request_id: str,
+    after_sequence: int = Query(default=0, ge=0),
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    session_id = driver_session_id(authorization)
+    if durable_request_service().get_driver_request(driver_session_id=session_id, request_id=request_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+    events = durable_request_service().list_events(after_sequence=after_sequence, request_id=request_id)
+    return {"events": events, "next_cursor": events[-1]["sequence"] if events else after_sequence}
+
+
+@router.get("/driver/requests/{request_id}/events/stream")
+def stream_driver_events(
+    request_id: str,
+    after_sequence: int = Query(default=0, ge=0),
+    authorization: str = Header(alias="Authorization"),
+) -> StreamingResponse:
+    session_id = driver_session_id(authorization)
+    if durable_request_service().get_driver_request(driver_session_id=session_id, request_id=request_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
+
+    async def stream():
+        cursor = after_sequence
+        while True:
+            events = durable_request_service().list_events(after_sequence=cursor, request_id=request_id)
+            if events:
+                for event in events:
+                    cursor = event["sequence"]
+                    yield f"id: {cursor}\nevent: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+            else:
+                yield ": keep-alive\n\n"
+            await asyncio.sleep(1)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
 @router.post("/driver/requests/{request_id}/selection")
 def submit_driver_selection(
     request_id: str,
@@ -133,6 +202,12 @@ def get_operator_request(request_id: str) -> dict:
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     return request
+
+
+@router.get("/operator/events")
+def list_operator_events(after_sequence: int = Query(default=0, ge=0)) -> dict:
+    events = durable_request_service().list_events(after_sequence=after_sequence)
+    return {"events": events, "next_cursor": events[-1]["sequence"] if events else after_sequence}
 
 
 @router.get("/stations")

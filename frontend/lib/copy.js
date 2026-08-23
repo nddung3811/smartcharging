@@ -14,6 +14,11 @@ const statusLabels = {
   RECOVERY_REQUIRED: "Cần xử lý gián đoạn",
   OPTIONS_AVAILABLE: "Có phương án để xem xét",
   REQUESTED: "Đã gửi yêu cầu",
+  SUBMITTED: "Đã tiếp nhận",
+  OPTIMIZING: "Đang tối ưu",
+  REVALIDATING: "Đang xác minh lại",
+  NO_FEASIBLE_OPTION: "Chưa có phương án khả thi",
+  OPTIMIZATION_FAILED: "Chưa thể tính phương án",
   CLARIFICATION_REQUIRED: "Cần làm rõ",
   PASS: "Đạt",
   WAITING: "Đang chờ",
@@ -62,6 +67,10 @@ const eventMessages = {
   VERIFIED_ALTERNATIVE: "Đã có phương án thay thế mới được xác minh.",
   FRESH_ACCEPTANCE_REQUIRED: "Cần tài xế xác nhận lại trước khi xác minh lại trạng thái.",
   GROUNDED_EXPLANATION: "Trợ lý đã tạo giải thích dựa trên bằng chứng hiện tại.",
+  OPTIMIZATION_QUEUED: "Yêu cầu đã được đưa vào hàng chờ tối ưu.",
+  LOCATION_UPDATED: "Vị trí và nhu cầu sạc đã được cập nhật.",
+  OPTIMIZATION_COMPLETED: "Lần tối ưu đã hoàn tất và kết quả đã được lưu.",
+  OPTIMIZATION_FAILED: "Dịch vụ tính phương án chưa phản hồi; yêu cầu vẫn được lưu để thử lại.",
 };
 
 export function statusLabel(value) {
@@ -94,7 +103,7 @@ export function authorityDescription(source) {
 }
 
 export function authorityLabel(source) {
-  return ({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý" })[source]
+  return ({ RUNTIME: "Vận hành", VERIFIER: "Kiểm chứng", WORKFLOW: "Quy trình", AGENT: "Trợ lý", PRODUCT: "Hệ thống", OPTIMIZER: "Bộ tối ưu", DRIVER: "Tài xế" })[source]
     || source
     || unavailable;
 }

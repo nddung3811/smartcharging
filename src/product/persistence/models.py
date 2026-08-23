@@ -130,3 +130,94 @@ class StationCatalogRow(Base):
     config_src: Mapped[str | None] = mapped_column(Text, nullable=True)
     connector_provenance: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     operational_status: Mapped[str] = mapped_column(String(40), nullable=False, default="TELEMETRY_UNKNOWN")
+
+
+class OptimizationJobRow(Base):
+    __tablename__ = "optimization_jobs"
+    __table_args__ = (
+        UniqueConstraint("deduplication_key", name="uq_optimization_jobs_deduplication_key"),
+        Index("ix_optimization_jobs_claim", "status", "available_at", "created_at"),
+    )
+
+    job_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    request_id: Mapped[str] = mapped_column(
+        ForeignKey("product_requests.request_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    trigger_event_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    reason: Mapped[str] = mapped_column(String(80), nullable=False)
+    deduplication_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="QUEUED")
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    input_snapshot_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class OptimizationRunRow(Base):
+    __tablename__ = "optimization_runs"
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("optimization_jobs.job_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str] = mapped_column(
+        ForeignKey("product_requests.request_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    trigger_reason: Mapped[str] = mapped_column(String(80), nullable=False)
+    network_snapshot_version: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    objective_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    solver_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class RecommendationOfferRow(Base):
+    __tablename__ = "recommendation_offers"
+    __table_args__ = (
+        UniqueConstraint("optimization_run_id", "request_id", "station_id", name="uq_offer_run_request_station"),
+        Index("ix_recommendation_offers_current", "request_id", "invalidated_at", "rank"),
+    )
+
+    offer_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    optimization_run_id: Mapped[str] = mapped_column(
+        ForeignKey("optimization_runs.run_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str] = mapped_column(
+        ForeignKey("product_requests.request_id", ondelete="CASCADE"), nullable=False
+    )
+    station_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    charger_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    source_version: Mapped[str] = mapped_column(String(160), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invalidation_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class PolicyRunResultRow(Base):
+    __tablename__ = "policy_run_results"
+    __table_args__ = (
+        UniqueConstraint("optimization_run_id", "policy_id", name="uq_policy_result_run_policy"),
+    )
+
+    result_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    optimization_run_id: Mapped[str] = mapped_column(
+        ForeignKey("optimization_runs.run_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    network_snapshot_version: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    policy_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    policy_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    request_denominator: Mapped[int] = mapped_column(Integer, nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

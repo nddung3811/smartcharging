@@ -1,8 +1,10 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field, StrictInt
 
-from src.api.schemas.product import ProductModel
+from src.api.schemas.product import ApiFloat, ProductModel
+from src.domain.charging import ConnectorType
 
 
 class CreateDriverRequest(ProductModel):
@@ -15,4 +17,15 @@ class ResetDriverDemo(ProductModel):
 
 class SubmitDriverSelection(ProductModel):
     station_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._-]*", max_length=80)
+    expected_version: StrictInt = Field(ge=1)
+
+
+class SetDriverLocation(ProductModel):
+    latitude: ApiFloat = Field(ge=-90, le=90)
+    longitude: ApiFloat = Field(ge=-180, le=180)
+    connector_type: ConnectorType
+    required_energy_kwh: ApiFloat = Field(gt=0)
+    max_power_kw: ApiFloat = Field(gt=0)
+    energy_deadline_at: datetime
+    candidate_limit: StrictInt = Field(default=10, ge=1, le=10)
     expected_version: StrictInt = Field(ge=1)

@@ -26,6 +26,8 @@ import {
   driverSessionApi,
   listDurableDriverRequests,
   resetDurableDriverDemo,
+  setDurableDriverLocation,
+  waitForDurableOptimization,
 } from "../../lib/driver-session";
 import {
   agentMessageForResponse,
@@ -113,6 +115,8 @@ export default function DriverPage() {
       ]);
       if (sequence !== requestSequence.current) return;
       const latestDurable = requestHistory.at(-1) || null;
+      const persistedOffers = latestDurable?.projection?.offers || [];
+      const persistedLocation = latestDurable?.projection?.location_result || null;
       setRequestHistory(requestHistory);
       const currentRequest = snapshot.request?.request_id === latestDurable?.request_id
         ? snapshot.request
@@ -122,9 +126,15 @@ export default function DriverPage() {
       setData({
         ...snapshot,
         request: currentRequest,
-        offers: currentRequest === snapshot.request ? snapshot.offers : [],
+        offers: latestDurable ? persistedOffers : (currentRequest === snapshot.request ? snapshot.offers : []),
       });
-      if (!currentRequest) {
+      if (persistedLocation) {
+        setLocationResult({ ...persistedLocation, offers: persistedOffers });
+        setSelectedMapStationId(persistedOffers[0]?.station_id || null);
+      } else if (!currentRequest) {
+        setLocationResult(null);
+        setSelectedMapStationId(null);
+      } else if (latestDurable) {
         setLocationResult(null);
         setSelectedMapStationId(null);
       }
@@ -166,6 +176,34 @@ export default function DriverPage() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!activeRequestId || !["SUBMITTED", "OPTIMIZING", "REVALIDATING"].includes(durableRequest?.status)) return undefined;
+    let cancelled = false;
+    const syncPersistedResult = async () => {
+      try {
+        const persisted = await driverSessionApi(`/api/product/v2/driver/requests/${activeRequestId}`);
+        if (cancelled) return;
+        const persistedOffers = persisted.projection?.offers || [];
+        setDurableRequest(persisted);
+        setRequestHistory((current) => current.map((item) => (
+          item.request_id === persisted.request_id ? persisted : item
+        )));
+        setData((previous) => ({ ...(previous || {}), request: persisted, offers: persistedOffers }));
+        if (persisted.projection?.location_result) {
+          setLocationResult({ ...persisted.projection.location_result, offers: persistedOffers });
+          setSelectedMapStationId((current) => current || persistedOffers[0]?.station_id || null);
+        }
+      } catch {
+        // The explicit refresh/error path remains responsible for user-facing transport errors.
+      }
+    };
+    const timer = globalThis.setInterval(syncPersistedResult, 2_000);
+    return () => {
+      cancelled = true;
+      globalThis.clearInterval(timer);
+    };
+  }, [activeRequestId, durableRequest?.status]);
 
   async function submitChat(utterance, { appendUser = true } = {}) {
     const visibleUtterance = String(utterance || "").trim();
@@ -287,25 +325,38 @@ export default function DriverPage() {
       setActiveRequestId(durable.request_id);
       setDurableRequest(durable);
       setRequestHistory((current) => [...current.filter((item) => item.request_id !== durable.request_id), durable]);
-      const result = await productApi("/api/product/driver/location-recommendations", {
-        method: "POST",
-        body: JSON.stringify({
-          request_id: durable.request_id,
-          latitude: location.latitude,
-          longitude: location.longitude,
-          connector_type: derived.connector_type,
-          required_energy_kwh: derived.required_energy_kwh,
-          max_power_kw: derived.max_charge_power_kw,
-          energy_deadline_at: energyDeadlineAt,
-          candidate_limit: 10,
-        }),
+      const queued = await setDurableDriverLocation(durable.request_id, durable.version, {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        connector_type: derived.connector_type,
+        required_energy_kwh: derived.required_energy_kwh,
+        max_power_kw: derived.max_charge_power_kw,
+        energy_deadline_at: energyDeadlineAt,
+        candidate_limit: 10,
       });
-      const snapshot = await productApi("/api/product/snapshot");
+      setDurableRequest(queued);
+      const persisted = await waitForDurableOptimization(durable.request_id);
       if (sequence !== requestSequence.current) return;
-      setData(snapshot);
+      const result = {
+        ...(persisted.projection?.location_result || {}),
+        offers: persisted.projection?.offers || [],
+      };
+      setDurableRequest(persisted);
+      setRequestHistory((current) => current.map((item) => (
+        item.request_id === persisted.request_id ? persisted : item
+      )));
+      setData((previous) => ({
+        ...(previous || {}),
+        request: persisted,
+        offers: result.offers,
+      }));
       setLocationResult(result);
       setSelectedMapStationId(result.offers?.[0]?.station_id || null);
-      appendMessage("agent", `P-036 đã đánh giá ${result.candidate_count} trạm theo thời gian di chuyển đường bộ và chỉ hiển thị phương án đã kiểm tra khả năng phục vụ.`, "response");
+      if (persisted.status === "OPTIMIZING") {
+        appendMessage("agent", "Yêu cầu đã được lưu và vẫn đang tối ưu. Kết quả sẽ tiếp tục cập nhật từ trạng thái đã lưu.", "response");
+      } else {
+        appendMessage("agent", `P-036 đã đánh giá ${result.candidate_count || 0} trạm theo thời gian di chuyển đường bộ và chỉ hiển thị phương án đã kiểm tra khả năng phục vụ.`, "response");
+      }
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
@@ -420,9 +471,11 @@ export default function DriverPage() {
     if (!selected) return;
     setActiveRequestId(selected.request_id);
     setDurableRequest(selected);
-    setLocationResult(null);
-    setSelectedMapStationId(null);
-    setData((previous) => ({ ...(previous || {}), request: selected, offers: [] }));
+    const persistedOffers = selected.projection?.offers || [];
+    const persistedLocation = selected.projection?.location_result || null;
+    setLocationResult(persistedLocation ? { ...persistedLocation, offers: persistedOffers } : null);
+    setSelectedMapStationId(persistedOffers[0]?.station_id || null);
+    setData((previous) => ({ ...(previous || {}), request: selected, offers: persistedOffers }));
     const transcript = Array.isArray(selected.projection?.conversation)
       ? selected.projection.conversation
       : [{ role: "driver", content: selected.utterance }];

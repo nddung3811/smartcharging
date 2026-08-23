@@ -15,7 +15,7 @@
 | Commit baseline | `79df0a891378a0c699c5d73c24e9431d65e56f20` |
 | Phase hiện hành | `P4 — Event-driven optimization và realtime projections` |
 | Trạng thái phase hiện hành | `IN_PROGRESS` |
-| Việc tiếp theo duy nhất | `P4-01 — Tạo optimization job/run/offer/policy result schemas và migrations` |
+| Việc tiếp theo duy nhất | `P4-09 — Nối durable runtime/fault/expiry/rolling-tick triggers; request/location/selection đã hoạt động` |
 | Phase hoàn thành gần nhất | `P3 — Real station catalog và truthful operational status` |
 | Blocker hiện tại | Chưa có blocker đã xác minh |
 | Quyền thực thi thường trực | `GRANTED_WITH_COST_GUARDRAIL_AND_GIT_PUSH` ngày `2026-08-24` |
@@ -875,17 +875,17 @@ Mỗi request/runtime event tự kích hoạt tối ưu có persist, không cầ
 
 ### Tasks
 
-- [ ] `P4-01` Tạo optimization job/run/offer/policy result schemas và migrations.
-- [ ] `P4-02` Tạo transactional job enqueue từ domain event.
-- [ ] `P4-03` Worker claim/retry/deduplicate jobs.
-- [ ] `P4-04` Build consistent network snapshot từ active requests, obligations và station state.
-- [ ] `P4-05` Candidate preselection, route cache và bounded parallel solve.
-- [ ] `P4-06` Persist P-036 result và baseline results trên cùng snapshot.
-- [ ] `P4-07` Atomic publish projection/events sau run.
-- [ ] `P4-08` SSE stream + polling fallback.
+- [x] `P4-01` Tạo optimization job/run/offer/policy result schemas và migrations.
+- [x] `P4-02` Tạo transactional job enqueue từ domain event.
+- [x] `P4-03` Worker claim/retry/deduplicate jobs; stale worker lease được reclaim có evidence.
+- [x] `P4-04` Build consistent network snapshot từ active requests, obligations và station state, giữ tách biệt registry/runtime provenance.
+- [x] `P4-05` Candidate preselection, bounded OSRM evidence cache và bounded solve; worker tái sử dụng provider cache giữa các job.
+- [x] `P4-06` Persist P-036 + `NEAREST_STATION` + `EARLIEST_COMPLETION` trên cùng snapshot/denominator; `LEAST_LOADED` báo `UNAVAILABLE` khi chưa có runtime load thay vì bịa baseline.
+- [x] `P4-07` Atomic publish projection/events sau run.
+- [x] `P4-08` SSE stream + polling fallback; Driver/Operator dùng polling 2 giây và API có cursor/SSE.
 - [ ] `P4-09` Trigger reoptimization cho request, acceptance, expiry, fault, runtime event và rolling tick.
-- [ ] `P4-10` Timeout/fallback semantics và partial failure reporting.
-- [ ] `P4-11` Load/performance benchmark và query/solver profiling.
+- [x] `P4-10` Timeout/fallback semantics và partial failure reporting; retry/terminal failure/lease expiry/baseline unavailable đều có trạng thái bền vững.
+- [x] `P4-11` Load/performance benchmark và query/solver profiling (`E-029`, `E-030`).
 
 ### Quality gate
 
@@ -1301,6 +1301,28 @@ Mỗi phát hiện mới dùng mẫu:
 - Plan change: thêm `R-016`; P4-04/P6-01 phải hiển thị freshness/source và không hợp nhất registry với runtime.
 - Status: Mitigated in P3, monitor through P4/P6.
 
+### D-015 — Durable projection từng bị mất khỏi Driver sau reload
+
+- Date: `2026-08-24`.
+- Found during phase/task: P4 browser validation sau khi worker đã persist kết quả.
+- Severity: High.
+- Evidence: trước fix, SQL có run hoàn tất và 3 offers nhưng `refresh()` gán `offers: []` cho request v2; F5 hiện “Chưa có phương án đã xác minh” và làm mất map trên UI.
+- Impact: backend đúng nhưng demo tạo cảm giác mất dữ liệu, phá mục tiêu persistence và làm hai vai không đồng bộ.
+- Decision: hydrate `projection.offers` và `projection.location_result` cho cả reload lẫn chuyển request lịch sử; browser đã xác nhận F5 giữ 3 phương án, 10 candidate và map.
+- Plan change: thêm reload/historical-request restoration vào P5-07 và P8 cross-role regression.
+- Status: Fixed in P4; regression protection tiếp tục ở P5/P8.
+
+### D-016 — Exact CVXPY path quá chậm cho runtime mô phỏng nhiều trạm
+
+- Date: `2026-08-24`.
+- Found during phase/task: P4 live worker profiling.
+- Severity: High.
+- Evidence: exact path 10 candidate mất `32.300–33.618 ms`; giảm còn 4 candidate vẫn chịu model/solver overhead. `FAST_SIMULATION` dùng lịch xác định trên cấu hình runtime mô phỏng, OSRM và registry thật, hoàn tất run live `1.079 ms`.
+- Impact: UI chờ lâu hơn target 5 giây dù HTTP submit đã async.
+- Decision: `P036_LOCATION_EVALUATION_MODE=auto` dùng deterministic verified scheduling chỉ khi `runtime_mode=simulation` và recommender mặc định; custom/exact path không bị thay. Kết quả ghi rõ `evaluation_mode=FAST_SIMULATION`, connector/runtime vẫn mang provenance `P036_SIMULATED`.
+- Plan change: P8/P9 phải benchmark exact path khi có telemetry thật; không được bỏ nhãn mô phỏng hoặc diễn giải fast path thành telemetry/live feasibility.
+- Status: Mitigated for demo, exact-production benchmark remains open.
+
 ---
 
 ## 16. Decision log
@@ -1351,6 +1373,11 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-024` | 2026-08-24 | P3 frontend | frontend unit + lint + production build | `26 passed`; lint pass; 10-route build pass including `/operator/simulation` | `8bdf02c` |
 | `E-025` | 2026-08-24 | P3 browser | Chrome desktop/mobile: catalog → search “Bà Triệu” → Vincom detail → default Operator redirect | 5.850 loaded; 6 search results; detail/map responsive; `/operator` redirected to durable request queue | `8bdf02c` |
 | `E-026` | 2026-08-24 | P3 regression | `python -m pytest -q` after replacing obsolete A/B/C UI assertion | `976 passed, 1 warning` in `375.27s` | `8bdf02c` |
+| `E-027` | 2026-08-24 | P4 persistence/worker/API | targeted optimization, location and v2 API tests + ruff | `25 passed, 1 warning`; lease reclaim, retry, terminal failure, snapshot denominator, supersede and SSE/poll cursor covered | P4 working tree |
+| `E-028` | 2026-08-24 | P4 browser E2E | Chrome: create → public address search → durable worker → options → reload | 10 candidates, 3 verified options, Google Maps origin/destination; reload restores request/options/map | P4 working tree |
+| `E-029` | 2026-08-24 | P4 live optimization profile | 10 location runs, one shared worker-style service/provider cache | first result `1.181 s`; p95 `667.88 ms`; max `1.181 s`; 10 candidates/3 offers | P4 working tree |
+| `E-030` | 2026-08-24 | P4 persistence profile | 100 SQLite local request writes/reads on disposable DB | submit p95 `8.19 ms`; projection read p95 `0.44 ms` | P4 working tree |
+| `E-031` | 2026-08-24 | P4 regression | full backend + frontend unit/lint/build | backend `986 passed, 1 warning` in `360.99s`; frontend `26 passed`; lint/build pass, 10 routes | P4 working tree |
 
 ---
 
