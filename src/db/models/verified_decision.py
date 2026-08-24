@@ -98,6 +98,52 @@ class VerifiedOffer(Base):
         return int(value) if value is not None else None
 
     @property
+    def canonical_rank(self) -> int | None:
+        value = self.economics.get("canonical_rank")
+        return int(value) if value is not None else None
+
+    @property
+    def optimization_status(self) -> str | None:
+        value = self.solver_payload.get("offer", {}).get("optimization_status")
+        return str(value) if value is not None else None
+
+    @property
+    def verification_status(self) -> str | None:
+        value = self.solver_payload.get("offer", {}).get("verification_status")
+        return str(value) if value is not None else None
+
+    @property
+    def highest_proven_stage(self) -> str | None:
+        value = self.solver_payload.get("offer", {}).get("highest_proven_stage")
+        return str(value) if value is not None else None
+
+    @property
+    def evidence_refs(self) -> list[str]:
+        records = self.evidence_payload.get("grounded_message", {}).get("evidence_refs", [])
+        refs: list[str] = []
+        for record in records if isinstance(records, list) else []:
+            value = record.get("evidence_id") if isinstance(record, dict) else None
+            if value:
+                refs.append(str(value))
+        return refs
+
+    @property
+    def diagnostic_reasons(self) -> list[str]:
+        records = self.evidence_payload.get("grounded_message", {}).get(
+            "supporting_evidence", []
+        )
+        reasons: list[str] = []
+        for record in records if isinstance(records, list) else []:
+            fields = record.get("factual_fields", []) if isinstance(record, dict) else []
+            for field in fields if isinstance(fields, list) else []:
+                if not isinstance(field, dict) or field.get("name") != "reason_code":
+                    continue
+                value = str(field.get("value") or "")
+                if value and value != "NONE" and value not in reasons:
+                    reasons.append(value)
+        return reasons
+
+    @property
     def currency(self) -> str:
         return str(self.economics.get("currency") or "VND")
 
@@ -105,6 +151,30 @@ class VerifiedOffer(Base):
     def connector_max_power_kw(self) -> Decimal | None:
         value = self.solver_payload.get("connector_max_power_kw")
         return Decimal(str(value)) if value is not None else None
+
+    @property
+    def requested_energy_kwh(self) -> Decimal | None:
+        value = self.solver_payload.get("requested_energy_kwh")
+        return Decimal(str(value)) if value is not None else None
+
+    @property
+    def verified_energy_kwh(self) -> Decimal | None:
+        value = self.solver_payload.get("verified_energy_kwh")
+        return Decimal(str(value)) if value is not None else None
+
+    @property
+    def requested_target_soc(self) -> Decimal | None:
+        value = self.solver_payload.get("requested_target_soc")
+        return Decimal(str(value)) if value is not None else None
+
+    @property
+    def expected_final_soc(self) -> Decimal | None:
+        value = self.solver_payload.get("expected_final_soc")
+        return Decimal(str(value)) if value is not None else None
+
+    @property
+    def is_partial_fulfillment(self) -> bool:
+        return self.solver_payload.get("is_partial_fulfillment") is True
 
 
 class VerifiedActionProposal(Base):

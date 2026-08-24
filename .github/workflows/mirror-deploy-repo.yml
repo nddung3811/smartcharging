@@ -1,0 +1,110 @@
+name: Mirror deployment repository
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-production
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    runs-on: self-hosted
+
+    steps:
+      - name: Resolve source commit
+        id: source
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: source
+
+      - name: Checkout deployment repository
+        uses: actions/checkout@v4
+        with:
+          repository: photienanh/P-036-deploy
+          token: ${{ secrets.DEPLOY_REPO_TOKEN }}
+          ref: main
+          path: deployment
+
+      - name: Mirror deployable files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --include='.env.example' \
+            --include='.env.ec2.example' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='.agents/' \
+            --exclude='.ai-log/' \
+            --exclude='.claude/' \
+            --exclude='.codex/' \
+            --exclude='.cursor/' \
+            --exclude='.gemini/' \
+            --exclude='eval/' \
+            --exclude='presentation/' \
+            --exclude='scripts/' \
+            --exclude='JOURNAL.md' \
+            --exclude='README_boilerplate.md' \
+            --exclude='WORKLOG.md' \
+            --exclude='SKILLS.md' \
+            --exclude='.venv/' \
+            --exclude='venv/' \
+            --exclude='node_modules/' \
+            --exclude='.next/' \
+            --exclude='__pycache__/' \
+            --exclude='.pytest_cache/' \
+            --exclude='.ruff_cache/' \
+            --exclude='artifacts/' \
+            source/ deployment/
+
+      - name: Commit and push mirrored source
+        working-directory: deployment
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -Eeuo pipefail
+
+          git config user.name "P-036 mirror bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No deployment changes to mirror"
+            exit 0
+          fi
+
+          git commit -m "Mirror P-036 ${SOURCE_SHA}"
+          git push origin main

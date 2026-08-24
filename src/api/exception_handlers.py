@@ -14,8 +14,11 @@ from src.services.base import (
     ConflictError,
     ForbiddenError,
     InvalidStateError,
+    ProvenInfeasibleError,
     ResourceNotFoundError,
+    RevalidationRequiredError,
     ServiceError,
+    StaleDecisionError,
     VerificationUnresolvedError,
 )
 
@@ -27,6 +30,9 @@ STATUS_BY_EXCEPTION: dict[type[ServiceError], int] = {
     InvalidStateError: status.HTTP_409_CONFLICT,
     BusinessRuleError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     VerificationUnresolvedError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    ProvenInfeasibleError: status.HTTP_409_CONFLICT,
+    StaleDecisionError: status.HTTP_409_CONFLICT,
+    RevalidationRequiredError: status.HTTP_409_CONFLICT,
 }
 
 

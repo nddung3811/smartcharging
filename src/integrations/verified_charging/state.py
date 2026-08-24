@@ -120,12 +120,13 @@ class PostgreSQLVerifiedStateAdapter:
         )
         # Adapt breadth to the remaining decision window. Urgent requests avoid
         # spending their entire budget on alternatives; requests with enough
-        # slack expose up to the configured Top-K choices.
+        # slack evaluate up to the configured candidate breadth. The M3
+        # coordinator independently truncates verified results to Top-K, so
+        # evaluating five stations does not expose five choices to the user.
         slack_minutes = max(0, _minute(request.departure_time) - current_minute)
         adaptive_limit = _adaptive_candidate_limit(
             slack_minutes,
             settings.verified_candidate_station_limit,
-            settings.verified_top_k,
         )
         selected = covered[:adaptive_limit]
         if preferred is not None and preferred not in selected:
@@ -365,9 +366,8 @@ def _minute(value: datetime) -> int:
 def _adaptive_candidate_limit(
     slack_minutes: int,
     configured_limit: int,
-    top_k: int,
 ) -> int:
-    maximum = max(1, min(configured_limit, top_k))
+    maximum = max(1, configured_limit)
     if slack_minutes <= 15:
         return 1
     if slack_minutes <= 45:

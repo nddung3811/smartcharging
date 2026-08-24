@@ -350,7 +350,7 @@ class ChargingSessionService:
                     "started_at": moment if starts_now else None,
                     "start_soc": request.current_soc,
                     "current_soc": request.current_soc,
-                    "target_soc": request.target_soc,
+                    "target_soc": schedule.expected_final_soc,
                     "current_power_kw": power,
                     "last_meter_value_kwh": Decimal("0"),
                     "last_meter_at": moment if starts_now else None,
