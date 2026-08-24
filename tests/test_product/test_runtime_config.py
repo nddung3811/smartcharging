@@ -23,6 +23,7 @@ def test_production_configuration_accepts_explicit_private_dependencies(monkeypa
     monkeypatch.setenv("P036_OSRM_BASE_URL", "http://osrm:5000/")
     monkeypatch.setenv("P036_GEOCODER_BASE_URL", "http://geocoder:8080/")
     monkeypatch.setenv("P036_OPERATOR_PASSWORD", "a-strong-operator-password")
+    monkeypatch.setenv("P036_OPERATOR_USERNAME", "operator@example.com")
 
     config = RuntimeConfig.from_environment()
     config.validate()
@@ -40,6 +41,7 @@ def test_live_llm_requires_credential_in_production(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("P036_OSRM_BASE_URL", "http://osrm:5000")
     monkeypatch.setenv("P036_GEOCODER_BASE_URL", "http://geocoder:8080")
     monkeypatch.setenv("P036_OPERATOR_PASSWORD", "a-strong-operator-password")
+    monkeypatch.setenv("P036_OPERATOR_USERNAME", "operator@example.com")
     monkeypatch.setenv("P036_CONVERSATION_LLM_ENABLED", "true")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 

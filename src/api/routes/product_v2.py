@@ -14,6 +14,8 @@ from src.api.schemas.product_v2 import (
     ContinueDriverConversation,
     ContinueOperatorConversation,
     CreateDriverRequest,
+    DriverLogin,
+    DriverRegistration,
     ExplainDriverOffer,
     OperatorLogin,
     ResetDriverDemo,
@@ -35,14 +37,17 @@ from src.product.explanations import (
 )
 from src.product.operator_auth import InvalidOperatorTokenError, OperatorTokenSigner, operator_auth_enabled
 from src.product.persistence import DurableRequestService, database_from_url
+from src.product.persistence.accounts import AccountConflictError, AccountService, InvalidCredentialsError
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
 from src.product.persistence.service import RequestAccessError
 from src.product.persistence.station_catalog import StationCatalogRepository
-from src.product.session_tokens import AnonymousSessionSigner, InvalidSessionTokenError
+from src.product.session_tokens import AnonymousSessionSigner, DriverAccountSessionSigner, InvalidSessionTokenError
 
 router = APIRouter(prefix="/api/product/v2", tags=["product-v2"])
 
 DEVELOPMENT_SIGNING_KEY = "p036-development-session-signing-key-change-me"
+DEVELOPMENT_OPERATOR_USERNAME = "operator@p036.local"
+DEVELOPMENT_OPERATOR_PASSWORD = "P036-demo-operator!"
 
 
 def _compact_operator_request(request: dict) -> dict:
@@ -74,6 +79,10 @@ def durable_request_service() -> DurableRequestService:
     return DurableRequestService(database_from_url(database_url, app_env=app_env))
 
 
+def account_service() -> AccountService:
+    return AccountService(durable_request_service().database)
+
+
 @lru_cache
 def anonymous_session_signer() -> AnonymousSessionSigner:
     app_env = os.getenv("APP_ENV", "development").strip().lower()
@@ -83,14 +92,31 @@ def anonymous_session_signer() -> AnonymousSessionSigner:
     return AnonymousSessionSigner.from_text(signing_key or DEVELOPMENT_SIGNING_KEY)
 
 
+@lru_cache
+def driver_account_session_signer() -> DriverAccountSessionSigner:
+    secret = os.getenv("P036_SESSION_SIGNING_KEY") or DEVELOPMENT_SIGNING_KEY
+    ttl_seconds = min(max(int(os.getenv("P036_DRIVER_SESSION_TTL_SECONDS", "28800")), 300), 86_400)
+    return DriverAccountSessionSigner.from_text(secret, ttl_seconds=ttl_seconds)
+
+
 def driver_session_id(authorization: str = Header(alias="Authorization")) -> str:
     scheme, separator, token = authorization.partition(" ")
     if not separator or scheme.casefold() != "bearer":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="anonymous session token required")
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    allow_anonymous = os.getenv("P036_ALLOW_ANONYMOUS_DRIVER", "true" if app_env == "test" else "false").lower() == "true"
     try:
-        return anonymous_session_signer().verify(token)
-    except InvalidSessionTokenError as error:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
+        session_id = driver_account_session_signer().verify(token)
+        if account_service().driver_for_session(session_id) is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="driver account required")
+        return session_id
+    except InvalidSessionTokenError:
+        if allow_anonymous:
+            try:
+                return anonymous_session_signer().verify(token)
+            except InvalidSessionTokenError as error:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="driver authentication required") from None
 
 
 def _operator_token_signer() -> OperatorTokenSigner:
@@ -113,17 +139,88 @@ def require_operator(authorization: str | None = Header(alias="Authorization", d
 
 @router.post("/operator/session")
 def create_operator_session(body: OperatorLogin) -> dict[str, str | int]:
-    if not operator_auth_enabled():
-        return {"access_token": _operator_token_signer().sign(), "expires_in": _operator_token_signer().ttl_seconds}
-    expected = os.getenv("P036_OPERATOR_PASSWORD", "")
-    if not expected or not hmac.compare_digest(body.password, expected):
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    expected_username = os.getenv("P036_OPERATOR_USERNAME") or (
+        DEVELOPMENT_OPERATOR_USERNAME if app_env != "production" else ""
+    )
+    expected_password = os.getenv("P036_OPERATOR_PASSWORD") or (
+        DEVELOPMENT_OPERATOR_PASSWORD if app_env != "production" else ""
+    )
+    username_matches = bool(expected_username) and hmac.compare_digest(body.username.strip().casefold(), expected_username.casefold())
+    password_matches = bool(expected_password) and hmac.compare_digest(body.password, expected_password)
+    if operator_auth_enabled() and not (username_matches and password_matches):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid operator credentials")
     signer = _operator_token_signer()
     return {"access_token": signer.sign(), "expires_in": signer.ttl_seconds}
 
 
+def _driver_account_payload(account) -> dict[str, str | int]:
+    signer = driver_account_session_signer()
+    return {
+        "account_id": account.account_id,
+        "email": account.email,
+        "display_name": account.display_name,
+        "session_id": account.driver_session_id,
+        "session_token": signer.sign(account.driver_session_id),
+        "expires_in": signer.ttl_seconds,
+    }
+
+
+@router.post("/driver/accounts", status_code=status.HTTP_201_CREATED)
+def register_driver_account(body: DriverRegistration) -> dict[str, str | int]:
+    existing_session_id = None
+    if body.legacy_session_id or body.legacy_session_token:
+        if not body.legacy_session_id or not body.legacy_session_token:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="complete legacy session proof required")
+        try:
+            verified = anonymous_session_signer().verify(body.legacy_session_token)
+        except InvalidSessionTokenError as error:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid legacy session proof") from error
+        if verified != body.legacy_session_id or account_service().driver_for_session(verified) is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="legacy session cannot be claimed")
+        existing_session_id = verified
+    try:
+        account = account_service().register_driver(
+            email=body.email,
+            display_name=body.display_name,
+            password=body.password,
+            existing_session_id=existing_session_id,
+        )
+    except AccountConflictError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+    return _driver_account_payload(account)
+
+
+@router.post("/driver/session")
+def create_driver_account_session(body: DriverLogin) -> dict[str, str | int]:
+    try:
+        account = account_service().authenticate_driver(email=body.email, password=body.password)
+    except InvalidCredentialsError as error:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid driver credentials") from error
+    return _driver_account_payload(account)
+
+
+@router.get("/driver/me")
+def get_driver_account(authorization: str = Header(alias="Authorization")) -> dict[str, str]:
+    session_id = driver_session_id(authorization)
+    account = account_service().driver_for_session(session_id)
+    if account is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="driver account required")
+    return {
+        "account_id": account.account_id,
+        "email": account.email,
+        "display_name": account.display_name,
+    }
+
+
 @router.post("/driver/sessions", status_code=status.HTTP_201_CREATED)
 def create_driver_session() -> dict[str, str]:
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    allow_anonymous = os.getenv("P036_ALLOW_ANONYMOUS_DRIVER", "true" if app_env == "test" else "false").lower() == "true"
+    if not allow_anonymous:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="driver account registration required")
     session_id = durable_request_service().create_driver_session()
     return {
         "session_id": session_id,

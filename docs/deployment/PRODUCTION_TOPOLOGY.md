@@ -18,6 +18,7 @@ Supply these values through the deployment secret/configuration store; never com
 - `P036_DATABASE_URL`: PostgreSQL SQLAlchemy URL reachable inside the stack.
 - `P036_POSTGRES_PASSWORD`: password used to initialize PostgreSQL.
 - `P036_SESSION_SIGNING_KEY`: random value of at least 32 bytes.
+- `P036_OPERATOR_USERNAME`: server-side operator login identifier.
 - `P036_OPERATOR_PASSWORD`: server-side operator password of at least 12 characters.
 - `P036_CORS_ORIGINS`: exact comma-separated frontend origins; wildcard is rejected.
 - `P036_PUBLIC_API_URL`: API URL reachable by the end user's browser.
@@ -46,9 +47,11 @@ falls back to SQLite, a development signing key, public OSRM, or public geocodin
 in production.
 
 Operator endpoints require a time-limited bearer token obtained from the login
-screen. The password remains server-side and the browser keeps only the signed
-token in `sessionStorage`, so closing the tab clears the session. Driver sessions
-remain anonymous, signed, and isolated by request ownership.
+screen. Driver access requires a durable account backed by a salted password hash;
+anonymous Driver session creation must remain disabled in production. The browser
+keeps signed session credentials only in `sessionStorage`, so closing the tab clears
+the local session. Request ownership remains scoped to the account's durable Driver
+session, including after logging in from a new browser.
 
 Bearer auth does not use cookies, so the application has no ambient browser
 credential and does not require a CSRF token. CORS allows only configured exact

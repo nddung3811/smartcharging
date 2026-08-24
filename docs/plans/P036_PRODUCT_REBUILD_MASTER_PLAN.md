@@ -1150,6 +1150,30 @@ Chứng minh sản phẩm hoàn chỉnh, cập nhật tài liệu và loại b�
 - Không còn Product business state phụ thuộc process memory.
 - Documentation khớp implementation và deployment thực tế.
 
+## P11 — Xác thực Driver và Operator
+
+**Status:** `COMPLETE`
+
+### Mục tiêu
+
+Bắt buộc xác thực ở cả hai vai trò, gắn lịch sử Driver vào tài khoản bền vững và giữ đường nâng cấp không mất dữ liệu từ phiên ẩn danh cũ.
+
+### Tasks
+
+- [x] `P11-01` Account schema + Alembic migration, email unique và password hash.
+- [x] `P11-02` Driver đăng ký/đăng nhập/me và ownership isolation.
+- [x] `P11-03` Claim phiên Driver ẩn danh đã ký khi đăng ký.
+- [x] `P11-04` Operator username/password login bắt buộc; không có self-registration.
+- [x] `P11-05` Driver/Operator login UI, logout, route protection và account indicator.
+- [x] `P11-06` Production fail-fast khi anonymous Driver bật hoặc thiếu Operator credential.
+- [x] `P11-07` Backend, migration, accessibility, responsive, build và E2E evidence.
+
+### Security boundary
+
+- Frontend không quyết định quyền truy cập; mọi Driver request được kiểm tra theo session owner và mọi Operator API kiểm tra bearer token.
+- Development credential không được dùng ở production; production chỉ nhận credential từ secret/configuration store.
+- Không có endpoint đăng ký Operator hoặc đưa password hash/token vào response/log.
+
 ---
 
 ## 13. Cross-cutting Definition of Done
@@ -1609,6 +1633,7 @@ Mỗi evidence mới dùng ID `E-XXX` và không sửa kết quả cũ; thêm d�
 | `E-056` | 2026-08-24 | P10-04/P10-05 live product review | Browser Driver → durable API → worker → Operator | request `cd4624c8-d16d-49ec-9221-f9f490f59719`: 10 candidates, 3 verified offers, selected Times City persisted after reload; explanation stayed evidence-bound; Operator showed same request, selection, 4-policy comparison and 6 events | P10 working tree |
 | `E-057` | 2026-08-24 | P10-06 responsive visual evidence | Browser review at 1440×1000 and 390×844 | Driver and Operator had no horizontal overflow; recommendation overlay, map, detail modal and queue remained usable; four screenshots in `docs/ui_ux/evidence/p10/` | P10 working tree |
 | `E-058` | 2026-08-24 | P10-03/P10-07 final local regression | full pytest + ruff + frontend unit/lint/clean build + Playwright | Python `1022 passed` (1 upstream deprecation warning); ruff pass; frontend `33 passed`, lint pass, 10-route production build pass; active E2E `5 passed` for accessibility, responsive, keyboard, reconnect and durable request detail independence; UTC `Z` regression covers request/turn/event | P10 working tree |
+| `E-059` | 2026-08-24 | P11 Driver/Operator authentication | migration + Browser live flow + full regression | migration `20260824_0005`; Browser registered Driver, retained account after reload, logged out, and authenticated Operator; expiring Driver token covered; Python `1025 passed`; ruff pass; frontend `33 passed`, lint and 11-route build pass; Playwright `6 passed` including both role guards and accessibility | P11 working tree |
 
 ---
 

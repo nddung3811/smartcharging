@@ -17,7 +17,7 @@ def operator_auth_enabled() -> bool:
     explicit = os.getenv("P036_OPERATOR_AUTH_ENABLED")
     if explicit is not None:
         return explicit.strip().lower() in {"1", "true", "yes", "on"}
-    return os.getenv("APP_ENV", "development").strip().lower() == "production"
+    return os.getenv("APP_ENV", "development").strip().lower() != "test"
 
 
 @dataclass(frozen=True)

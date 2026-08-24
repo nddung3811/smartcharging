@@ -16,9 +16,29 @@ export async function ensureDriverSession() {
       storage.removeItem(SESSION_STORAGE_KEY);
     }
   }
-  const created = await productApi("/api/product/v2/driver/sessions", { method: "POST" });
-  storage?.setItem(SESSION_STORAGE_KEY, JSON.stringify(created));
-  return created;
+  if (typeof window !== "undefined") window.location.assign(`/driver/login?next=${encodeURIComponent(window.location.pathname)}`);
+  throw new Error("Bạn cần đăng nhập để xem yêu cầu sạc đã lưu.");
+}
+
+export function getDriverSession() {
+  const storage = browserSessionStorage();
+  if (!storage) return null;
+  try {
+    const current = JSON.parse(storage.getItem(SESSION_STORAGE_KEY) || "null");
+    return current?.session_id && current?.session_token ? current : null;
+  } catch {
+    storage.removeItem(SESSION_STORAGE_KEY);
+    return null;
+  }
+}
+
+export function setDriverSession(session) {
+  if (!session?.session_id || !session?.session_token) throw new Error("Phiên đăng nhập không hợp lệ.");
+  browserSessionStorage()?.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+}
+
+export function clearDriverSession() {
+  browserSessionStorage()?.removeItem(SESSION_STORAGE_KEY);
 }
 
 export async function driverSessionApi(path, options = {}) {

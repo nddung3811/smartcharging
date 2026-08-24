@@ -26,6 +26,7 @@ services:
       DATABASE_URL: ${P036_DATABASE_URL:?Set P036_DATABASE_URL to the production PostgreSQL URL}
       P036_SESSION_SIGNING_KEY: ${P036_SESSION_SIGNING_KEY:?Set a random signing key of at least 32 bytes}
       P036_OPERATOR_AUTH_ENABLED: "true"
+      P036_OPERATOR_USERNAME: ${P036_OPERATOR_USERNAME:?Set the operator login username}
       P036_OPERATOR_PASSWORD: ${P036_OPERATOR_PASSWORD:?Set an operator password of at least 12 characters}
       CORS_ORIGINS: ${P036_CORS_ORIGINS:?Set the exact public frontend origin}
       # Private compose-network endpoint; no public OSRM production dependency.

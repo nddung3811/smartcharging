@@ -5,6 +5,9 @@
 .card h1 { margin: 8px 0 10px; color: #17263b; font-size: 30px; }
 .card p { margin: 0 0 26px; color: #626c7d; font-size: 14px; line-height: 1.6; }
 .card form { display: grid; gap: 10px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 18px; padding: 5px; border-radius: 12px; background: #eef3ec; }
+.card .tabs button { min-height: 40px; margin: 0; background: transparent; color: #526070; box-shadow: none; }
+.card .tabs button[aria-selected="true"] { background: white; color: #397c15; box-shadow: 0 3px 12px rgba(28, 53, 39, .1); }
 .card label { color: #26384e; font-size: 12px; font-weight: 750; }
 .card input { min-height: 50px; padding: 12px 14px; border: 1px solid #ccd6ce; border-radius: 11px; background: #f8faf7; color: #17263b; font-size: 16px; }
 .card input:focus { outline: 3px solid rgba(99,181,31,.18); border-color: #63b51f; }
@@ -12,4 +15,5 @@
 .card button:disabled { opacity: .6; }
 .card > a { display: block; margin-top: 22px; color: #4a762d; font-size: 12px; font-weight: 700; text-align: center; }
 .error { padding: 10px 12px; border-left: 3px solid #c53b32; background: #fff1ef; color: #8d2924; font-size: 12px; }
+.help { color: #687486; font-size: 11px; }
 @media (max-width: 520px) { .page { padding: 14px; } .card { padding: 28px 22px; border-radius: 20px; } .card h1 { font-size: 26px; } }

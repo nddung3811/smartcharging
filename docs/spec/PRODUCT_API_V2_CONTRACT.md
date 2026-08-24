@@ -30,13 +30,13 @@ This contract introduces durable multi-request Product behavior. It does not cha
 - List endpoints use `limit` and opaque `cursor`, not unbounded arrays.
 - Primary responses never include secret, raw prompt, internal exception, or unbounded technical payload.
 
-## Session
+## Authentication and session
 
-Anonymous demo identity is the first implementation. The API issues a signed, HTTP-only session cookie. A future authenticated account may own the same request records without changing request IDs.
+Driver production access is account-based. `POST /driver/accounts` registers a Driver and returns a signed session bound to one durable `driver_session`; `POST /driver/session` restores that same session after credential verification; `GET /driver/me` returns only the current account's public profile. Email is normalized and unique, passwords are stored as salted PBKDF2 hashes, and cross-session request access returns `404`.
 
-### `POST /sessions/anonymous`
+Registration may claim a correctly signed legacy anonymous session so existing request IDs and history survive the upgrade. `POST /driver/sessions` is test-compatibility only and is rejected unless `P036_ALLOW_ANONYMOUS_DRIVER=true`; production validation rejects that setting.
 
-Creates or restores an anonymous Driver session. Returns public session metadata; never returns the stored token hash.
+Operator endpoints require a time-limited bearer token from `POST /operator/session`. Operator self-registration is not exposed. Production username, password and signing key come only from deployment configuration.
 
 ## Driver requests
 

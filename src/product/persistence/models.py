@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -32,6 +33,22 @@ class DriverSessionRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     requests: Mapped[list[ProductRequestRow]] = relationship(back_populates="driver_session")
+
+
+class UserAccountRow(Base):
+    __tablename__ = "user_accounts"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
+    driver_session_id: Mapped[str | None] = mapped_column(
+        ForeignKey("driver_sessions.session_id", ondelete="RESTRICT"), nullable=True, unique=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
 class ProductRequestRow(Base):

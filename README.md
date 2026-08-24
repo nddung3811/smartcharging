@@ -11,6 +11,12 @@ P-036 là bản demo sản phẩm điều phối yêu cầu sạc theo thời gi
 
 Yêu cầu, lượt hội thoại, lần chạy tối ưu, phương án, lựa chọn và sự kiện được lưu trong database. SQLite chỉ dành cho local/test; production bắt buộc PostgreSQL.
 
+## Đăng nhập
+
+- Driver phải đăng ký hoặc đăng nhập tại `/driver/login`. Mỗi tài khoản sở hữu một lịch sử yêu cầu riêng; mật khẩu chỉ được lưu dưới dạng PBKDF2 hash. Phiên ẩn danh cũ trong cùng tab được chuyển vào tài khoản khi đăng ký để không mất lịch sử.
+- Operator đăng nhập tại `/operator/login`. Development có tài khoản demo `operator@p036.local` / `P036-demo-operator!`; production bắt buộc thay bằng `P036_OPERATOR_USERNAME`, `P036_OPERATOR_PASSWORD` và signing key riêng.
+- Cả hai phiên chỉ nằm trong `sessionStorage`; đóng tab hoặc đăng xuất sẽ xóa credential phía trình duyệt.
+
 ## Chạy local
 
 Yêu cầu Python 3.11+, Node.js 20+ và npm. Không cần API key nếu dùng chế độ giải thích xác định mặc định.
@@ -65,7 +71,7 @@ npm.cmd run test:e2e
 
 ## Production
 
-Topology chuẩn gồm frontend, backend, worker, scheduler, PostgreSQL và OSRM tự host. Production bật đăng nhập Operator, kiểm tra cấu hình fail-fast, readiness probe, heartbeat, metrics và công cụ backup/restore.
+Topology chuẩn gồm frontend, backend, worker, scheduler, PostgreSQL và OSRM tự host. Production bắt buộc đăng nhập Driver và Operator, tắt phiên Driver ẩn danh, kiểm tra cấu hình fail-fast, readiness probe, heartbeat, metrics và công cụ backup/restore.
 
 - [Production topology](docs/deployment/PRODUCTION_TOPOLOGY.md)
 - [Database và migration](docs/deployment/PRODUCT_DATABASE.md)

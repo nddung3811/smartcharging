@@ -34,7 +34,9 @@ class RuntimeConfig:
     conversation_llm_enabled: bool
     explanation_llm_enabled: bool
     operator_auth_enabled: bool
+    operator_username: str
     operator_password: str
+    anonymous_driver_enabled: bool
 
     @classmethod
     def from_environment(cls) -> RuntimeConfig:
@@ -48,7 +50,9 @@ class RuntimeConfig:
             conversation_llm_enabled=os.getenv("P036_CONVERSATION_LLM_ENABLED", "false").lower() == "true",
             explanation_llm_enabled=os.getenv("P036_DRIVER_EXPLANATION_LLM_ENABLED", "false").lower() == "true",
             operator_auth_enabled=os.getenv("P036_OPERATOR_AUTH_ENABLED", "true").lower() == "true",
+            operator_username=os.getenv("P036_OPERATOR_USERNAME", ""),
             operator_password=os.getenv("P036_OPERATOR_PASSWORD", ""),
+            anonymous_driver_enabled=os.getenv("P036_ALLOW_ANONYMOUS_DRIVER", "false").lower() == "true",
         )
 
     def validate(self) -> None:
@@ -66,8 +70,12 @@ class RuntimeConfig:
             missing.append("P036_GEOCODER_BASE_URL is required")
         if not self.operator_auth_enabled:
             missing.append("P036_OPERATOR_AUTH_ENABLED must be true")
+        if not self.operator_username.strip():
+            missing.append("P036_OPERATOR_USERNAME is required")
         if len(self.operator_password) < 12:
             missing.append("P036_OPERATOR_PASSWORD must contain at least 12 characters")
+        if self.anonymous_driver_enabled:
+            missing.append("P036_ALLOW_ANONYMOUS_DRIVER must be false")
         if (self.conversation_llm_enabled or self.explanation_llm_enabled) and not os.getenv("OPENAI_API_KEY"):
             missing.append("OPENAI_API_KEY is required when an LLM feature is enabled")
         if missing:

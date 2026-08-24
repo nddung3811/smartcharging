@@ -81,7 +81,7 @@ class HttpHardeningMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _limit(path: str) -> tuple[int, int] | None:
-        if path.endswith("/operator/session"):
+        if path.endswith("/operator/session") or path.endswith("/driver/session") or path.endswith("/driver/accounts"):
             return 10, 60
         if path.endswith("/conversation") or path.endswith("/assistant") or path.endswith("/explanations"):
             return 30, 60
