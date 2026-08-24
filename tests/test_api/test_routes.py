@@ -54,6 +54,29 @@ async def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
+async def test_readiness_reports_local_database_and_optional_dependencies(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{(tmp_path / 'ready.db').as_posix()}")
+    monkeypatch.delenv("P036_OSRM_BASE_URL", raising=False)
+    monkeypatch.delenv("P036_GEOCODER_BASE_URL", raising=False)
+
+    response = await client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "dependencies": {
+            "configuration": {"status": "ok", "required": True},
+            "database": {"status": "ok", "required": True},
+            "worker": {"status": "error", "required": False},
+            "scheduler": {"status": "error", "required": False},
+            "routing": {"status": "disabled", "required": False},
+            "geocoder": {"status": "disabled", "required": False},
+            "llm": {"status": "disabled", "required": False},
+        },
+    }
+
+
 async def test_starter_chat_endpoint_is_not_mounted(client):
     response = await client.post("/api/v1/chat", json={"message": "ignored"})
     assert response.status_code == 404
@@ -89,6 +112,7 @@ async def test_openapi_has_exact_approved_m2_route_surface(client):
 
     assert set(schema["paths"]) == {
         "/health",
+        "/ready",
         "/api/v1/scenarios/run",
         "/api/v1/scenarios/compare",
         "/api/v1/recommendations",

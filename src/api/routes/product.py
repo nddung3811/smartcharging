@@ -1,8 +1,9 @@
 import os
 from collections.abc import Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.api.routes.product_v2 import require_operator
 from src.api.schemas.product import (
     AcceptRequest,
     ChargingAdmissionRequest,
@@ -63,7 +64,12 @@ def driver_location_recommendations(request: LocationRecommendationRequest) -> d
     try:
         return service.recommend_location(**request.model_dump())
     except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        detail = str(error)
+        if detail == "road routing provider is not configured":
+            detail = "Chưa cấu hình dịch vụ tính đường đi; chưa thể xác minh khoảng cách và thời gian di chuyển."
+        elif detail.startswith("road routing failed"):
+            detail = "Không thể tính đường đi lúc này; chưa có khoảng cách giả nào được sử dụng."
+        raise HTTPException(status_code=409, detail=detail) from error
 
 
 @router.post("/driver/requests/{request_id}/accept")
@@ -106,6 +112,8 @@ def driver_charging_fault(request_id: str, request: ChargingObservationRequest) 
 
 @router.post("/demo/control")
 def demo_control(request: DemoControlRequest) -> dict:
+    if os.getenv("APP_ENV", "development").strip().lower() == "production":
+        raise HTTPException(status_code=403, detail="legacy demo controls are disabled in production")
     if request.action == "reset":
         service.reset()
     else:
@@ -116,12 +124,12 @@ def demo_control(request: DemoControlRequest) -> dict:
     return service.snapshot()
 
 
-@router.post("/operator/copilot")
+@router.post("/operator/copilot", dependencies=[Depends(require_operator)])
 def operator_copilot(request: ChatRequest) -> dict:
     return service.copilot(request.request_id, request.utterance)
 
 
-@router.get("/operator/requests/{request_id}/charging")
+@router.get("/operator/requests/{request_id}/charging", dependencies=[Depends(require_operator)])
 def operator_charging_state(request_id: str) -> dict:
     return _charging_read(request_id)
 

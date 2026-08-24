@@ -1,7 +1,5 @@
 import { formatClockMinute } from "./time-view-model.mjs";
 
-export const DRIVER_REQUEST_ID = "RQ-1042";
-
 const OFFER_STATUS = {
   VERIFIED_FEASIBLE: {
     label: "Đã kiểm tra khả năng phục vụ",

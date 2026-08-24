@@ -1,10 +1,15 @@
+"""Shared test fixtures and stable test-only environment defaults."""
+
+import os
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from src.main import app
+os.environ.setdefault("APP_ENV", "test")
+
+from src.main import app  # noqa: E402
 
 
 @pytest_asyncio.fixture
@@ -17,13 +22,7 @@ async def client():
 
 @pytest.fixture
 def mock_llm():
-    """Mock LLM to avoid calling OpenAI during tests.
-
-    Usage in test:
-        def test_something(mock_llm):
-            # LLM calls will return mock response instead of hitting OpenAI
-            ...
-    """
+    """Mock LLM to avoid calling OpenAI during tests."""
     mock = AsyncMock()
     mock.ainvoke.return_value = AsyncMock(content="Mocked LLM response")
     return mock

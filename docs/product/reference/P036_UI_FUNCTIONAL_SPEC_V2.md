@@ -2,11 +2,13 @@ Câp# P-036 — Product UI Functional Specification V2
 ## Code-grounded authoritative UI specification
 
 **Scope:** `/driver` + `/operator`  
-**Status:** authoritative UI implementation spec  
+**Status:** historical authority/acceptance reference; superseded as the target layout
 **Basis:** merged from the original full UI design specification and a direct audit of the current P-036 code archive (`frontend`, `src/product`, M4 Agent, network offers, runtime, economics, Product tests and docs).
 
 > This V2 replaces the need to read the earlier design spec and code-audit as separate instructions.  
 > If this file conflicts with the implementation, **current backend authority semantics win** and the implementation gap must be reported rather than hidden or faked.
+>
+> For the active rebuild, [`../../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md`](../../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md) owns product structure, phase state and UX direction. This file continues to own useful safety invariants unless the master plan or a newer canonical contract explicitly replaces them.
 
 ---
 

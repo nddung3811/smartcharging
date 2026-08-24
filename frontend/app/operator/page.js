@@ -1,5 +1,5 @@
-import OperatorWorkspace from "../../components/operator/OperatorWorkspace";
+import { redirect } from "next/navigation";
 
 export default function OperatorPage() {
-  return <OperatorWorkspace />;
+  redirect("/operator/requests");
 }

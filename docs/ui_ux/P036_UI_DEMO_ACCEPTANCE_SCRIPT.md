@@ -1,39 +1,44 @@
 ---
 title: "P-036 UI Demo Acceptance Script"
-description: "Kịch bản ngắn để chạy và kiểm tra demo UI từ Driver đến Operator trên Product state thật"
+description: "Kịch bản demo durable Driver → tối ưu → Operator"
 status: "Active"
-date: "2026-08-23"
+date: "2026-08-24"
 ---
 
-# P-036 UI demo acceptance script
+# Kịch bản demo P-036
 
-Kịch bản này dùng frontend, Product backend, solver, verifier, workflow và runtime thật. Không sửa state bằng DevTools hoặc frontend mock.
+Kịch bản này chỉ dùng API v2 và dữ liệu bền vững. Không reset state bằng DevTools, không dùng trạm A/B/C và không dùng `/api/product/snapshot` làm nguồn dữ liệu nghiệp vụ.
 
 ## Chuẩn bị
 
-1. Xác nhận port `3000` và `8000` không bị test server cũ chiếm dụng.
-2. Từ `frontend`, chạy `npm run test:acceptance` để tự khởi động backend/frontend và thực hiện reset canonical.
-3. Nếu chạy demo thủ công, bắt đầu bằng `POST /api/product/demo/control` với body `{ "action": "reset" }`.
+1. Backend, worker và frontend đang chạy; `/health` trả `200`.
+2. Database đã `alembic upgrade head` và đã import station registry.
+3. OSRM/geocoder được cấu hình. Nếu nền OSM không tải được do mạng, marker vẫn phải giữ đúng tọa độ và UI phải báo trạng thái trung thực.
+4. Mở hai cửa sổ: `/driver` và `/operator/requests`.
 
-## Trình tự demo
+## Luồng demo chính
 
-1. Mở `/driver`; xác nhận empty state, composer và structured form đang collapsed.
-2. Gửi request: `I need 20 kWh before 18:00, CCS2, prefer Station C.`
-3. Quan sát truthful loading rồi kiểm tra Top-K verified options.
-4. Mở evidence của Station C; đối chiếu optimization, verifier, highest proven stage và source version.
-5. Kiểm tra economics chỉ dùng cost, currency, rank, provenance và proof state trong payload.
-6. Hỏi `Tại sao phương án này?`; xác nhận Top-K và request hiện hành không đổi.
-7. Chọn Station C; kiểm tra Driver choice, latest-state revalidation và non-binding ActionProposal.
-8. Mở `Demo / Runtime controls`, trigger fault C-02; xác nhận proposal/acceptance cũ bị invalidated và disrupted session xuất hiện.
-9. Kiểm tra fresh verified alternatives; Driver phải tự chọn lại Station B.
-10. Xác nhận revalidation mới và ActionProposal mới dùng fresh source version.
-11. Chuyển `/operator`; kiểm tra cùng request/incident trong Needs Attention, Network Now, request detail và timeline.
-12. Hỏi Copilot `Tại sao request này bị gián đoạn?`; xác nhận evidence refs và nhãn READ-ONLY, không có mutation control.
-13. Kiểm tra đủ bốn policy cùng metrics/fairness/provenance thực từ API.
-14. Reset qua Product authority; xác nhận Driver và Operator sạch, rồi chạy lại request → Top-K → acceptance → proposal.
+1. Ở Driver, chọn xe, mức pin hiện tại, pin mục tiêu và hạn hoàn tất có cả ngày lẫn giờ.
+2. Bấm **Tạo yêu cầu sạc**. Xác nhận yêu cầu mới có mã riêng và vẫn còn sau reload.
+3. Nhập một phần địa chỉ, ví dụ `Bà Triệu`, chọn gợi ý từ registry rồi bấm **Tìm trạm theo địa chỉ**. Có thể thay bằng **Dùng vị trí trình duyệt** khi trình duyệt cho phép.
+4. Quan sát overlay nổi: tiêu đề nêu số trạm có thể phục vụ trước hạn; mỗi card chỉ chứa thông tin quét nhanh, tiền theo định dạng Việt Nam và thời lượng theo giờ/phút.
+5. Chọn một card và kiểm tra marker tương ứng trên bản đồ. Bấm **Chỉ đường**; URL Google Maps phải có cả điểm xuất phát và tọa độ đích.
+6. Bấm **Xem chi tiết** để kiểm tra địa chỉ, giờ đến/bắt đầu/xong, bộ sạc, đầu nối, công suất, khoảng cách và chi phí.
+7. Bấm **Tại sao phương án này?**. Giải thích phải bám đúng bằng chứng của phương án, không tự bịa số và không thay đổi kết quả solver.
+8. Bấm **Chọn trạm** trên một phương án đã xác minh. Reload Driver và xác nhận lựa chọn vẫn còn.
+9. Sang Operator, tìm đúng mã yêu cầu. Kiểm tra trạng thái, nhu cầu kWh, deadline, trạm được chọn, thời gian tối ưu, số phương án, chính sách so sánh và timeline sự kiện.
+10. Ngắt kết nối API tạm thời hoặc dừng backend. Operator phải giữ dữ liệu gần nhất và báo gián đoạn; sau khi backend trở lại, bấm **Kết nối lại** để đồng bộ.
 
-## Clean retry policy
+## Kiểm tra responsive
 
-Nếu solver trả safe failure hoặc không publish verified alternative dưới browser load, không retry từ giữa workflow và không gửi lại request trong cùng conversation. Reset toàn bộ Product state và chạy lại toàn scenario. Ghi riêng từng attempt và failure stage.
+- Driver: 1440×1000 và 390×844.
+- Operator: 1440×1000 và 390×844.
+- Không có cuộn ngang, modal không vượt viewport, hành động chính vẫn chạm được bằng bàn phím.
 
-Một clean retry thành công chứng minh workflow có thể hoàn tất; nó không chứng minh solver luôn publish offer ở first attempt.
+## Bằng chứng hiện hành
+
+Ảnh desktop/mobile nằm ở `docs/ui_ux/evidence/p10/`. Bộ Playwright mặc định kiểm tra accessibility, responsive, keyboard, polling recovery và việc request detail không còn phụ thuộc snapshot mô phỏng.
+
+## Điều kiện dừng
+
+Không che lỗi provider bằng dữ liệu giả. Nếu OSRM/geocoder không sẵn sàng, ghi nhận dependency failure và chuyển sang môi trường đã cấu hình; không tuyên bố pass cho route/map production khi chưa có bằng chứng staging.

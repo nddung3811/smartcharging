@@ -5,6 +5,8 @@ status: "Proposed"
 date: "2026-08-22"
 ---
 
+> **Historical UI plan — superseded for the active rebuild.** Preserve its authority and regression checks, but use [`../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md`](../plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md) for current information architecture, phase state and acceptance gates.
+
 # Kế hoạch triển khai và kiểm thử P-036 UI
 
 ## 1. Mục tiêu

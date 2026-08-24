@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { statusLabel } from "../lib/copy";
+import { clearOperatorToken, getOperatorToken } from "../lib/api";
+import { clearDriverSession, driverSessionApi, getDriverSession } from "../lib/driver-session";
 
 const NAV_ITEMS = {
   operator: [
-    ["/operator", "Tổng quan", "dashboard"],
-    ["/operator/stations", "Trạm mô phỏng", "station"],
-    ["/operator/requests/RQ-1042", "Yêu cầu", "request"],
+    ["/operator/requests", "Yêu cầu", "request"],
+    ["/operator/stations", "Trạm sạc", "station"],
     ["/operator/events", "Sự kiện", "events"],
   ],
   driver: [["/driver", "Yêu cầu sạc", "charge"]],
@@ -31,6 +33,20 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
   const pathname = usePathname();
   const operator = role === "operator";
   const links = operator ? NAV_ITEMS.operator : NAV_ITEMS.driver;
+  const [canLogout, setCanLogout] = useState(false);
+  const [accountLabel, setAccountLabel] = useState("");
+  useEffect(() => {
+    const authenticated = operator ? Boolean(getOperatorToken()) : Boolean(getDriverSession());
+    setCanLogout(authenticated);
+    if (!authenticated) return;
+    if (operator) {
+      setAccountLabel("Người điều phối");
+      return;
+    }
+    driverSessionApi("/api/product/v2/driver/me")
+      .then((account) => setAccountLabel(account.display_name || account.email || "Tài xế"))
+      .catch(() => setAccountLabel("Tài xế"));
+  }, [operator]);
   return <div className={`app ${operator ? "operator-app" : "driver-app"}`}>
     <a className="skip-link" href="#main-content">Bỏ qua điều hướng</a>
     <header className="topbar">
@@ -40,10 +56,12 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
       </Link>
       <span className="product-name"><i aria-hidden="true" />Điều phối vận hành năng lượng</span>
       <div className="top-actions">
-        <span className="live-indicator"><i aria-hidden="true" />{operator ? "Môi trường mô phỏng" : "Dữ liệu trực tuyến"}</span>
+        <span className="live-indicator"><i aria-hidden="true" />Dữ liệu đã lưu</span>
+        {canLogout && <span className="account-chip" title={accountLabel}>{accountLabel}</span>}
         {onRefresh && <button type="button" className="quiet-button" onClick={onRefresh} disabled={refreshDisabled}><Icon name="refresh" /><span>Làm mới</span></button>}
+        {canLogout && <button type="button" className="quiet-button" onClick={() => { if (operator) clearOperatorToken(); else clearDriverSession(); window.location.assign(operator ? "/operator/login" : "/driver/login"); }}><span>Đăng xuất</span></button>}
         <nav aria-label="Chuyển giao diện">
-          <Link className="role-switch" href={operator ? "/driver" : "/operator"}>
+          <Link className="role-switch" href={operator ? "/driver/login" : "/operator/login"}>
             <Icon name="switch" />
             <span className="role-label-long">{operator ? "Giao diện tài xế" : "Giao diện vận hành"}</span>
             <span className="role-label-short" aria-hidden="true">{operator ? "Tài xế" : "Vận hành"}</span>
@@ -66,10 +84,8 @@ export function Shell({ role, children, onRefresh, refreshDisabled = false }) {
                 <Icon name={icon} /><span>{label}</span>
               </Link>
             ))}
-            <div className="sidebar-rule" />
-            <Link className="nav-item" href="/operator?copilot=1"><Icon name="assistant" /><span>Trợ lý vận hành</span></Link>
           </nav>
-          <div className="sidebar-foot"><span><i aria-hidden="true" />Bản trình diễn điều phối</span><small>Không phải dữ liệu trạm thực tế</small></div>
+          <div className="sidebar-foot"><span><i aria-hidden="true" />Dữ liệu vận hành đã lưu</span><small>So sánh chính sách dùng cùng dữ liệu của yêu cầu đang chọn</small></div>
         </aside>
       )}
       <main id="main-content" className="workspace" tabIndex="-1">{children}</main>

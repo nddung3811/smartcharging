@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { formatDriverNumber, formatMinute, runtimePhaseLabel, serviceStatusLabel } from "../../lib/driver-view-model.mjs";
+import { formatDriverNumber } from "../../lib/driver-view-model.mjs";
 import { productApi } from "../../lib/api";
 import { formatDurationMinutes } from "../../lib/time-view-model.mjs";
 import styles from "./DriverCore.module.css";
@@ -23,23 +23,29 @@ function defaultDeadline() {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
 }
-
 function deadlineDisplay(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-function clockValueToMinute(value, baseline = 0) {
-  const match = /^(\d{2}):(\d{2})$/.exec(String(value || ""));
-  if (!match) return null;
-  const minuteOfDay = Number(match[1]) * 60 + Number(match[2]);
-  const dayStart = Math.floor(Number(baseline || 0) / 1440) * 1440;
-  const candidate = dayStart + minuteOfDay;
-  return candidate < baseline ? candidate + 1440 : candidate;
+function toLocalDateTimeInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
 }
 
-export function VehicleLocationSetup({ onLocationRecommendation, disabled, resetToken }) {
+function folded(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function VehicleLocationSetup({ onLocationRecommendation, disabled, conversationDraft }) {
   const [vehicles, setVehicles] = useState([]);
   const [vehicleId, setVehicleId] = useState("");
   const [currentSoc, setCurrentSoc] = useState("20");
@@ -80,15 +86,6 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    setDerived(null);
-    setLocation(null);
-    setAddress("");
-    setAddressResults([]);
-    setDeadline(defaultDeadline());
-    setError("");
-  }, [resetToken]);
-
   const selectedVehicle = useMemo(
     () => vehicles.find((vehicle) => vehicle.vehicle_id === vehicleId) || null,
     [vehicleId, vehicles],
@@ -100,29 +97,55 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     return `${deadlineDisplay(deadline)}${remaining ? ` · còn ${remaining}` : ""}`;
   }, [deadline, nowTick]);
 
-  async function derive(event) {
-    event.preventDefault();
-    const current = numeric(currentSoc);
-    const target = numeric(targetSoc);
-    if (!vehicleId || current === null || target === null) {
+  async function deriveValues(nextVehicleId, nextCurrentSoc, nextTargetSoc) {
+    if (!nextVehicleId || nextCurrentSoc === null || nextTargetSoc === null) {
       setError("Chọn xe và nhập mức pin hợp lệ trước khi tạo yêu cầu sạc.");
-      return;
+      return false;
     }
     setDeriving(true);
     setError("");
     try {
       const payload = await productApi("/api/product/vehicles/derive-request", {
         method: "POST",
-        body: JSON.stringify({ vehicle_id: vehicleId, current_soc_percent: current, target_soc_percent: target, charging_mode: "DC" }),
+        body: JSON.stringify({ vehicle_id: nextVehicleId, current_soc_percent: nextCurrentSoc, target_soc_percent: nextTargetSoc, charging_mode: "DC" }),
       });
       setDerived(payload.canonical_request_input || null);
       setLocation(null);
+      return true;
     } catch (deriveError) {
       setDerived(null);
       setError(deriveError instanceof Error ? deriveError.message : "Không thể tạo yêu cầu sạc.");
+      return false;
     } finally {
       setDeriving(false);
     }
+  }
+
+  async function derive(event) {
+    event.preventDefault();
+    await deriveValues(vehicleId, numeric(currentSoc), numeric(targetSoc));
+  }
+
+  async function applyConversationDraft() {
+    const model = folded(conversationDraft?.vehicle_model);
+    const matchedVehicle = vehicles.find((vehicle) => {
+      const candidate = folded(`${vehicle.model} ${vehicle.variant}`);
+      return model && (candidate === model || candidate.includes(model) || model.includes(candidate));
+    });
+    const nextVehicleId = matchedVehicle?.vehicle_id || vehicleId;
+    const nextCurrentSoc = numeric(conversationDraft?.current_soc_percent);
+    const nextTargetSoc = numeric(conversationDraft?.target_soc_percent);
+    const nextDeadline = toLocalDateTimeInput(conversationDraft?.deadline_at);
+    if (matchedVehicle) setVehicleId(nextVehicleId);
+    if (nextCurrentSoc !== null) setCurrentSoc(String(nextCurrentSoc));
+    if (nextTargetSoc !== null) setTargetSoc(String(nextTargetSoc));
+    if (nextDeadline) setDeadline(nextDeadline);
+    if (conversationDraft?.location_text) {
+      setAddress(conversationDraft.location_text);
+      setAddressResults([]);
+      setLocation(null);
+    }
+    await deriveValues(nextVehicleId, nextCurrentSoc, nextTargetSoc);
   }
 
   function requestLocation() {
@@ -165,7 +188,11 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
     try {
       const payload = await productApi(`/api/product/stations/search?q=${encodeURIComponent(query)}&limit=8`);
       setAddressResults(payload.locations || []);
-      if (!payload.locations?.length) setError("Không tìm thấy vị trí phù hợp trong dữ liệu trạm hiện có.");
+      if (!payload.locations?.length) setError(
+        ["UNAVAILABLE", "GEOCODER_UNAVAILABLE"].includes(payload.source)
+          ? "Dịch vụ tìm địa chỉ chưa được cấu hình. Bạn có thể dùng vị trí trình duyệt."
+          : "Chưa xác định được địa chỉ này. Hãy bổ sung quận/thành phố hoặc dùng vị trí trình duyệt."
+      );
     } catch (searchError) {
       setAddressResults([]);
       setError(searchError instanceof Error ? searchError.message : "Không thể tìm địa chỉ lúc này.");
@@ -206,6 +233,19 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
         </div>
         <span className={styles.contextNote}>Mức pin dùng để tính nhu cầu sạc</span>
       </div>
+      {conversationDraft && (
+        <div className={styles.rememberedRequest} data-testid="remembered-request">
+          <div>
+            <strong>P-036 đã hiểu yêu cầu</strong>
+            <span>
+              {[conversationDraft.vehicle_model, conversationDraft.current_soc_percent && conversationDraft.target_soc_percent ? `${conversationDraft.current_soc_percent}% → ${conversationDraft.target_soc_percent}%` : null, conversationDraft.deadline, conversationDraft.location_text].filter(Boolean).join(" · ")}
+            </span>
+          </div>
+          <button type="button" onClick={applyConversationDraft} disabled={disabled || loadingVehicles || deriving}>
+            {deriving ? "Đang tính…" : "Dùng thông tin này"}
+          </button>
+        </div>
+      )}
       <form className={styles.vehicleForm} onSubmit={derive}>
         <label>
           <span>Xe / phiên bản</span>
@@ -226,7 +266,7 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, reset
           <input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={disabled} required />
           {deadlineHint && <small className={styles.deadlineHint}>{deadlineHint}</small>}
         </label>
-        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tạo…" : "Tạo yêu cầu sạc"}</button>
+        <button type="submit" disabled={disabled || loadingVehicles || deriving || !vehicleId}>{deriving ? "Đang tính…" : "Tính nhu cầu sạc"}</button>
       </form>
       {selectedVehicle && <p className={styles.vehicleFacts}>Dung lượng sử dụng {formatDriverNumber(selectedVehicle.battery_usable_kwh, "kWh")} · Sạc nhanh tối đa {formatDriverNumber(selectedVehicle.max_dc_charge_kw, "kW")} · {selectedVehicle.connector_dc}</p>}
       {derived && (
@@ -262,61 +302,6 @@ export function LocationRecommendationMap({ locationResult, selectedStationId, o
       </div>
       <DriverMap driver={driver} candidates={candidates} selectedStationId={selectedStationId} onSelectStation={onSelectStation} />
       <div className={styles.mapLegend}><span><i className={styles.driverLegend} />Vị trí của bạn</span><span><i className={styles.stationLegend} />Trạm sạc</span></div>
-    </section>
-  );
-}
-
-export function ChargingLifecycle({ request, charging, onAction, busy }) {
-  const session = charging?.session || null;
-  const currentMinute = charging?.current_minute ?? request?.canonical_request?.arrival_minute ?? 614;
-  const requiredEnergy = request?.canonical_request?.required_energy_kwh;
-  const [minute, setMinute] = useState(String(currentMinute));
-  const [remaining, setRemaining] = useState(session?.remaining_energy_kwh === undefined || session?.remaining_energy_kwh === null ? String(requiredEnergy ?? "") : String(session.remaining_energy_kwh));
-
-  useEffect(() => {
-    setMinute(String(session?.earliest_start_minute ?? charging?.current_minute ?? currentMinute));
-    setRemaining(String(session?.remaining_energy_kwh ?? requiredEnergy ?? ""));
-  }, [charging?.current_minute, currentMinute, requiredEnergy, session?.earliest_start_minute, session?.remaining_energy_kwh]);
-
-  const proposalReady = request?.current_workflow?.stage === "ACTION_PROPOSAL_READY" && request?.proposal?.non_binding === true;
-  if (!proposalReady && !charging && !["SESSION_ADMITTED", "CONNECTED_CHARGING", "CONNECTED_COMPLETE", "VEHICLE_DEPARTED"].includes(request?.status)) return null;
-  const phase = session?.phase || (request?.status === "VEHICLE_DEPARTED" ? "VEHICLE_DEPARTED" : null);
-  const submit = (action) => (event) => {
-    event.preventDefault();
-    const occurred_minute = numeric(minute);
-    const remaining_energy_kwh = numeric(remaining);
-    if (occurred_minute === null || (["connect", "observe", "depart", "fault"].includes(action) && remaining_energy_kwh === null)) return;
-    onAction(action, { occurred_minute, ...(action === "admit" ? {} : { remaining_energy_kwh }) });
-  };
-  const reportFault = () => {
-    const occurred_minute = numeric(minute);
-    const remaining_energy_kwh = numeric(remaining);
-    if (occurred_minute === null || remaining_energy_kwh === null) return;
-    onAction("fault", { occurred_minute, remaining_energy_kwh });
-  };
-  const updateMinuteFromClock = (event) => {
-    const value = clockValueToMinute(event.target.value, currentMinute);
-    if (value !== null) setMinute(String(value));
-  };
-  const minuteInput = formatMinute(numeric(minute)) || "";
-  return (
-    <section className={styles.lifecycle} aria-labelledby="lifecycle-title" data-testid="charging-lifecycle">
-      <div className={styles.sectionHeading}><div><span>TRẠNG THÁI PHIÊN SẠC</span><h2 id="lifecycle-title">Theo dõi phiên sạc</h2></div><span className={styles.contextNote}>Cập nhật từ hệ thống vận hành</span></div>
-      {proposalReady && !charging && <div className={styles.lifecycleState}><strong>Phương án đã sẵn sàng để hệ thống vận hành xem xét</strong><p>Phương án này chưa giữ chỗ. Hệ thống vận hành sẽ kiểm tra riêng trước khi mở phiên sạc.</p><button type="button" onClick={() => onAction("admit", { occurred_minute: currentMinute })} disabled={busy}>Gửi sang hệ thống vận hành</button></div>}
-      {(charging || phase) && <div className={styles.lifecycleState}>
-        <dl>
-          <div><dt>Trạng thái phiên sạc</dt><dd>{runtimePhaseLabel(phase)}</dd></div>
-          <div><dt>Tình trạng phục vụ</dt><dd>{serviceStatusLabel(session?.service_status)}</dd></div>
-          <div><dt>Bộ sạc</dt><dd>{session?.charger_id || "Đã rời"}</dd></div>
-          <div><dt>Năng lượng còn lại</dt><dd>{session ? formatDriverNumber(session.remaining_energy_kwh, "kWh") : "Không có"}</dd></div>
-          <div><dt>Vị trí sạc</dt><dd>{charging?.occupancy_retained ? "Xe vẫn đang sử dụng" : "Đã được giải phóng"}</dd></div>
-        </dl>
-        {phase === "WAITING" && <form onSubmit={submit("connect")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Kết nối xe</button></form>}
-        {phase === "CONNECTED_CHARGING" && <form onSubmit={submit("observe")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><label>Năng lượng còn lại (kWh)<input type="number" min="0" step="0.001" value={remaining} onChange={(event) => setRemaining(event.target.value)} /></label><button disabled={busy}>Ghi nhận trạng thái sạc</button><button type="button" className={styles.faultAction} onClick={reportFault} disabled={busy}>Báo lỗi bộ sạc</button></form>}
-        {phase === "CONNECTED_COMPLETE" && <div className={styles.occupancyNotice}><strong>Sạc điện đã hoàn tất, nhưng xe vẫn đang chiếm bộ sạc.</strong><p>Vị trí sạc chỉ được giải phóng sau khi xe rời đi.</p><form onSubmit={submit("depart")}><label>Thời điểm ghi nhận<input type="time" value={minuteInput} onChange={updateMinuteFromClock} /></label><input type="hidden" value={remaining} readOnly /><button disabled={busy}>Xác nhận xe rời đi</button></form></div>}
-        {phase === "BLOCKED_BY_FAULT" && <p className={styles.faultLifecycle}>Phiên sạc đã bị gián đoạn do lỗi. Phương án thay thế không tự di chuyển xe.</p>}
-        {phase === "VEHICLE_DEPARTED" && <p className={styles.departedLifecycle}>Xe đã rời trạm và vị trí sạc đã được giải phóng.</p>}
-      </div>}
     </section>
   );
 }

@@ -8,17 +8,10 @@
     "lint": "eslint --ext .js,.mjs app components lib tests e2e playwright.config.mjs playwright.cross-browser.config.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:driver-core": "playwright test --workers=1 --retries=0 e2e/driver-happy-path.spec.js e2e/driver-mobile.spec.js",
-    "test:e2e:acceptance-lifecycle": "playwright test --workers=1 --retries=0 e2e/driver-runtime-lifecycle.spec.js e2e/reduced-motion.spec.js",
-    "test:e2e:fault-reroute": "playwright test --workers=1 --retries=0 e2e/driver-fault-recovery.spec.js",
-    "test:e2e:operator-cross-role": "playwright test --workers=1 --retries=0 e2e/driver-operator-coherence.spec.js e2e/operator-workspace.spec.js e2e/operator-mobile.spec.js e2e/network-resilience.spec.js",
-    "test:e2e:quality": "playwright test --workers=1 --retries=0 e2e/accessibility.spec.js e2e/keyboard.spec.js e2e/responsive.spec.js e2e/visual-regression.spec.js e2e/cross-browser-smoke.spec.js",
-    "test:e2e:final-acceptance": "playwright test --workers=1 --retries=0 e2e/final-acceptance.spec.js",
-    "test:a11y": "playwright test e2e/accessibility.spec.js",
-    "test:keyboard": "playwright test e2e/keyboard.spec.js",
-    "test:visual": "playwright test e2e/visual-regression.spec.js",
-    "test:cross-browser": "playwright test --config=playwright.cross-browser.config.mjs",
-    "test:acceptance": "playwright test e2e/final-acceptance.spec.js"
+    "test:e2e:quality": "playwright test --workers=1 --retries=0 e2e/p8-primary-quality.spec.js",
+    "test:a11y": "playwright test e2e/p8-primary-quality.spec.js --grep accessibility",
+    "test:keyboard": "playwright test e2e/p8-primary-quality.spec.js --grep keyboard",
+    "test:responsive": "playwright test e2e/p8-primary-quality.spec.js --grep overflow"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

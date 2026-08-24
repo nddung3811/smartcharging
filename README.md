@@ -1,201 +1,87 @@
-# 🤖 AI20K Agent Template
+# P-036 — Điều phối sạc xe điện
 
-Template chính thức cho học viên **VinUni AI20K Build Phase** — cung cấp sẵn cấu trúc dự án, code mẫu, và hướng dẫn kỹ thuật chi tiết để xây dựng AI Agent đạt điểm cao (35+/50).
+P-036 là bản demo sản phẩm điều phối yêu cầu sạc theo thời gian thực. Tài xế tạo yêu cầu từ xe, mức pin, hạn hoàn tất và vị trí; hệ thống lưu yêu cầu, tìm các trạm thật có thể phục vụ, tối ưu phương án rồi đồng bộ kết quả sang giao diện điều phối.
 
-> 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+## Luồng chính
 
-## 🎯 Template này dùng để làm gì?
+- **Driver (`/driver`)**: tạo yêu cầu, nhập địa chỉ hoặc dùng vị trí trình duyệt, xem Top-K trên bản đồ, so sánh thời gian/chi phí, đọc giải thích có bằng chứng và chọn trạm.
+- **Operator (`/operator/requests`)**: theo dõi hàng chờ bền vững, trạng thái tối ưu, KPI, tải trạm, so sánh chính sách và dòng sự kiện gần thời gian thực.
+- **Trạm sạc (`/operator/stations`)**: xem registry trạm thật và trạng thái vận hành; các trạm mô phỏng A/B/C không còn nằm trong hành trình sản phẩm chính.
+- **Trợ lý nhiều lượt**: diễn giải dữ liệu đã được solver/verifier xác nhận; LLM không quyết định tính khả thi và không tự thực thi thao tác vận hành.
 
-Khi tham gia AI20K Build Phase, mỗi đội cần xây dựng một AI Agent hoàn chỉnh — từ kiến trúc, code, test, đến deploy. Thay vì bắt đầu từ con số không, template này cung cấp:
+Yêu cầu, lượt hội thoại, lần chạy tối ưu, phương án, lựa chọn và sự kiện được lưu trong database. SQLite chỉ dành cho local/test; production bắt buộc PostgreSQL.
 
-- **Cấu trúc thư mục chuẩn** — đã được thiết kế theo best practices (separation of concerns)
-- **Code mẫu** cho các phần cốt lõi: LangGraph agent, FastAPI API, config, schemas
-- **Docker + CI/CD sẵn** — Dockerfile multi-stage, GitHub Actions workflow
-- **Hướng dẫn kỹ thuật 10 chương** — từ clone template đến nộp bài Demo Day
-- **Checklist 10 deliverables** — đảm bảo không bỏ sót yêu cầu BTC
-- **AI Usage Logging tự động** — Pre-configured hooks cho Claude Code, Cursor, Codex, Gemini CLI, Antigravity, và GitHub Copilot
+## Đăng nhập
 
-## ⚡ Quick Start
+- Driver phải đăng ký hoặc đăng nhập tại `/driver/login`. Mỗi tài khoản sở hữu một lịch sử yêu cầu riêng; mật khẩu chỉ được lưu dưới dạng PBKDF2 hash. Phiên ẩn danh cũ trong cùng tab được chuyển vào tài khoản khi đăng ký để không mất lịch sử.
+- Operator đăng nhập tại `/operator/login`. Development có tài khoản demo `operator@p036.local` / `P036-demo-operator!`; production bắt buộc thay bằng `P036_OPERATOR_USERNAME`, `P036_OPERATOR_PASSWORD` và signing key riêng.
+- Cả hai phiên chỉ nằm trong `sessionStorage`; đóng tab hoặc đăng xuất sẽ xóa credential phía trình duyệt.
 
-### Bước 1: Fork hoặc Clone
+## Chạy local
 
-```bash
-# Clone template
-git clone https://github.com/AI20K-Build-Cohort-2/starter-code-template.git team-YOUR_TEAM_NAME
-cd team-YOUR_TEAM_NAME
+Yêu cầu Python 3.11+, Node.js 20+ và npm. Không cần API key nếu dùng chế độ giải thích xác định mặc định.
 
-# Xóa git history cũ và khởi tạo lại
-rm -rf .git
-git init
-git add .
-git commit -m "feat: khởi tạo dự án từ template"
+```powershell
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m scripts.import_station_catalog
+python -m uvicorn src.product.main:app --host 127.0.0.1 --port 8000
 ```
 
-### Bước 2: Setup môi trường
+Mở terminal thứ hai để chạy worker:
 
-```bash
-# Tạo virtual environment
-python3.11 -m venv .venv
-source .venv/bin/activate
-
-# Cài dependencies
-pip install -e ".[dev]"
-
-# Cấu hình API keys
-cp .env.example .env
-# Mở .env và thêm OPENAI_API_KEY của bạn
-# Đồng thời cập nhật AI_LOG_API_KEY bằng key riêng từ link mời của BTC
-# (giá trị trong .env.example chỉ là placeholder)
+```powershell
+python -m scripts.run_optimization_worker
 ```
 
-### Bước 3: Cài AI Logging Hooks
+Mở terminal thứ ba:
 
-```bash
-# Linux / macOS / Git Bash
-bash scripts/setup_hooks.sh
-
-# Windows PowerShell
-# powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
+```powershell
+cd frontend
+npm.cmd install
+npm.cmd run dev
 ```
 
-Hooks tự động log mọi AI prompt khi dùng Claude Code, Cursor, Codex, Gemini CLI, Antigravity, hoặc GitHub Copilot. Không cần thao tác thủ công.
+Truy cập `http://localhost:3000/driver` hoặc `http://localhost:3000/operator/requests`.
 
-### Bước 4: Chạy server
+> Không chạy `next build` trong lúc `next dev` đang dùng cùng thư mục `.next`. Hãy dừng dev server, build sạch, rồi khởi động lại.
 
-```bash
-# Chạy FastAPI backend
-uvicorn src.main:app --reload --port 8000
+## Cấu hình định tuyến
 
-# Mở Swagger UI
-# http://localhost:8000/docs
+- Local có thể dùng OSRM public để smoke test nếu được cấu hình.
+- Production phải cấu hình `P036_OSRM_BASE_URL` tới OSRM tự host và `P036_GEOCODER_BASE_URL` tới geocoder tương thích Nominatim.
+- Nếu provider không sẵn sàng, UI hiển thị lỗi thật; hệ thống không tạo khoảng cách giả.
+- Nút Google Maps truyền cả điểm xuất phát và tọa độ trạm đích.
+
+Xem [.env.example](.env.example) để biết tên biến. Không commit `.env` hoặc secret.
+
+## Kiểm thử
+
+```powershell
+python -m pytest -q
+python -m ruff check src tests scripts
+
+cd frontend
+npm.cmd test
+npm.cmd run lint
+npm.cmd run build
+# Khởi động lại dev server sau build rồi mới chạy E2E local
+npm.cmd run test:e2e
 ```
 
-### Bước 5: Đọc hướng dẫn
+## Production
 
-📖 Mở **[Technical Guidebook](https://phoenix.note.transformerlabs.ai/technical-book)** và làm theo từng chương.
+Topology chuẩn gồm frontend, backend, worker, scheduler, PostgreSQL và OSRM tự host. Production bắt buộc đăng nhập Driver và Operator, tắt phiên Driver ẩn danh, kiểm tra cấu hình fail-fast, readiness probe, heartbeat, metrics và công cụ backup/restore.
 
-## 📁 Cấu trúc dự án
+- [Production topology](docs/deployment/PRODUCTION_TOPOLOGY.md)
+- [Database và migration](docs/deployment/PRODUCT_DATABASE.md)
+- [Backup, retention và recovery](docs/deployment/DATA_RETENTION_AND_RECOVERY.md)
+- [Failure drills](docs/deployment/FAILURE_DRILLS.md)
+- [API v2 contract](docs/spec/PRODUCT_API_V2_CONTRACT.md)
+- [State ownership](docs/architecture/P036_PRODUCT_STATE_OWNERSHIP.md)
+- [Master rebuild plan](docs/plans/P036_PRODUCT_REBUILD_MASTER_PLAN.md)
+- [Kịch bản demo](docs/ui_ux/P036_UI_DEMO_ACCEPTANCE_SCRIPT.md)
 
-```
-├── src/
-│   ├── agents/           # 🧠 LangGraph Agent
-│   │   ├── graph.py      #    State graph (nodes + edges)
-│   │   ├── state.py      #    State schema (TypedDict)
-│   │   ├── nodes/        #    Node functions
-│   │   └── tools/        #    Agent tools (@tool)
-│   ├── api/              # 🌐 FastAPI Backend
-│   │   └── routes.py     #    API endpoints
-│   ├── models/           # 📋 Pydantic schemas
-│   ├── services/         # 🔧 Business logic (LLM, etc.)
-│   ├── config.py         # ⚙️ Pydantic Settings
-│   └── main.py           # 🚀 App entry point
-├── tests/                # 🧪 pytest suite
-│   ├── test_agents/      #    Agent/graph tests
-│   └── test_api/         #    API endpoint tests
-├── scripts/              # 🔌 AI Logging Hooks
-│   ├── log_hook.py       #    Auto-log cho Claude/Cursor/Codex/Gemini/Copilot
-│   ├── log_antigravity.py#    Antigravity IDE prompt scanner
-│   ├── log_manual.py     #    Manual log cho ChatGPT / web tools
-│   ├── submit_log.py     #    Submit logs on git push
-│   └── setup_hooks.sh    #    One-time hook installer
-├── .claude/ .codex/ .cursor/ .gemini/  # Per-tool hook configs
-├── .agents/              # Antigravity rules + workflows
-├── .ai-log/              # 📊 AI usage logs (auto-generated)
-├── docs/
-│   ├── guide/            # 📖 Technical Guidebook (10 chapters)
-│   └── architecture_diagram.md
-├── eval/                 # 📊 Evaluation results
-├── presentation/         # 🎤 Demo Day slides
-├── .github/workflows/    # ⚡ CI/CD (GitHub Actions)
-├── .github/hooks/        # 🪝 Copilot hook config
-├── Dockerfile            # 🐳 Multi-stage build
-├── docker-compose.yml    # 🐙 Full stack orchestration
-└── README_boilerplate.md # 📝 README template cho đội của bạn
-```
+## Giới hạn đã biết
 
-## 📚 Technical Guidebook — 10 Chương
-
-| Chương | Nội dung | Thời gian |
-|---------|----------|-----------|
-| 1 | Lời mở đầu — Mục tiêu, cách sử dụng | 15 phút |
-| 2 | Khởi tạo dự án — Clone, setup, git workflow | 4 giờ |
-| 3 | Thiết kế kiến trúc — 3-tier, diagrams, ADR | 6 giờ |
-| 4 | **LangGraph Agent** — State, nodes, edges, tools, RAG | 8 giờ |
-| 5 | FastAPI — Routes, validation, error handling, streaming | 6 giờ |
-| 6 | Giao diện — Next.js + Streamlit quickstart | 6 giờ |
-| 7 | DevOps — Docker, CI/CD, deploy, logging | 6 giờ |
-| 8 | Kiểm thử — Unit test, integration test, RAGAS | 4 giờ |
-| 9 | Demo Day — 10 deliverables, checklist, tips | 2 giờ |
-| 10 | Tài nguyên — Khóa học, docs, BMAD method | tham khảo |
-
-📖 **Đọc online:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-
-## 📋 10 Deliverables cho Demo Day
-
-| # | Deliverable | File vị trí | Template có sẵn |
-|---|-------------|-------------|:---:|
-| 1 | Source Code | `src/` | ✅ |
-| 2 | README.md | `README_boilerplate.md` → copy thành `README.md` | ✅ |
-| 3 | Architecture Diagram | `docs/architecture_diagram.md` | ✅ |
-| 4 | AI Logs | LangSmith (3 env vars) + Auto AI Usage Logging | ✅ |
-| 5 | Live URL | Deploy lên Render/Vercel | ⚡ CI/CD sẵn |
-| 6 | Video Demo | `presentation/` | 📝 |
-| 7 | Pitch Deck | `presentation/` | 📝 |
-| 8 | Development Journal | `JOURNAL.md` | ✅ |
-| 9 | Worklog | `WORKLOG.md` | ✅ |
-| 10 | Evaluation Evidence | `eval/` | 📝 |
-
-## 🛠 Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| AI Agent | LangGraph + LangChain | Latest |
-| Backend | FastAPI + Uvicorn | 0.100+ |
-| LLM | OpenAI GPT-4o-mini | API |
-| Frontend | Next.js / Streamlit | 14+ / 1.30+ |
-| Database | SQLite (dev) / PostgreSQL (prod) | — |
-| DevOps | Docker + GitHub Actions | — |
-| Testing | pytest + pytest-asyncio | 8+ |
-
-## 📊 AI Usage Logging
-
-Template đã tích hợp sẵn auto-logging hooks cho 6 AI tools:
-
-| Tool | Cơ chế | Config |
-|------|--------|--------|
-| Claude Code | `.claude/settings.json` hooks | Tự động |
-| Cursor | `.cursor/hooks.json` | Tự động |
-| OpenAI Codex CLI | `.codex/hooks.json` | Tự động |
-| Gemini CLI | `.gemini/settings.json` | Tự động |
-| GitHub Copilot | `.github/hooks/hooks.json` | Tự động |
-| Antigravity IDE | Pre-push scan transcript | Tự động trên `git push` |
-
-Tất cả prompts và tool calls được log vào `.ai-log/session.jsonl` và tự động submit lên grading server mỗi khi `git push`.
-
-**ChatGPT / web tools khác** — log thủ công:
-```bash
-bash scripts/_pyrun.sh scripts/log_manual.py --tool chatgpt --prompt "What you asked"
-```
-
-> ⚠️ Chạy `bash scripts/setup_hooks.sh` một lần sau khi clone để cài pre-push hook.
-
-## 📖 Đọc Technical Guidebook
-
-**Online (khuyến nghị):** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-
-Đăng nhập bằng GitHub (cùng account đã được BTC mời vào org `AI20K-Build-Cohort-2`)
-→ chọn tab **Technical Book** ở sidebar trái → đọc 10 chương + topic sections,
-có table of contents bên phải, hỗ trợ light/dark/cyberpunk theme.
-
-**Offline:** mọi chương đều ở thư mục `docs/guide/` trong template này — mở bằng
-bất kỳ markdown viewer/editor nào (VS Code, Obsidian, GitHub UI, …).
-
-## 🔗 Liên kết
-
-- 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-- 🏫 **AI20K Program:** VinUni AI20K Build Phase
-- 👨‍🏫 **Mentor:** Đặng Hải Lộc
-
-## 📄 License
-
-MIT — Sử dụng tự do cho mục đích giáo dục.
+Host phát triển hiện tại chưa có Docker daemon, PostgreSQL tools và bộ dữ liệu OSRM đã prepare, nên rehearsal production đa container, backup/restore PostgreSQL và load/failure test OSRM phải chạy ở staging. Các giới hạn này được giữ công khai trong master plan; không được coi kết quả SQLite local là bằng chứng production.

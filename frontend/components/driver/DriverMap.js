@@ -47,7 +47,9 @@ export default function DriverMap({ driver, candidates, selectedStationId, onSel
     const stations = candidates.filter(validPoint);
     if (!element || !validPoint(driver) || !stations.length) return undefined;
 
-    const map = L.map(element, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+    const map = L.map(element, { scrollWheelZoom: false, zoomControl: false, attributionControl: true });
+    map.attributionControl.setPrefix(false);
+    L.control.zoom({ zoomInTitle: "Phóng to", zoomOutTitle: "Thu nhỏ" }).addTo(map);
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 19,
@@ -92,7 +94,7 @@ export default function DriverMap({ driver, candidates, selectedStationId, onSel
   return (
     <div className={styles.mapFrame}>
       <div ref={mapElementRef} className={styles.realMap} role="group" aria-label="Bản đồ OpenStreetMap hiển thị vị trí hiện tại và các trạm sạc" />
-      {tileUnavailable && <span className={styles.mapFallbackNotice}>Không tải được nền OSM · các marker vẫn đúng tọa độ</span>}
+      {tileUnavailable && <span className={styles.mapFallbackNotice}>Không tải được nền OSM · các điểm đánh dấu vẫn đúng tọa độ</span>}
     </div>
   );
 }

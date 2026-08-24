@@ -371,26 +371,21 @@ def test_frontend_binds_product_ui_compliance_fields() -> None:
 
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     station_page = (frontend / "app/operator/stations/[stationId]/page.js").read_text(encoding="utf-8")
+    operator_page = (frontend / "app/operator/page.js").read_text(encoding="utf-8")
     request_page = (frontend / "app/operator/requests/[requestId]/page.js").read_text(encoding="utf-8")
     driver_page = (frontend / "app/driver/page.js").read_text(encoding="utf-8")
 
-    for field in ("site_power", "current_load_kw", "capacity_kw", "affected_work", "events", "session"):
+    for field in ("connector_types", "site_power_kw", "provenance", "snapshot_version"):
         assert field in station_page
-    for field in (
-        "current_workflow",
-        "driver_action",
-        "workflow_steps",
-        "current_operational_state",
-        "current_verified_alternatives",
-        "authority_summary",
-    ):
+    assert "Chưa kết nối dữ liệu vận hành tức thời" in station_page
+    assert 'redirect("/operator/requests")' in operator_page
+    for field in ("canonical_request", "selection_intent", "optimization", "offers"):
         assert field in request_page
-    for authority in ("RUNTIME", "VERIFIER", "WORKFLOW", "AGENT"):
-        assert authority in request_page
-    for label in ("Travel", "Estimated arrival", "Charging start", "Estimated completion"):
-        assert label in driver_page
-    assert "workflow_steps" in driver_page
-    assert "non-binding" in driver_page
+    assert "/api/product/v2/operator/requests/" in request_page
+    assert "/api/product/snapshot" not in request_page
+    assert "/api/product/v2/driver/requests/" in driver_page
+    assert "/api/product/snapshot" not in driver_page
+    assert "/api/product/demo/control" not in driver_page
 
 
 def test_actual_m3_to_m4_product_path_is_coherent(monkeypatch: pytest.MonkeyPatch) -> None:

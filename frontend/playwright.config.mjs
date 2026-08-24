@@ -10,6 +10,9 @@ const python = fs.existsSync(venvPython) ? venvPython : "python";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Active quality gate for the durable Driver/Operator surfaces. Historical
+  // in-memory specs remain outside the default match as migration references.
+  testMatch: ["p8-primary-quality.spec.js"],
   fullyParallel: false,
   // Product demo state is shared by the browser and API; keep the default
   // deterministic while allowing an explicit worker override for isolated runs.
@@ -31,7 +34,7 @@ export default defineConfig({
     {
       command: `${python} -m uvicorn src.product.main:app --host 127.0.0.1 --port 8000`,
       cwd: repoRoot,
-      url: "http://127.0.0.1:8000/api/product/snapshot",
+      url: "http://127.0.0.1:8000/health",
       timeout: 180_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,
@@ -39,6 +42,10 @@ export default defineConfig({
         ...process.env,
         P036_LLM_MODE: "deterministic",
         P036_CLOCK_MODE: "simulation",
+        P036_OPERATOR_AUTH_ENABLED: "true",
+        P036_OPERATOR_USERNAME: "e2e-operator@example.test",
+        P036_OPERATOR_PASSWORD: "e2e-operator-password",
+        P036_ALLOW_ANONYMOUS_DRIVER: "false",
         OMP_NUM_THREADS: "1",
         OPENBLAS_NUM_THREADS: "1",
         MKL_NUM_THREADS: "1",

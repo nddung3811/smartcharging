@@ -86,7 +86,8 @@ def test_location_candidates_reach_existing_recommender_and_nearest_is_not_force
     assert payload["offers"][0]["economic"]["tariff_profile_id"] == "vn-demo-tou-standard"
     assert payload["offers"][0]["economic"]["tariff_provenance"] == "P036_SIMULATED"
     assert payload["driver_location"] == {"latitude": 21.0, "longitude": 105.0}
-    assert captured[0][0].per_station_solve_limit_seconds == 5.0
+    assert captured[0][0].per_station_solve_limit_seconds == 2.0
+    assert all(candidate["evaluation_status"] == "EVALUATED" for candidate in payload["candidates"])
     assert captured[0][0].policy.value == "EARLIEST_COMPLETION"
     assert {item.station_id: item.travel_minutes for item in captured[0][0].travel_times} == {"near": 12, "far": 3}
     accepted = service.accept("RQ-location", "Accept far")

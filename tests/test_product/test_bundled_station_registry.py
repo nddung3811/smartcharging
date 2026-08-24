@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from src.data_pipeline.geocoding import GeocodedLocation, GeocodingError
 from src.data_pipeline.routing import RoadRoute
 from src.data_pipeline.station_registry import DEFAULT_MVP_STATION_REGISTRY_PATH, load_registry
 from src.domain.charging import ConnectorType
@@ -165,3 +166,40 @@ def test_station_location_search_accepts_partial_unaccented_address() -> None:
     assert result["locations"]
     assert len(result["locations"]) <= 3
     assert all("latitude" in item and "longitude" in item for item in result["locations"])
+
+
+def test_station_location_search_falls_back_to_geocoder_and_caches_result() -> None:
+    class Geocoder:
+        calls = 0
+
+        def geocode(self, query: str) -> GeocodedLocation:
+            self.calls += 1
+            return GeocodedLocation(20.986, 105.841, f"{query}, Việt Nam", "TEST_GEOCODER")
+
+    geocoder = Geocoder()
+    service = ProductDemoService(geocoding_provider=geocoder)
+
+    first = service.search_station_locations("43 Lương Khánh Thiện, Hà Nội")
+    second = service.search_station_locations("43 Lương Khánh Thiện, Hà Nội")
+
+    assert first["source"] == "TEST_GEOCODER"
+    assert first["locations"][0]["kind"] == "DRIVER_LOCATION"
+    assert first["locations"][0]["latitude"] == 20.986
+    assert second == first
+    assert geocoder.calls == 1
+
+
+def test_station_location_search_distinguishes_unavailable_geocoder() -> None:
+    class UnavailableGeocoder:
+        def geocode(self, query: str) -> GeocodedLocation:
+            raise GeocodingError("address provider is unavailable")
+
+    result = ProductDemoService(geocoding_provider=UnavailableGeocoder()).search_station_locations(
+        "43 Lương Khánh Thiện, Hà Nội"
+    )
+
+    assert result == {
+        "query": "43 Lương Khánh Thiện, Hà Nội",
+        "locations": [],
+        "source": "GEOCODER_UNAVAILABLE",
+    }

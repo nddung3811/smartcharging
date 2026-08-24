@@ -256,7 +256,7 @@ def _validate_case_ids(cases: tuple[EvaluationCase, ...], expected: frozenset[st
 def _valid_cost_check(check: EvaluationCheck) -> bool:
     latency = check.measured_latency_seconds
     return (
-        isinstance(latency, (int, float))
+        isinstance(latency, int | float)
         and not isinstance(latency, bool)
         and math.isfinite(latency)
         and latency >= 0

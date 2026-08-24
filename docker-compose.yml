@@ -1,4 +1,18 @@
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/bin/sh", "-c", "python -m alembic upgrade head && python -m scripts.import_station_catalog"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${P036_DATABASE_URL:?Set P036_DATABASE_URL to the production PostgreSQL URL}
+    volumes:
+      - ./data:/app/data:ro
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
   backend:
     build:
       context: .
@@ -6,23 +20,85 @@ services:
     ports:
       - "8000:8000"
     environment:
+      APP_ENV: production
       P036_LLM_MODE: deterministic
       P036_LLM_MODEL: gpt-4o-mini
+      DATABASE_URL: ${P036_DATABASE_URL:?Set P036_DATABASE_URL to the production PostgreSQL URL}
+      P036_SESSION_SIGNING_KEY: ${P036_SESSION_SIGNING_KEY:?Set a random signing key of at least 32 bytes}
+      P036_OPERATOR_AUTH_ENABLED: "true"
+      P036_OPERATOR_USERNAME: ${P036_OPERATOR_USERNAME:?Set the operator login username}
+      P036_OPERATOR_PASSWORD: ${P036_OPERATOR_PASSWORD:?Set an operator password of at least 12 characters}
+      CORS_ORIGINS: ${P036_CORS_ORIGINS:?Set the exact public frontend origin}
       # Private compose-network endpoint; no public OSRM production dependency.
       P036_OSRM_BASE_URL: http://osrm:5000
+      P036_GEOCODER_BASE_URL: ${P036_GEOCODER_BASE_URL:?Set a private Nominatim-compatible endpoint}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 30s
       timeout: 10s
       retries: 3
     depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       osrm:
         condition: service_started
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python -m scripts.run_optimization_worker
+    environment:
+      APP_ENV: production
+      P036_LLM_MODE: deterministic
+      DATABASE_URL: ${P036_DATABASE_URL:?Set P036_DATABASE_URL to the production PostgreSQL URL}
+      P036_OSRM_BASE_URL: http://osrm:5000
+      P036_GEOCODER_BASE_URL: ${P036_GEOCODER_BASE_URL:?Set a private Nominatim-compatible endpoint}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      osrm:
+        condition: service_started
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python -m scripts.run_optimization_scheduler
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${P036_DATABASE_URL:?Set P036_DATABASE_URL to the production PostgreSQL URL}
+      P036_ROLLING_TICK_SECONDS: 300
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: p036
+      POSTGRES_USER: p036
+      POSTGRES_PASSWORD: ${P036_POSTGRES_PASSWORD:?Set a random PostgreSQL password}
+    volumes:
+      - p036-postgres:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U p036 -d p036"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
   osrm:
-    image: osrm/osrm-backend:latest
+    image: ${P036_OSRM_IMAGE:?Set a reviewed pinned OSRM image tag or digest}
     command: osrm-routed --algorithm mld /data/region.osrm
     volumes:
       # Prepared local dataset only; never commit OSM PBF or generated *.osrm files.
@@ -35,10 +111,13 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_API_URL: ${P036_PUBLIC_API_URL:?Set the browser-reachable public API URL}
     ports:
       - "3000:3000"
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  p036-postgres:

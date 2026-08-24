@@ -100,7 +100,7 @@ def _first(raw: dict[str, Any], *names: str) -> Any:
 def _parse_timestamp(value: Any) -> tuple[datetime | None, str | None]:
     if value is None or value == "":
         return None, None
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return datetime.fromtimestamp(float(value), tz=UTC), str(value)
     if not isinstance(value, str):
         raise ValueError("timestamp must be an ISO string or epoch number")
