@@ -40,6 +40,8 @@ from src.optimization.models import (
     OptimizationRequest,
     OptimizationResult,
     PlannedSlot,
+    StationCapacity,
+    StationOccupancy,
     TariffWindow,
     TimeWindow,
 )
@@ -57,9 +59,15 @@ from src.optimization.contracts import (
     StationOptimizationResult,
     VerificationStatus,
 )
+from src.optimization.milp_bridge import (
+    MILP_METHOD,
+    MilpAdmissionScheduler,
+    StationAdmission,
+)
 from src.optimization.station_optimizer import optimize_station
 
 __all__ = [
+    "MILP_METHOD",
     "CandidateRequest",
     "CandidateSlot",
     "ChargerCandidate",
@@ -70,6 +78,7 @@ __all__ = [
     "HeuristicScheduler",
     "InfeasibleScheduleError",
     "InvalidOptimizationInputError",
+    "MilpAdmissionScheduler",
     "MissingTariffError",
     "OptimizationError",
     "OptimizationRequest",
@@ -80,6 +89,9 @@ __all__ = [
     "SessionAssignment",
     "SessionPhase",
     "SmartChargingOptimizer",
+    "StationAdmission",
+    "StationCapacity",
+    "StationOccupancy",
     "StationOptimizationInput",
     "StationOptimizationResult",
     "TariffWindow",

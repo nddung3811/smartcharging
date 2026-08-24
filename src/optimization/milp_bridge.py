@@ -1,0 +1,391 @@
+"""Cầu nối giữa contract xếp lịch của sản phẩm và bộ giải MILP M3.1.
+
+Hai bộ giải trong package này giải hai bài toán khác nhau, không thay thế nhau:
+
+* :class:`~src.optimization.heuristic.HeuristicScheduler` xếp lịch cho **một**
+  yêu cầu theo ba khung giá điện, trả về phương án rẻ nhất. Nó không biết gì
+  về trần công suất của cả trạm — ``ChargerCandidate.station_power_limit_kw``
+  đang được đặt bằng công suất trụ một cách có chủ ý.
+* :func:`~src.optimization.station_optimizer.optimize_station` đồng lịch
+  **toàn bộ trạm** dưới trần công suất site, trả lời được câu hỏi trạm này
+  còn nhận thêm xe này không và sớm nhất bao giờ xong. Nó không biết giá điện.
+
+Ghép nối tiếp: MILP làm cửa kiểm nhận và loại các trạm không đủ công suất,
+heuristic xếp giờ rẻ nhất trong số trạm còn lại.
+
+Vì sao quan trọng với mạng lưới thật: nhiều trạm sạc đặt trong hầm chung cư
+hoặc trung tâm thương mại có công suất cấp cho cả trạm nhỏ hơn tổng công suất
+danh định của các trụ. Bỏ qua trần này thì lịch sinh ra đẹp trên giấy nhưng
+nhảy aptomat ngoài đời.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
+from src.optimization.contracts import (
+    CandidateRequest,
+    FlexibleSession,
+    OptimizationStatus,
+    SessionPhase,
+    StationOptimizationInput,
+    StationOptimizationResult,
+)
+from src.optimization.energy import battery_energy_kwh, required_grid_energy_kwh
+from src.optimization.exceptions import InfeasibleScheduleError
+from src.optimization.heuristic import HeuristicScheduler
+from src.optimization.models import OptimizationRequest, OptimizationResult
+from src.optimization.optimizer import SchedulingAlgorithm
+from src.optimization.station_optimizer import optimize_station
+
+__all__ = [
+    "MILP_METHOD",
+    "MilpAdmissionScheduler",
+    "StationAdmission",
+    "admission_completion_time",
+    "build_station_input",
+    "evaluate_station",
+]
+
+MILP_METHOD = "milp_admission+heuristic_cheapest_first"
+
+# StationOptimizationInput chỉ chấp nhận 5/10/15 phút; sản phẩm mặc định chạy
+# lưới 30 phút nên phải hạ xuống ước số hợp lệ lớn nhất.
+_ALLOWED_SLOT_MINUTES = (15, 10, 5)
+
+# src.domain.charging.ConnectorType chỉ có từ vựng DC của M1. Chuẩn AC
+# (``type_2``) không biểu diễn được, nên trạm chỉ có trụ AC sẽ bị bỏ qua và
+# rơi về heuristic thay vì bị bịa sang một chuẩn khác.
+_CONNECTOR_MAP: dict[str, ConnectorType] = {
+    "ccs2": ConnectorType.CCS2,
+    "chademo": ConnectorType.CHADEMO,
+}
+
+_ADMITTING_STATUSES = frozenset({OptimizationStatus.OPTIMAL, OptimizationStatus.FEASIBLE})
+
+
+@dataclass(frozen=True, slots=True)
+class StationAdmission:
+    """Kết luận của MILP cho một trạm."""
+
+    station_id: uuid.UUID
+    admitted: bool
+    status: OptimizationStatus
+    completion_minute: int | None
+    assigned_connector_id: uuid.UUID | None
+    reason: str
+
+    @property
+    def proven_infeasible(self) -> bool:
+        return self.status is OptimizationStatus.INFEASIBLE
+
+
+def _slot_minutes_for(request: OptimizationRequest) -> int:
+    if request.slot_minutes in _ALLOWED_SLOT_MINUTES:
+        return request.slot_minutes
+    for minutes in _ALLOWED_SLOT_MINUTES:
+        if request.slot_minutes % minutes == 0:
+            return minutes
+    return 15
+
+
+def _floor_minutes(origin: datetime, moment: datetime) -> int:
+    return int((moment - origin).total_seconds() // 60)
+
+
+def _ceil_minutes(origin: datetime, moment: datetime) -> int:
+    seconds = (moment - origin).total_seconds()
+    return int(-((-seconds) // 60))
+
+
+def _required_energy_kwh(request: OptimizationRequest) -> Decimal:
+    return required_grid_energy_kwh(
+        battery_energy_kwh(
+            request.battery_capacity_kwh, request.current_soc, request.target_soc
+        ),
+        request.charging_efficiency,
+    )
+
+
+def build_station_input(
+    request: OptimizationRequest,
+    station_id: uuid.UUID,
+    *,
+    required_energy_kwh: Decimal | None = None,
+) -> StationOptimizationInput | None:
+    """Dựng input MILP cho một trạm, hoặc ``None`` nếu trạm không mô hình hoá được.
+
+    Trả về ``None`` khi trạm không khai báo trần công suất, không có trụ nào
+    dùng chuẩn DC mà M1 hiểu được, hoặc cửa sổ thời gian không hợp lệ. Người
+    gọi phải coi ``None`` là "không kết luận" và rơi về heuristic, tuyệt đối
+    không được hiểu thành "không khả thi".
+    """
+
+    capacity = next(
+        (item for item in request.station_capacities if item.station_id == station_id),
+        None,
+    )
+    if capacity is None or capacity.usable_power_kw <= 0:
+        return None
+
+    candidates = [
+        candidate
+        for candidate in request.chargers
+        if candidate.station_id == station_id
+        and candidate.connector_type in _CONNECTOR_MAP
+        and candidate.max_power_kw > 0
+    ]
+    if not candidates:
+        return None
+
+    origin = request.earliest_start_time
+    slot_minutes = _slot_minutes_for(request)
+    horizon_end = _ceil_minutes(origin, request.departure_time)
+    if horizon_end <= 0:
+        return None
+    horizon_end = ((horizon_end + slot_minutes - 1) // slot_minutes) * slot_minutes
+
+    connector_types: dict[uuid.UUID, ConnectorType] = {}
+    chargers: list[Charger] = []
+    for candidate in candidates:
+        # Một connector = một "charger" trong từ vựng M1: M1 mô hình hoá độc
+        # chiếm ở mức đầu nối, đúng với ràng buộc vật lý của sản phẩm.
+        mapped = _CONNECTOR_MAP[candidate.connector_type]
+        connector_types[candidate.id] = mapped
+        usable = candidate.is_enabled and candidate.is_available
+        chargers.append(
+            Charger(
+                id=str(candidate.id),
+                connector_type=mapped,
+                max_power_kw=float(
+                    min(candidate.max_power_kw, request.vehicle_max_power_kw)
+                ),
+                status=ChargerStatus.AVAILABLE if usable else ChargerStatus.FAULTED,
+            )
+        )
+
+    station = Station(
+        id=str(station_id),
+        site_power_cap_kw=float(capacity.usable_power_kw),
+        chargers=chargers,
+    )
+
+    sessions: list[FlexibleSession] = []
+    for occupancy in request.station_occupancy:
+        if occupancy.station_id != station_id:
+            continue
+        mapped = connector_types.get(occupancy.connector_id)
+        if mapped is None or _CONNECTOR_MAP.get(occupancy.connector_type) is not mapped:
+            continue
+        deadline = _ceil_minutes(origin, occupancy.end)
+        if deadline <= 0 or deadline > horizon_end:
+            continue
+        remaining = float(occupancy.remaining_energy_kwh)
+        if remaining <= 0 or occupancy.max_power_kw <= 0:
+            continue
+        start_minute = max(0, _floor_minutes(origin, occupancy.start))
+        charging_now = occupancy.is_charging_now and start_minute == 0
+        sessions.append(
+            FlexibleSession(
+                request_id=str(occupancy.request_id),
+                station_id=str(station_id),
+                connector_type=mapped,
+                earliest_start_minute=0 if charging_now else start_minute,
+                energy_deadline_minute=deadline,
+                expected_departure_minute=deadline,
+                remaining_energy_kwh=remaining,
+                max_power_kw=float(occupancy.max_power_kw),
+                phase=SessionPhase.CONNECTED_CHARGING
+                if charging_now
+                else SessionPhase.WAITING,
+                charger_id=str(occupancy.connector_id) if charging_now else None,
+            )
+        )
+
+    energy = (
+        required_energy_kwh
+        if required_energy_kwh is not None
+        else _required_energy_kwh(request)
+    )
+    if energy <= 0:
+        return None
+
+    earliest = 0
+    arrival = min(
+        (
+            candidate.earliest_arrival_time
+            for candidate in candidates
+            if candidate.earliest_arrival_time is not None
+        ),
+        default=None,
+    )
+    if arrival is not None:
+        earliest = max(0, _floor_minutes(origin, arrival))
+    if earliest >= horizon_end:
+        return None
+
+    candidate_request = CandidateRequest(
+        request_id=str(request.request_id),
+        station_id=str(station_id),
+        connector_type=connector_types[candidates[0].id],
+        earliest_start_minute=earliest,
+        energy_deadline_minute=horizon_end,
+        required_energy_kwh=float(energy),
+        max_power_kw=float(
+            min(
+                request.vehicle_max_power_kw,
+                max(candidate.max_power_kw for candidate in candidates),
+            )
+        ),
+    )
+
+    try:
+        return StationOptimizationInput(
+            current_minute=0,
+            horizon_end_minute=horizon_end,
+            slot_minutes=slot_minutes,
+            station=station,
+            existing_sessions=tuple(sessions),
+            candidate_request=candidate_request,
+        )
+    except ValueError:
+        # Input vi phạm contract M3.1 (ví dụ hai lịch cam kết mâu thuẫn nhau).
+        # Không kết luận gì — để heuristic quyết định.
+        return None
+
+
+def evaluate_station(
+    request: OptimizationRequest,
+    station_id: uuid.UUID,
+    *,
+    time_limit_seconds: float,
+    required_energy_kwh: Decimal | None = None,
+) -> StationAdmission:
+    """Chạy MILP cho một trạm và tóm tắt kết luận."""
+
+    station_input = build_station_input(
+        request, station_id, required_energy_kwh=required_energy_kwh
+    )
+    if station_input is None:
+        return StationAdmission(
+            station_id=station_id,
+            admitted=True,
+            status=OptimizationStatus.ERROR,
+            completion_minute=None,
+            assigned_connector_id=None,
+            reason="không mô hình hoá được, giữ trạm lại cho heuristic",
+        )
+
+    result: StationOptimizationResult = optimize_station(
+        station_input, time_limit_seconds=time_limit_seconds
+    )
+    if result.status not in _ADMITTING_STATUSES:
+        # TIME_LIMIT/ERROR không phải bằng chứng không khả thi: giữ trạm lại.
+        undecided = result.status is not OptimizationStatus.INFEASIBLE
+        return StationAdmission(
+            station_id=station_id,
+            admitted=undecided,
+            status=result.status,
+            completion_minute=None,
+            assigned_connector_id=None,
+            reason=result.solver_metadata.termination_reason,
+        )
+    if not result.candidate_served:
+        return StationAdmission(
+            station_id=station_id,
+            admitted=False,
+            status=OptimizationStatus.INFEASIBLE,
+            completion_minute=None,
+            assigned_connector_id=None,
+            reason="trần công suất trạm không đủ cho yêu cầu này",
+        )
+
+    assigned = next(
+        (
+            uuid.UUID(item.charger_id)
+            for item in result.assignments
+            if item.request_id == str(request.request_id)
+        ),
+        None,
+    )
+    return StationAdmission(
+        station_id=station_id,
+        admitted=True,
+        status=result.status,
+        completion_minute=result.candidate_completion_minute,
+        assigned_connector_id=assigned,
+        reason=result.solver_metadata.termination_reason,
+    )
+
+
+def admission_completion_time(
+    request: OptimizationRequest, admission: StationAdmission
+) -> datetime | None:
+    """Đổi ``completion_minute`` của MILP về mốc thời gian tuyệt đối."""
+
+    if admission.completion_minute is None:
+        return None
+    return request.earliest_start_time + timedelta(minutes=admission.completion_minute)
+
+
+class MilpAdmissionScheduler:
+    """Lọc trạm bằng MILP rồi để heuristic xếp giờ rẻ nhất.
+
+    ``strict=False`` (mặc định) giữ nguyên hành vi hiện tại khi MILP loại hết
+    trạm: rơi về heuristic trên toàn bộ ứng viên. Bật ``strict=True`` để lịch
+    chỉ được sinh khi có bằng chứng khả thi ở cấp trạm — dùng khi đo benchmark
+    hoặc khi trần công suất là ràng buộc cứng thật sự.
+    """
+
+    def __init__(
+        self,
+        fallback: SchedulingAlgorithm | None = None,
+        *,
+        time_limit_seconds: float = 5.0,
+        strict: bool = False,
+    ) -> None:
+        self.fallback: SchedulingAlgorithm = fallback or HeuristicScheduler()
+        self.time_limit_seconds = time_limit_seconds
+        self.strict = strict
+        self.last_admissions: tuple[StationAdmission, ...] = ()
+
+    def optimize(self, request: OptimizationRequest) -> OptimizationResult:
+        station_ids = {candidate.station_id for candidate in request.chargers}
+        if not station_ids or not request.station_capacities:
+            self.last_admissions = ()
+            return self.fallback.optimize(request)
+
+        energy = _required_energy_kwh(request)
+        admissions = tuple(
+            evaluate_station(
+                request,
+                station_id,
+                time_limit_seconds=self.time_limit_seconds,
+                required_energy_kwh=energy,
+            )
+            for station_id in sorted(station_ids, key=str)
+        )
+        self.last_admissions = admissions
+
+        admitted = {item.station_id for item in admissions if item.admitted}
+        narrowed = tuple(
+            candidate
+            for candidate in request.chargers
+            if candidate.station_id in admitted
+        )
+        if not narrowed:
+            if self.strict:
+                raise InfeasibleScheduleError(
+                    "Trần công suất của mọi trạm ứng viên không đủ cho yêu cầu này"
+                )
+            return self.fallback.optimize(request)
+
+        result = self.fallback.optimize(replace(request, chargers=narrowed))
+        if not any(item.status in _ADMITTING_STATUSES for item in admissions):
+            # MILP không đóng góp bằng chứng nào — không gắn nhãn sai sự thật.
+            return result
+        return replace(result, method=MILP_METHOD)

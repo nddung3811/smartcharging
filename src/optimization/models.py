@@ -60,6 +60,44 @@ class ChargerLoadWindow(TimeWindow):
 
 
 @dataclass(frozen=True, slots=True)
+class StationCapacity:
+    """Trần công suất thật của một trạm (đọc từ ``charging_stations``).
+
+    Heuristic gốc cố tình bỏ qua giới hạn cấp trạm — ``ChargerCandidate``
+    đặt ``station_power_limit_kw`` bằng công suất trụ. Bộ giải MILP cần con
+    số thật để ràng buộc tổng công suất đồng thời của cả trạm.
+    """
+
+    station_id: uuid.UUID
+    site_power_cap_kw: Decimal
+    reserved_power_kw: Decimal = Decimal("0")
+
+    @property
+    def usable_power_kw(self) -> Decimal:
+        return max(Decimal("0"), self.site_power_cap_kw - self.reserved_power_kw)
+
+
+@dataclass(frozen=True, slots=True)
+class StationOccupancy:
+    """Một lịch sạc đã cam kết đang chiếm chỗ tại trạm.
+
+    Dùng làm ``existing_sessions`` cho bộ giải MILP để nó biết trạm còn bao
+    nhiêu công suất trước khi nhận thêm xe.
+    """
+
+    request_id: uuid.UUID
+    station_id: uuid.UUID
+    charger_id: uuid.UUID
+    connector_id: uuid.UUID
+    connector_type: str
+    start: datetime
+    end: datetime
+    remaining_energy_kwh: Decimal
+    max_power_kw: Decimal
+    is_charging_now: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class OptimizationRequest:
     request_id: uuid.UUID
     battery_capacity_kwh: Decimal
@@ -79,6 +117,10 @@ class OptimizationRequest:
     default_price_per_kwh: Decimal | None = None
     slot_minutes: int = 30
     charge_immediately: bool = False
+    # Bối cảnh cấp trạm — chỉ bộ giải MILP dùng tới. Heuristic bỏ qua, nên
+    # hai trường này mặc định rỗng và không phá vỡ hành vi hiện có.
+    station_capacities: tuple[StationCapacity, ...] = ()
+    station_occupancy: tuple[StationOccupancy, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

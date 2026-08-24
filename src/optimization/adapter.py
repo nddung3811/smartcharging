@@ -8,18 +8,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
-from src.db.models.charging_schedule import ChargingSchedule
+from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation, StationStatus
 from src.models.schemas.charging_schedule import ChargingScheduleCreate
 from src.models.schemas.schedule_slot import ScheduleSlotCreate
 from src.optimization.exceptions import OptimizationError
+from src.optimization.factory import build_optimizer
 from src.optimization.models import (
     ChargerCandidate,
     ChargerLoadWindow,
     GridLoadWindow,
     OptimizationRequest,
     OptimizationResult,
+    StationCapacity,
+    StationOccupancy,
     TimeWindow,
 )
 from src.optimization.optimizer import SmartChargingOptimizer
@@ -55,7 +58,7 @@ class PostgreSQLOptimizationAdapter:
         optimizer: SmartChargingOptimizer | None = None,
     ) -> None:
         self.session = session
-        self.optimizer = optimizer or SmartChargingOptimizer()
+        self.optimizer = optimizer or build_optimizer()
         self.requests = ChargingRequestRepository(session)
         self.chargers = ChargerRepository(session)
         self.schedules = ChargingScheduleRepository(session)
@@ -222,6 +225,27 @@ class PostgreSQLOptimizationAdapter:
             default=Decimal("1"),
         )
 
+        connector_index = {
+            connector.id: connector for connector in connector_models
+        }
+        station_ids = {candidate.station_id for candidate in charger_candidates}
+        station_capacities = tuple(
+            StationCapacity(
+                station_id=station.id,
+                site_power_cap_kw=station.grid_power_limit_kw,
+                reserved_power_kw=station.reserved_power_kw,
+            )
+            for station_id, station in stations.items()
+            if station_id in station_ids
+        )
+        station_occupancy = await self._station_occupancy(
+            planning_start,
+            charging_request.departure_time,
+            station_ids=station_ids,
+            exclude_request_id=charging_request.id,
+            connector_index=connector_index,
+        )
+
         vehicle = charging_request.vehicle
         return OptimizationRequest(
             request_id=charging_request.id,
@@ -244,7 +268,79 @@ class PostgreSQLOptimizationAdapter:
             ),
             default_price_per_kwh=None,
             charge_immediately=charging_request.charge_immediately,
+            station_capacities=station_capacities,
+            station_occupancy=station_occupancy,
         )
+
+    async def _station_occupancy(
+        self,
+        window_start: datetime,
+        window_end: datetime,
+        *,
+        station_ids: set[uuid.UUID],
+        exclude_request_id: uuid.UUID,
+        connector_index: dict[uuid.UUID, ChargerConnector],
+    ) -> tuple[StationOccupancy, ...]:
+        """Gom lịch đã cam kết tại các trạm ứng viên thành phiên chiếm chỗ.
+
+        Chỉ lấy lịch ``confirmed``/``active`` chồng lấn cửa sổ quy hoạch. Năng
+        lượng còn lại được cộng từ các slot nằm trong cửa sổ, nên phần đã sạc
+        xong trước ``window_start`` không bị tính hai lần.
+        """
+
+        if not station_ids:
+            return ()
+        result = await self.session.scalars(
+            select(ChargingSchedule)
+            .where(
+                ChargingSchedule.station_id.in_(station_ids),
+                ChargingSchedule.request_id != exclude_request_id,
+                ChargingSchedule.status.in_(
+                    [ChargingScheduleStatus.CONFIRMED, ChargingScheduleStatus.ACTIVE]
+                ),
+                ChargingSchedule.planned_start_time < window_end,
+                ChargingSchedule.planned_end_time > window_start,
+            )
+            .options(selectinload(ChargingSchedule.slots))
+        )
+        occupancy: list[StationOccupancy] = []
+        for schedule in result.all():
+            connector = connector_index.get(schedule.connector_id)
+            if connector is None:
+                continue
+            relevant = [
+                slot
+                for slot in schedule.slots
+                if slot.start_time < window_end and slot.end_time > window_start
+            ]
+            if not relevant:
+                continue
+            remaining = sum(
+                (slot.planned_energy_kwh for slot in relevant), Decimal("0")
+            )
+            if remaining <= 0:
+                continue
+            peak = max(slot.planned_power_kw for slot in relevant)
+            if peak <= 0:
+                continue
+            occupancy.append(
+                StationOccupancy(
+                    request_id=schedule.request_id,
+                    station_id=schedule.station_id,
+                    charger_id=schedule.charger_id,
+                    connector_id=schedule.connector_id,
+                    connector_type=connector.connector_type.value,
+                    start=max(min(slot.start_time for slot in relevant), window_start),
+                    end=max(slot.end_time for slot in relevant),
+                    remaining_energy_kwh=remaining,
+                    max_power_kw=min(peak, connector.max_power_kw),
+                    is_charging_now=(
+                        schedule.status == ChargingScheduleStatus.ACTIVE
+                        and schedule.planned_start_time <= window_start
+                    ),
+                )
+            )
+        return tuple(occupancy)
 
     async def _connector_models(self) -> list[ChargerConnector]:
         result = await self.session.scalars(

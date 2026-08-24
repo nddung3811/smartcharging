@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
 
+    # Bộ xếp lịch. "heuristic" giữ nguyên hành vi MVP. "milp" bật thêm cửa
+    # kiểm nhận cấp trạm bằng bộ giải M3.1 trước khi heuristic chọn giờ rẻ.
+    optimizer_engine: Literal["heuristic", "milp"] = Field(default="heuristic")
+    # Khi bật, lịch chỉ được sinh nếu MILP chứng minh được trạm còn công suất.
+    # Tắt (mặc định) thì MILP loại hết trạm sẽ rơi về heuristic như cũ.
+    optimizer_milp_strict: bool = Field(default=False)
+    optimizer_milp_time_limit_seconds: float = Field(default=5.0, gt=0, le=60)
+
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")
     )
