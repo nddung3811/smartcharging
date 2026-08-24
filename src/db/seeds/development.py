@@ -142,11 +142,13 @@ async def _seed_accounts(session, service) -> dict[str, User]:
 
 
 async def _seed_vehicles(session, service, resident: User) -> None:
+    # Migration c5e7a9b1d3f4 đã bỏ default_target_soc và note khỏi xe; schema
+    # VehicleCreate dùng extra="forbid" nên chỉ được truyền đúng hai trường.
     wanted = (
-        (VEHICLE_MODEL_VF8_ECO, "30E-88888", "VF 8 Eco của cư dân demo"),
-        (VEHICLE_MODEL_VF5, "30A-55555", "VF 5 Plus đi trong phố"),
+        (VEHICLE_MODEL_VF8_ECO, "30E-88888"),
+        (VEHICLE_MODEL_VF5, "30A-55555"),
     )
-    for model_id, plate, note in wanted:
+    for model_id, plate in wanted:
         existing = await session.scalar(
             select(Vehicle).where(
                 Vehicle.user_id == resident.id, Vehicle.license_plate == plate
@@ -157,9 +159,7 @@ async def _seed_vehicles(session, service, resident: User) -> None:
             continue
         await service.create(
             resident.id,
-            VehicleCreate(
-                vehicle_model_id=model_id, license_plate=plate, note=note
-            ),
+            VehicleCreate(vehicle_model_id=model_id, license_plate=plate),
         )
         print(f"  [tạo] xe {plate}")
 
