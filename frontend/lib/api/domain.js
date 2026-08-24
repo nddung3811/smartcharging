@@ -17,6 +17,15 @@ export const api = {
       method: "POST",
       idempotencyKey,
     }),
+  recommendVerifiedOffers: (id) =>
+    apiRequest(`/verified-decisions/requests/${id}/recommend`, { method: "POST" }),
+  verifiedOffers: (id) =>
+    apiRequest(`/verified-decisions/requests/${id}/offers`),
+  acceptVerifiedOffer: (id, conversationId = null) =>
+    apiRequest(`/verified-decisions/offers/${id}/accept`, {
+      method: "POST",
+      body: { conversation_id: conversationId },
+    }),
   mySchedules: () => apiRequest("/charging-schedules/mine"),
   confirmSchedule: (id, stationId = null) =>
     apiRequest(`/charging-schedules/${id}/confirm`, {
@@ -31,6 +40,7 @@ export const api = {
   notifications: () => apiRequest("/notifications"),
   unreadNotificationCount: () => apiRequest("/notifications/unread-count"),
   markNotificationRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "POST" }),
+  claimNotificationPopup: (id) => apiRequest(`/notifications/${id}/popup-shown`, { method: "POST" }),
   markAllNotificationsRead: () => apiRequest("/notifications/read-all", { method: "POST" }),
   availableChargers: () => apiRequest("/chargers"),
   chargerTypes: () => apiRequest("/charger-types"),

@@ -93,12 +93,18 @@ export function AppShell({ children, operator = false, admin = false }) {
     }
 
     async function locateResident() {
+      const stored = JSON.parse(localStorage.getItem("smartcharging:last-location") || "null");
+      if (stored?.latitude != null && stored?.longitude != null) {
+        window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: stored }));
+      }
       try {
         if (navigator.permissions?.query) {
           const permission = await navigator.permissions.query({ name: "geolocation" });
           if (cancelled) return;
-          if (permission.state !== "granted") markLocationUnavailable();
-          if (permission.state === "denied") return;
+          if (permission.state === "denied") {
+            markLocationUnavailable();
+            return;
+          }
         }
       } catch {
         // Fall back to getCurrentPosition when Permissions API is unavailable.
@@ -116,7 +122,9 @@ export function AppShell({ children, operator = false, admin = false }) {
           localStorage.removeItem("smartcharging:location-denied");
           window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: location }));
         },
-        () => { if (!cancelled) markLocationUnavailable(); },
+        (error) => {
+          if (!cancelled && error.code === error.PERMISSION_DENIED) markLocationUnavailable();
+        },
         { enableHighAccuracy: true, maximumAge: 30_000, timeout: 12_000 },
       );
     }

@@ -11,7 +11,7 @@ npm run dev
 ```
 
 Mở `http://localhost:3000`. Backend mặc định ở
-`http://localhost:8000/api/v1`.
+`/api/v1`; Next.js proxy nội bộ chuyển tiếp request tới backend.
 
 ## Kiểm tra
 

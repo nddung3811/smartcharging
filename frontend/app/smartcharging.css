@@ -122,7 +122,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapboxgl-ctrl-group button { background-color: white; }
 .mapboxgl-ctrl-icon { filter: none; }
 .station-detail-card, .proposal-panel, .station-list { padding: 18px; border: 1px solid #dfe5e1; border-radius: 14px; background: white; }
-.station-detail-popup { position: absolute; z-index: 8; top: 64px; left: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(100% - 82px); overflow-y: auto; box-shadow: 0 15px 40px rgba(24,45,32,.22); }
+.station-detail-popup { position: absolute; z-index: 20; top: 64px; left: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(100% - 82px); overflow-y: auto; box-shadow: 0 15px 40px rgba(24,45,32,.22); }
 .station-popup-close { position: absolute; z-index: 1; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: #eef2ef; color: #536158; font-size: 20px; line-height: 1; }
 .station-detail-popup .station-detail-top { padding-right: 26px; }
 .station-detail-top { display: flex; justify-content: space-between; gap: 14px; }
@@ -218,7 +218,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .chat-widget .message-user { width: fit-content; margin-left: auto; text-align: right; }
 .chat-widget .message-user > div { text-align: left; }
 .chat-widget .message-role { color: #7f8a84; font-size: 9px; letter-spacing: .04em; text-transform: none; }
-.chat-widget .message > div { padding: 10px 12px; border: 1px solid #dfe5e1; border-radius: 4px 12px 12px 12px; background: white; color: #26372e; font-size: 13px; line-height: 1.55; }
+.chat-widget .message > div { padding: 10px 12px; border: 1px solid #dfe5e1; border-radius: 4px 12px 12px 12px; background: white; color: #26372e; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .chat-widget .message-user > div { border-color: #1f7a4d; border-radius: 12px 4px 12px 12px; background: #1f7a4d; color: white; }
 .map-proposal-button { display: block; margin-top: 7px; padding: 8px 10px; border: 1px solid #9dc2ac; border-radius: 8px; background: #eff8f2; color: #17623d; font-size: 11px; font-weight: 600; }
 .chat-widget-composer { display: grid; grid-template-columns: minmax(0,1fr) 42px; gap: 7px; padding: 11px; border-top: 1px solid #e1e7e3; background: white; }

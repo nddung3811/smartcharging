@@ -92,7 +92,7 @@ export default function ChargingPage() {
       </div>
     )}
 
-    {data.schedules.filter((schedule) => schedule.status === "proposed").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
+    {data.schedules.filter((schedule) => ["proposed", "confirmed"].includes(schedule.status)).map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
 
     <section className="charging-history-section">
       <div className="charging-history-heading">
@@ -142,7 +142,13 @@ function SessionCard({ session, vehicle, equipment, summary, busy, onPlug, onUnp
           : summary?.estimated_completion_at ? `Dự kiến đầy pin ${formatDateTime(summary.estimated_completion_at)}` : "Đang tính thời gian đầy pin";
   return <section className="card live-charge-card">
     <div className="live-charge-vehicle">
-      <Image src={vehicleImage(vehicle)} alt={vehicle?.vehicle_model?.display_name || "Xe điện"} />
+      <Image
+        src={vehicleImage(vehicle)}
+        alt={vehicle?.vehicle_model?.display_name || "Xe điện"}
+        width={1200}
+        height={675}
+        sizes="(max-width: 720px) 100vw, 720px"
+      />
       <div className="live-charge-state">
         <StatusBadge status={session.status} />
         <strong>{title}</strong>

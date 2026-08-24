@@ -51,6 +51,16 @@ export function ChatWidget({ open, conversationId, onClose }) {
           localStorage.removeItem("smartcharging:agent-stations");
           window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule } }));
         }
+      } else if (data.verified_offers?.length) {
+        const selection = {
+          stationIds: data.station_ids || data.verified_offers.map((item) => item.station_id),
+          focusId: data.station_focus_id || data.verified_offers[0].station_id,
+          verifiedOffers: data.verified_offers,
+          conversationId: data.conversation_id || chat.conversationId,
+        };
+        localStorage.removeItem("smartcharging:selected-schedule");
+        localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+        window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
       } else if (data.station_ids?.length) {
         lastStationFocusRef.current = data.station_focus_id || null;
         if (data.station_focus_id) setPreferredStationId(data.station_focus_id);
@@ -66,7 +76,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const setPreferredStationId = chat.setPreferredStationId;
   const setSelectedVehicleId = chat.setSelectedVehicleId;
   const setLocationPermissionDenied = chat.setLocationPermissionDenied;
-  const appendAssistantMessage = chat.appendAssistantMessage;
   useEffect(() => {
     if (!open) return;
     refresh();
@@ -89,7 +98,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
         }
         if (cancelled) return;
         const denied = permissionState
-          ? permissionState !== "granted"
+          ? permissionState === "denied"
           : localStorage.getItem("smartcharging:location-denied") === "1";
         if (denied) {
           localStorage.removeItem("smartcharging:last-location");
@@ -103,8 +112,13 @@ export function ChatWidget({ open, conversationId, onClose }) {
         }
         setLocationPermissionDenied(false);
       } catch {
-        setCurrentLocation(null);
-        setLocationPermissionDenied(true);
+        const stored = JSON.parse(localStorage.getItem("smartcharging:last-location") || "null");
+        if (stored?.latitude != null && stored?.longitude != null) {
+          setCurrentLocation(stored);
+        }
+        setLocationPermissionDenied(
+          localStorage.getItem("smartcharging:location-denied") === "1",
+        );
       }
     }
 
@@ -137,15 +151,13 @@ export function ChatWidget({ open, conversationId, onClose }) {
   }, [setSelectedVehicleId]);
 
   useEffect(() => {
-    const confirmed = (event) => {
-      const stationName = event.detail?.stationName || "trạm đã chọn";
-      appendAssistantMessage(
-        `Đã xác nhận ${stationName} cho lịch sạc hiện tại. Lịch đã được cập nhật, không tạo thêm yêu cầu mới.`,
-      );
+    const confirmed = () => {
+      refresh();
+      if (chat.conversationId) selectConversation(chat.conversationId).catch(() => {});
     };
     window.addEventListener("smartcharging:station-confirmed", confirmed);
     return () => window.removeEventListener("smartcharging:station-confirmed", confirmed);
-  }, [appendAssistantMessage]);
+  }, [chat.conversationId, refresh, selectConversation]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages, chat.progress]);
 
@@ -197,8 +209,13 @@ export function ChatWidget({ open, conversationId, onClose }) {
     }
   }
 
-  function highlightStations(stationIds, focusId = null, navigate = false) {
-    const selection = { stationIds, focusId };
+  function highlightStations(stationIds, focusId = null, navigate = false, verifiedOffers = []) {
+    const selection = {
+      stationIds,
+      focusId,
+      verifiedOffers,
+      conversationId: chat.conversationId,
+    };
     localStorage.removeItem("smartcharging:selected-schedule");
     localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
     window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
@@ -243,7 +260,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
-        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.chargingScheduleId && isActionableProposal(message.chargingScheduleId) && !cancelledScheduleIds.includes(message.chargingScheduleId) && <div className="proposal-chat-actions"><button className="map-proposal-button" type="button" onClick={() => showOnMap(message.chargingScheduleId)}>Xem đề xuất trên bản đồ</button><button className="map-proposal-button danger" type="button" disabled={cancellingScheduleId === message.chargingScheduleId} onClick={() => cancelProposal(message.chargingScheduleId)}>{cancellingScheduleId === message.chargingScheduleId ? "Đang hủy…" : "Hủy đề xuất"}</button></div>}{message.chargingScheduleId && cancelledScheduleIds.includes(message.chargingScheduleId) && <small className="message-success">Đề xuất đã được hủy.</small>}{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true)}>Xem trạm trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
+        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.chargingScheduleId && isActionableProposal(message.chargingScheduleId) && !cancelledScheduleIds.includes(message.chargingScheduleId) && <div className="proposal-chat-actions"><button className="map-proposal-button" type="button" onClick={() => showOnMap(message.chargingScheduleId)}>Xem đề xuất trên bản đồ</button><button className="map-proposal-button danger" type="button" disabled={cancellingScheduleId === message.chargingScheduleId} onClick={() => cancelProposal(message.chargingScheduleId)}>{cancellingScheduleId === message.chargingScheduleId ? "Đang hủy…" : "Hủy đề xuất"}</button></div>}{message.chargingScheduleId && cancelledScheduleIds.includes(message.chargingScheduleId) && <small className="message-success">Đề xuất đã được hủy.</small>}{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [])}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
         {proposalError && <div className="alert alert-error">{proposalError}</div>}
