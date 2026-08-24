@@ -26,6 +26,11 @@ def create_application() -> FastAPI:
 
     application.include_router(health_router)
 
+    # Thứ tự quan trọng: add_middleware chèn vào đầu stack, nên middleware
+    # đăng ký SAU sẽ nằm NGOÀI. CORS phải nằm ngoài lớp bắt lỗi thì response
+    # 500 mới mang được header CORS.
+    register_exception_handlers(application)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -33,8 +38,6 @@ def create_application() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    register_exception_handlers(application)
 
     application.include_router(
         api_v1_router,

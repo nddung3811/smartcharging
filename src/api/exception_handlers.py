@@ -1,5 +1,8 @@
+import logging
+
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from src.optimization.exceptions import (
     ConstraintViolationError,
@@ -52,9 +55,35 @@ async def service_error_handler(
     )
 
 
+logger = logging.getLogger(__name__)
+
+
+class UnhandledErrorMiddleware(BaseHTTPMiddleware):
+    """Đổi lỗi chưa bắt thành JSON 500 ngay bên trong lớp CORS.
+
+    Không có lớp này, exception chưa bắt (ví dụ lỗi schema từ SQLAlchemy) sẽ
+    nổi lên ``ServerErrorMiddleware`` của Starlette — nằm NGOÀI CORSMiddleware
+    — nên response 500 không mang header CORS. Trình duyệt chặn response đó và
+    frontend chỉ hiện "Failed to fetch", giấu mất nguyên nhân thật.
+
+    Phải được đăng ký TRƯỚC CORSMiddleware để CORS nằm ngoài và bọc được nó.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception:
+            logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": "Lỗi hệ thống không xác định.", "code": "internal_error"},
+            )
+
+
 def register_exception_handlers(application: FastAPI) -> None:
     application.add_exception_handler(ServiceError, service_error_handler)
     application.add_exception_handler(OptimizationError, optimization_error_handler)
+    application.add_middleware(UnhandledErrorMiddleware)
 
 
 async def optimization_error_handler(
