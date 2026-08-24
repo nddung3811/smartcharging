@@ -25,6 +25,7 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from time import perf_counter
 
 from src.domain.charging import Charger, ChargerStatus, ConnectorType, Station
 from src.optimization.contracts import (
@@ -43,6 +44,8 @@ from src.optimization.optimizer import SchedulingAlgorithm
 from src.optimization.station_optimizer import optimize_station
 
 __all__ = [
+    "DEFAULT_MAX_MODEL_CELLS",
+    "DEFAULT_TOTAL_BUDGET_SECONDS",
     "MILP_METHOD",
     "MilpAdmissionScheduler",
     "StationAdmission",
@@ -66,6 +69,23 @@ _CONNECTOR_MAP: dict[str, ConnectorType] = {
 }
 
 _ADMITTING_STATUSES = frozenset({OptimizationStatus.OPTIMAL, OptimizationStatus.FEASIBLE})
+
+# Đo trên Windows/Python 3.11, chân trời 4 giờ, lưới 15 phút (16 segment),
+# ``time_limit_seconds=5``:
+#
+#   1 trụ DC -> 3.9s | 2 trụ -> 10.6s | 4 trụ -> 33.8s | 8 trụ -> 112.7s
+#
+# ``time_limit_seconds`` KHÔNG chặn được tổng thời gian: phần lớn chi phí nằm
+# ở khâu cvxpy dựng mô hình bằng vòng lặp Python, xảy ra trước khi solver
+# chạy. Vì vậy phải chặn theo KÍCH THƯỚC mô hình, không chỉ theo thời gian.
+#
+# ``cells = số trụ * số segment``. Ngưỡng 32 tương ứng ~2 trụ trên chân trời
+# 4 giờ, tức khoảng 10 giây cho một trạm.
+DEFAULT_MAX_MODEL_CELLS = 32
+
+# Trần tổng thời gian cho cả một lượt xếp lịch nhiều trạm. Hết ngân sách thì
+# các trạm còn lại được coi là "chưa kết luận" và giữ lại cho heuristic.
+DEFAULT_TOTAL_BUDGET_SECONDS = 10.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,27 +278,46 @@ def build_station_input(
         return None
 
 
+def _undecided(station_id: uuid.UUID, reason: str) -> StationAdmission:
+    """Không kết luận được: giữ trạm lại cho heuristic, tuyệt đối không loại."""
+
+    return StationAdmission(
+        station_id=station_id,
+        admitted=True,
+        status=OptimizationStatus.ERROR,
+        completion_minute=None,
+        assigned_connector_id=None,
+        reason=reason,
+    )
+
+
+def model_cells(station_input: StationOptimizationInput) -> int:
+    """Ước lượng kích thước mô hình: số trụ nhân số segment thời gian."""
+
+    segments = station_input.horizon_end_minute // station_input.slot_minutes
+    return len(station_input.station.chargers) * segments
+
+
 def evaluate_station(
     request: OptimizationRequest,
     station_id: uuid.UUID,
     *,
     time_limit_seconds: float,
     required_energy_kwh: Decimal | None = None,
+    max_model_cells: int = DEFAULT_MAX_MODEL_CELLS,
 ) -> StationAdmission:
     """Chạy MILP cho một trạm và tóm tắt kết luận."""
 
     station_input = build_station_input(
         request, station_id, required_energy_kwh=required_energy_kwh
     )
-    if station_input is None:
-        return StationAdmission(
-            station_id=station_id,
-            admitted=True,
-            status=OptimizationStatus.ERROR,
-            completion_minute=None,
-            assigned_connector_id=None,
-            reason="không mô hình hoá được, giữ trạm lại cho heuristic",
+    if station_input is not None and model_cells(station_input) > max_model_cells:
+        return _undecided(
+            station_id,
+            f"mô hình quá lớn ({model_cells(station_input)} ô > {max_model_cells}), bỏ qua MILP",
         )
+    if station_input is None:
+        return _undecided(station_id, "không mô hình hoá được, giữ trạm lại cho heuristic")
 
     result: StationOptimizationResult = optimize_station(
         station_input, time_limit_seconds=time_limit_seconds
@@ -347,10 +386,14 @@ class MilpAdmissionScheduler:
         *,
         time_limit_seconds: float = 5.0,
         strict: bool = False,
+        total_budget_seconds: float = DEFAULT_TOTAL_BUDGET_SECONDS,
+        max_model_cells: int = DEFAULT_MAX_MODEL_CELLS,
     ) -> None:
         self.fallback: SchedulingAlgorithm = fallback or HeuristicScheduler()
         self.time_limit_seconds = time_limit_seconds
         self.strict = strict
+        self.total_budget_seconds = total_budget_seconds
+        self.max_model_cells = max_model_cells
         self.last_admissions: tuple[StationAdmission, ...] = ()
 
     def optimize(self, request: OptimizationRequest) -> OptimizationResult:
@@ -360,18 +403,27 @@ class MilpAdmissionScheduler:
             return self.fallback.optimize(request)
 
         energy = _required_energy_kwh(request)
-        admissions = tuple(
-            evaluate_station(
-                request,
-                station_id,
-                time_limit_seconds=self.time_limit_seconds,
-                required_energy_kwh=energy,
+        admissions: list[StationAdmission] = []
+        started = perf_counter()
+        for station_id in sorted(station_ids, key=str):
+            if perf_counter() - started >= self.total_budget_seconds:
+                admissions.append(
+                    _undecided(station_id, "hết ngân sách thời gian cho MILP")
+                )
+                continue
+            admissions.append(
+                evaluate_station(
+                    request,
+                    station_id,
+                    time_limit_seconds=self.time_limit_seconds,
+                    required_energy_kwh=energy,
+                    max_model_cells=self.max_model_cells,
+                )
             )
-            for station_id in sorted(station_ids, key=str)
-        )
-        self.last_admissions = admissions
+        self.last_admissions = tuple(admissions)
+        admissions_tuple = self.last_admissions
 
-        admitted = {item.station_id for item in admissions if item.admitted}
+        admitted = {item.station_id for item in admissions_tuple if item.admitted}
         narrowed = tuple(
             candidate
             for candidate in request.chargers
@@ -385,7 +437,10 @@ class MilpAdmissionScheduler:
             return self.fallback.optimize(request)
 
         result = self.fallback.optimize(replace(request, chargers=narrowed))
-        if not any(item.status in _ADMITTING_STATUSES for item in admissions):
-            # MILP không đóng góp bằng chứng nào — không gắn nhãn sai sự thật.
+        decisive = _ADMITTING_STATUSES | {OptimizationStatus.INFEASIBLE}
+        if not any(item.status in decisive for item in admissions_tuple):
+            # Mọi trạm đều "chưa kết luận" (hết ngân sách, mô hình quá lớn,
+            # hoặc không mô hình hoá được). MILP không đóng góp bằng chứng nào
+            # nên không gắn nhãn sai sự thật.
             return result
         return replace(result, method=MILP_METHOD)

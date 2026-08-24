@@ -21,6 +21,8 @@ def build_scheduling_algorithm() -> SchedulingAlgorithm:
             HeuristicScheduler(),
             time_limit_seconds=settings.optimizer_milp_time_limit_seconds,
             strict=settings.optimizer_milp_strict,
+            total_budget_seconds=settings.optimizer_milp_total_budget_seconds,
+            max_model_cells=settings.optimizer_milp_max_model_cells,
         )
     return HeuristicScheduler()
 

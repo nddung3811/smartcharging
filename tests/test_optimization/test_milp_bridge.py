@@ -207,7 +207,8 @@ def test_scheduler_routes_away_from_saturated_station():
         ),
         occupancy=(_occupancy(connector_a, energy_kwh="240", power_kw="60"),),
     )
-    scheduler = MilpAdmissionScheduler()
+    # Ngân sách rộng để test khẳng định logic chứ không phụ thuộc tốc độ máy.
+    scheduler = MilpAdmissionScheduler(total_budget_seconds=300.0)
     result = scheduler.optimize(request)
 
     rejected = {a.station_id for a in scheduler.last_admissions if not a.admitted}
@@ -224,7 +225,7 @@ def test_strict_mode_raises_when_every_station_is_proven_infeasible():
         occupancy=(_occupancy(connector_a, energy_kwh="240", power_kw="60"),),
     )
     with pytest.raises(InfeasibleScheduleError):
-        MilpAdmissionScheduler(strict=True).optimize(request)
+        MilpAdmissionScheduler(strict=True, total_budget_seconds=300.0).optimize(request)
 
 
 def test_non_strict_mode_falls_back_instead_of_failing():
@@ -236,6 +237,6 @@ def test_non_strict_mode_falls_back_instead_of_failing():
     )
     # Heuristic bỏ qua trần trạm nên vẫn xếp được lịch — đây chính là hành vi
     # hiện tại của sản phẩm, giữ nguyên để không gây hồi quy khi bật MILP.
-    result = MilpAdmissionScheduler(strict=False).optimize(request)
+    result = MilpAdmissionScheduler(strict=False, total_budget_seconds=300.0).optimize(request)
     assert result.station_id == STATION_A
     assert result.method != MILP_METHOD

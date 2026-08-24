@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # Tắt (mặc định) thì MILP loại hết trạm sẽ rơi về heuristic như cũ.
     optimizer_milp_strict: bool = Field(default=False)
     optimizer_milp_time_limit_seconds: float = Field(default=5.0, gt=0, le=60)
+    # Trần tổng thời gian cho cả lượt xếp lịch nhiều trạm, và trần kích thước
+    # mô hình cho một trạm (số trụ * số segment). Chi phí dựng mô hình cvxpy
+    # tăng siêu tuyến tính nên phải chặn cả hai, xem src/optimization/milp_bridge.py.
+    optimizer_milp_total_budget_seconds: float = Field(default=10.0, gt=0, le=300)
+    optimizer_milp_max_model_cells: int = Field(default=32, ge=1, le=4096)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")
