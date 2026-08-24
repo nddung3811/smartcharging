@@ -50,6 +50,20 @@ jobs:
           role-to-assume: ${{ vars.AWS_GITHUB_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Install AWS CLI v2 without sudo
+        run: |
+          curl --fail --silent --show-error --location \
+            https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip \
+            --output "$RUNNER_TEMP/awscliv2.zip"
+          python3 -m zipfile -e \
+            "$RUNNER_TEMP/awscliv2.zip" \
+            "$RUNNER_TEMP/awscli-installer"
+          "$RUNNER_TEMP/awscli-installer/aws/install" \
+            --install-dir "$RUNNER_TEMP/aws-cli" \
+            --bin-dir "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/aws" --version
+
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
@@ -82,13 +96,36 @@ jobs:
             --instance-ids "$EC2_INSTANCE_ID" \
             --document-name AWS-RunShellScript \
             --comment "Deploy SmartCharging $IMAGE_TAG" \
+            --timeout-seconds 900 \
             --parameters "commands=/opt/smartcharging/deploy.sh $REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
             --query 'Command.CommandId' \
             --output text)
-          aws ssm wait command-executed \
-            --command-id "$command_id" \
-            --instance-id "$EC2_INSTANCE_ID"
+
+          echo "SSM command: $command_id"
+          deadline=$((SECONDS + 1200))
+          status="Pending"
+
+          while (( SECONDS < deadline )); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || true)
+            echo "SSM status: ${status:-NotReady}"
+            case "$status" in
+              Success|Failed|Cancelled|TimedOut|Cancelling)
+                break
+                ;;
+            esac
+            sleep 10
+          done
+
           aws ssm get-command-invocation \
             --command-id "$command_id" \
             --instance-id "$EC2_INSTANCE_ID" \
             --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}'
+
+          if [ "$status" != "Success" ]; then
+            echo "::error::SSM deployment finished with status: $status"
+            exit 1
+          fi
