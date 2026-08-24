@@ -97,7 +97,7 @@ export function Hero() {
           )}
           style={{ transitionDelay: contentVisible ? "300ms" : "0ms" }}
         >
-          MODEL THREE
+          SMART CHARGE
         </h1>
       </div>
 
@@ -105,7 +105,7 @@ export function Hero() {
       <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
         <img
           src={CAR_IMAGE_URL}
-          alt="Tesla Model Three"
+          alt="Xe điện"
           draggable={false}
           className="w-full h-auto sm:h-full sm:object-cover"
         />
@@ -122,7 +122,7 @@ export function Hero() {
             )}
             style={{ transitionDelay: contentVisible ? "200ms" : "0ms" }}
           >
-            T E S L A
+            V I N F A S T
           </span>
         </div>
 

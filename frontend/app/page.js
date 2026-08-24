@@ -2,7 +2,7 @@ import "./silent-velocity.css";
 import { Hero } from "@/components/landing/Hero";
 
 export const metadata = {
-  title: "Tesla Model Three",
+  title: "VinFast SmartCharge",
 };
 
 export default function LandingPage() {
