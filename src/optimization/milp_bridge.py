@@ -46,6 +46,7 @@ from src.optimization.station_optimizer import optimize_station
 __all__ = [
     "DEFAULT_HORIZON_CAP_MINUTES",
     "DEFAULT_MAX_MODEL_CELLS",
+    "DEFAULT_SLOT_MINUTES",
     "DEFAULT_TOTAL_BUDGET_SECONDS",
     "MILP_METHOD",
     "MilpAdmissionScheduler",
@@ -57,9 +58,12 @@ __all__ = [
 
 MILP_METHOD = "milp_admission+heuristic_cheapest_first"
 
-# StationOptimizationInput chỉ chấp nhận 5/10/15 phút; sản phẩm mặc định chạy
-# lưới 30 phút nên phải hạ xuống ước số hợp lệ lớn nhất.
-_ALLOWED_SLOT_MINUTES = (15, 10, 5)
+# Lưới thời gian của MILP là lựa chọn mô hình hoá nội bộ của cửa kiểm nhận,
+# không phải tham số sản phẩm: OptimizationRequest không còn khái niệm slot
+# (heuristic xếp lịch theo khoảng liên tục CandidateInterval). M3.1 chỉ chấp
+# nhận 5/10/15 phút; 15 là lưới thô nhất, tức mô hình nhỏ nhất và nhanh nhất.
+_ALLOWED_SLOT_MINUTES = (5, 10, 15)
+DEFAULT_SLOT_MINUTES = 15
 
 # src.domain.charging.ConnectorType chỉ có từ vựng DC của M1. Chuẩn AC
 # (``type_2``) không biểu diễn được, nên trạm chỉ có trụ AC sẽ bị bỏ qua và
@@ -124,13 +128,10 @@ class StationAdmission:
         return self.status is OptimizationStatus.INFEASIBLE and not self.horizon_truncated
 
 
-def _slot_minutes_for(request: OptimizationRequest) -> int:
-    if request.slot_minutes in _ALLOWED_SLOT_MINUTES:
-        return request.slot_minutes
-    for minutes in _ALLOWED_SLOT_MINUTES:
-        if request.slot_minutes % minutes == 0:
-            return minutes
-    return 15
+def _validated_slot_minutes(slot_minutes: int) -> int:
+    if slot_minutes not in _ALLOWED_SLOT_MINUTES:
+        raise ValueError(f"slot_minutes phải thuộc {_ALLOWED_SLOT_MINUTES}, nhận {slot_minutes}")
+    return slot_minutes
 
 
 def _floor_minutes(origin: datetime, moment: datetime) -> int:
@@ -157,6 +158,7 @@ def build_station_input(
     *,
     required_energy_kwh: Decimal | None = None,
     horizon_cap_minutes: int = DEFAULT_HORIZON_CAP_MINUTES,
+    slot_minutes: int = DEFAULT_SLOT_MINUTES,
 ) -> StationOptimizationInput | None:
     """Dựng input MILP cho một trạm, hoặc ``None`` nếu trạm không mô hình hoá được.
 
@@ -192,7 +194,7 @@ def build_station_input(
         return None
 
     origin = request.earliest_start_time
-    slot_minutes = _slot_minutes_for(request)
+    slot_minutes = _validated_slot_minutes(slot_minutes)
     deadline_end = _ceil_minutes(origin, request.departure_time)
     if deadline_end <= 0:
         return None

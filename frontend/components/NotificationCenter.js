@@ -10,21 +10,48 @@ export function NotificationCenter({ onUnreadChange, onOpenChat }) {
   const knownIds = useRef(new Set());
   const initialized = useRef(false);
 
+  const rememberToast = useCallback((id) => {
+    knownIds.current.add(id);
+    try {
+      const stored = JSON.parse(sessionStorage.getItem("smartcharging:shown-notifications") || "[]");
+      sessionStorage.setItem(
+        "smartcharging:shown-notifications",
+        JSON.stringify([...new Set([...stored, id])].slice(-200)),
+      );
+    } catch {
+      // Session persistence is a progressive enhancement.
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       const items = await api.notifications();
       onUnreadChange(items.filter((item) => !item.is_read).length);
+      if (!initialized.current) {
+        try {
+          const stored = JSON.parse(sessionStorage.getItem("smartcharging:shown-notifications") || "[]");
+          stored.forEach((id) => knownIds.current.add(id));
+        } catch {
+          // Ignore malformed browser storage.
+        }
+      }
       const fresh = items.find((item) => !item.is_read && !knownIds.current.has(item.id));
-      items.forEach((item) => knownIds.current.add(item.id));
-      if (fresh && initialized.current) setToast(fresh);
+      items.filter((item) => item.is_read).forEach((item) => knownIds.current.add(item.id));
+      if (fresh && initialized.current) {
+        rememberToast(fresh.id);
+        setToast(fresh);
+      }
       if (!initialized.current) {
         initialized.current = true;
-        if (fresh) setToast(fresh);
+        if (fresh) {
+          rememberToast(fresh.id);
+          setToast(fresh);
+        }
       }
     } catch {
       // Polling notifications must not interrupt the active page.
     }
-  }, [onUnreadChange]);
+  }, [onUnreadChange, rememberToast]);
 
   useEffect(() => {
     refresh();

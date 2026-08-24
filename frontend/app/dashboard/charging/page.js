@@ -2,23 +2,28 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/domain";
+import { resolveSessionEquipment } from "@/lib/charging-session";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LoadingBlock } from "@/components/AsyncState";
 import { ScheduleCard } from "@/components/ScheduleCard";
+import { NavIcon } from "@/components/Icons";
+import Image from "next/image";
+import { publicEquipmentName, vehicleImage } from "@/lib/vehicle-image";
 
 export default function ChargingPage() {
   const [data, setData] = useState(null);
   const [summaries, setSummaries] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [historyDetail, setHistoryDetail] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const [sessions, requests, schedules, vehicles] = await Promise.all([
-        api.mySessions(), api.requests(), api.mySchedules(), api.vehicles(),
+      const [sessions, history, schedules, vehicles, stations] = await Promise.all([
+        api.mySessions(), api.mySessionHistory(), api.mySchedules(), api.vehicles(), api.stations(false),
       ]);
-      setData({ sessions, requests, schedules, vehicles });
+      setData({ sessions, history, schedules, vehicles, stations });
       const resolved = await Promise.all(
         sessions.map(async (session) => {
           try { return [session.id, await api.sessionSummary(session.id)]; }
@@ -33,6 +38,14 @@ export default function ChargingPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!historyDetail) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setHistoryDetail(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [historyDetail]);
   useEffect(() => {
     if (!data?.sessions.length) return undefined;
     const timer = setInterval(load, 5000);
@@ -61,7 +74,7 @@ export default function ChargingPage() {
   const vehicleById = Object.fromEntries(data.vehicles.map((item) => [item.id, item]));
 
   return <>
-    <header className="page-header"><div><span className="overline">SMART CHARGING</span><h1>Điều phối sạc nhiều xe</h1><p>Cắm/rút từng xe, theo dõi SoC realtime và các lịch sạc độc lập.</p></div><button className="button button-secondary" onClick={load}>↻ Làm mới</button></header>
+    <header className="page-header"><div><span className="overline">SMART CHARGING</span><h1>Theo dõi lịch sạc xe</h1><p>Xem lịch, mức pin và trạng thái sạc được cập nhật theo thời gian thực.</p></div><button className="button button-secondary" onClick={load}>↻ Làm mới</button></header>
     {error && <div className="alert alert-error">{error}</div>}
 
     {!data.sessions.length ? <section className="card empty-state"><h3>Không có xe nào đang giữ cổng sạc</h3><p>Lịch đã xác nhận sẽ xuất hiện tại đây và tự giả lập cắm sạc khi đến giờ.</p></section> : (
@@ -70,6 +83,7 @@ export default function ChargingPage() {
           key={session.id}
           session={session}
           vehicle={vehicleById[session.vehicle_id]}
+          equipment={resolveSessionEquipment(session, data.stations)}
           summary={summaries[session.id]}
           busy={busy}
           onPlug={plugSession}
@@ -80,40 +94,124 @@ export default function ChargingPage() {
 
     {data.schedules.filter((schedule) => schedule.status === "proposed").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
 
-    <section className="card" style={{ marginTop: 18 }}><div className="card-header"><h2>Lịch sử yêu cầu</h2><small>{data.requests.length}</small></div>{data.requests.map((request) => {
-      const vehicle = vehicleById[request.vehicle_id];
-      return <div className="data-row" key={request.id}><span><strong>{vehicle?.vehicle_model?.display_name || "Xe điện"}</strong><small>{vehicle?.license_plate || "Chưa có biển số"}</small></span><strong>{request.current_soc}% → {request.target_soc}%</strong><span>{formatDateTime(request.departure_time)}</span><StatusBadge status={request.status} /></div>;
-    })}</section>
+    <section className="charging-history-section">
+      <div className="charging-history-heading">
+        <div><span className="overline">DỮ LIỆU PHIÊN SẠC</span><h2>Lịch sử sạc thực tế</h2></div>
+        <small>{data.history.length} phiên</small>
+      </div>
+      {!data.history.length ? (
+        <div className="card empty-state"><h3>Chưa có phiên sạc đã hoàn tất</h3><p>Số liệu thực tế sẽ xuất hiện sau khi xe được rút khỏi trụ.</p></div>
+      ) : (
+        <div className="charging-history-list">
+          {data.history.map((session) => <SessionHistoryCard
+            key={session.id}
+            session={session}
+            vehicle={vehicleById[session.vehicle_id]}
+            equipment={resolveSessionEquipment(session, data.stations)}
+            onOpen={() => setHistoryDetail(session)}
+          />)}
+        </div>
+      )}
+    </section>
+    {historyDetail && <SessionHistoryDialog
+      session={historyDetail}
+      vehicle={vehicleById[historyDetail.vehicle_id]}
+      equipment={resolveSessionEquipment(historyDetail, data.stations)}
+      onClose={() => setHistoryDetail(null)}
+    />}
   </>;
 }
 
-function SessionCard({ session, vehicle, summary, busy, onPlug, onUnplug }) {
+function SessionCard({ session, vehicle, equipment, summary, busy, onPlug, onUnplug }) {
   const waiting = session.status === "starting";
   const plugged = Boolean(session.plugged_at);
   const full = session.status === "charge_finished";
   const stopped = ["stopped", "failed"].includes(session.status);
   const reached = Number(session.current_soc) >= Number(session.target_soc);
   const title = waiting
-    ? (plugged ? "Đã cắm · chờ giờ sạc tối ưu" : "Đã xác nhận · chưa cắm sạc")
+    ? (plugged ? "Đã cắm · chờ đến giờ sạc" : "Đã xác nhận · chưa cắm sạc")
     : full ? "Pin đã đầy 100% · chờ rút đầu nối"
       : stopped ? "Đã dừng cấp điện · chờ trả trụ"
-        : reached ? "Đã đạt mức yêu cầu · tiếp tục sạc đến 100%"
+          : reached ? "Đã đạt mức yêu cầu · tiếp tục sạc đến 100%"
           : "Đang sạc tự động";
+  const guidance = waiting
+    ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống đang khởi động cấp điện.` : "Bạn có thể cắm ngay để bắt đầu sạc; hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
+    : full ? `Pin đạt 100% lúc ${formatDateTime(session.charging_completed_at)} · Phí giữ trụ ${formatNumber(summary?.idle_fee, " đ")}`
+      : stopped ? "Lịch/yêu cầu đã kết thúc; hãy rút đầu nối để trả trụ."
+        : reached ? `Đạt mốc ${session.target_soc}% lúc ${formatDateTime(session.target_reached_at)}; tiếp tục sạc đến 100%.`
+          : summary?.estimated_completion_at ? `Dự kiến đầy pin ${formatDateTime(summary.estimated_completion_at)}` : "Đang tính thời gian đầy pin";
   return <section className="card live-charge-card">
-    <div className="card-header"><div><span className="overline">{vehicle?.vehicle_model?.display_name || "XE ĐIỆN"}</span><h2>{title}</h2><small>{vehicle?.license_plate || "Chưa có biển số"} · Session {session.id.slice(0, 8)}</small></div><StatusBadge status={session.status} /></div>
-    <div className="dashboard-grid"><Metric label="SoC hiện tại" value={formatNumber(session.current_soc, "%")} /><Metric label="Công suất" value={formatNumber(session.current_power_kw, " kW")} /><Metric label="Đã nạp" value={formatNumber(session.delivered_energy_kwh, " kWh")} /><Metric label="Tổng tạm tính" value={formatNumber(summary?.estimated_current_total, " đ")} /></div>
-    <div className="power-bar"><i style={{ width: `${Math.min(Number(session.current_soc || 0), 100)}%` }} /></div>
-    <p>{waiting
-      ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống đang khởi động cấp điện.` : "Bạn có thể cắm ngay để bắt đầu sạc; nếu chưa thao tác, hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
-      : full ? `Pin đạt 100% lúc ${formatDateTime(session.charging_completed_at)}. Phí giữ trụ hiện tại ${formatNumber(summary?.idle_fee, " đ")}.`
-        : stopped ? "Lịch/yêu cầu đã kết thúc; hãy rút đầu nối để trả trụ."
-          : reached ? `Mốc yêu cầu ${session.target_soc}% đã đạt lúc ${formatDateTime(session.target_reached_at)}; hệ thống vẫn tiếp tục cấp điện.`
-            : summary?.estimated_completion_at ? `Dự kiến pin đầy 100% lúc ${formatDateTime(summary.estimated_completion_at)}.` : ""}</p>
-    <div className="form-actions">
-      {waiting && !plugged && <button className="button button-primary" disabled={Boolean(busy)} onClick={() => onPlug(session)}>{busy === `plug:${session.id}` ? "Đang cắm…" : "Cắm sạc"}</button>}
-      {(!waiting || plugged) && <button className="button button-danger" disabled={Boolean(busy)} onClick={() => onUnplug(session)}>{busy === `unplug:${session.id}` ? "Đang rút…" : "Rút sạc và trả trụ"}</button>}
+    <div className="live-charge-vehicle">
+      <Image src={vehicleImage(vehicle)} alt={vehicle?.vehicle_model?.display_name || "Xe điện"} />
+      <div className="live-charge-state">
+        <StatusBadge status={session.status} />
+        <strong>{title}</strong>
+        <h2>{vehicle?.vehicle_model?.display_name || "Xe điện"}</h2>
+        <small>{vehicle?.license_plate || "Chưa có biển số"}</small>
+      </div>
+      <span className="live-charge-soc"><small>SoC thời gian thực</small><strong>{formatNumber(session.current_soc, "%")}</strong></span>
+      <div className="live-charge-overlay">
+        <div className="live-charge-equipment">
+          <strong>{equipment.stationName}</strong>
+          <span>{publicEquipmentName(equipment.chargerName)}{equipment.chargerPowerKw == null ? "" : ` · tối đa ${formatNumber(equipment.chargerPowerKw, " kW")}`}</span>
+        </div>
+        <div className="live-charge-metrics">
+          <span><small>Công suất hiện tại</small><strong>{formatNumber(session.current_power_kw, " kW")}</strong></span>
+          <span><small>Đã nạp</small><strong>{formatNumber(session.delivered_energy_kwh, " kWh")}</strong></span>
+          <span><small>Tổng tạm tính</small><strong>{formatNumber(summary?.estimated_current_total, " đ")}</strong></span>
+        </div>
+        <p>{guidance}</p>
+        <div className="live-charge-actions">
+          {waiting && !plugged && <button className="button button-primary" disabled={Boolean(busy)} onClick={() => onPlug(session)}>{busy === `plug:${session.id}` ? "Đang cắm…" : "Cắm sạc"}</button>}
+          {(!waiting || plugged) && <button className="button button-danger" disabled={Boolean(busy)} onClick={() => onUnplug(session)}>{busy === `unplug:${session.id}` ? "Đang rút…" : "Rút sạc và trả trụ"}</button>}
+        </div>
+        <div className={`power-bar soc-live-progress${session.status === "charging" ? " is-updating" : ""}`}><i style={{ width: `${Math.min(Number(session.current_soc || 0), 100)}%` }} /></div>
+      </div>
     </div>
   </section>;
 }
 
-function Metric({ label, value }) { return <article className="card metric-card"><span className="metric-label">{label}</span><div className="metric-value">{value}</div></article>; }
+function SessionHistoryCard({ session, vehicle, equipment, onOpen }) {
+  const actualTotal = session.actual_cost ?? session.total_amount;
+  return <button type="button" className="card charging-history-card" onClick={onOpen}>
+    <div className="charging-history-title">
+      <div><h3>{vehicle?.vehicle_model?.display_name || "Xe điện"}</h3><small>{vehicle?.license_plate || "Chưa có biển số"}</small></div>
+      <StatusBadge status="completed" />
+    </div>
+    <div className="charging-history-equipment">
+      <strong>{equipment.stationName}</strong>
+      <span>{publicEquipmentName(equipment.chargerName)}</span>
+    </div>
+    <span className="charging-history-date"><small>Thời gian sạc</small><strong>{formatDateTime(session.started_at || session.plugged_at)}</strong></span>
+    <span className="charging-history-total"><small>Tổng tiền</small><strong>{formatNumber(actualTotal, " đ")}</strong></span>
+    <NavIcon name="chevron-right" />
+  </button>;
+}
+
+function SessionHistoryDialog({ session, vehicle, equipment, onClose }) {
+  const finalSoc = session.end_soc ?? session.current_soc;
+  const actualTotal = session.actual_cost ?? session.total_amount;
+  return <div className="charging-history-modal" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget) onClose();
+  }}>
+    <section className="charging-history-dialog" role="dialog" aria-modal="true" aria-labelledby="charging-history-title">
+      <header>
+        <div><span className="overline">CHI TIẾT PHIÊN SẠC</span><h2 id="charging-history-title">{vehicle?.vehicle_model?.display_name || "Xe điện"}</h2><small>{vehicle?.license_plate || "Chưa có biển số"}</small></div>
+        <button type="button" className="vehicle-picker-close" onClick={onClose} aria-label="Đóng"><NavIcon name="close" /></button>
+      </header>
+      <div className="charging-history-dialog-status"><StatusBadge status="completed" /><strong>{equipment.stationName}</strong><span>{publicEquipmentName(equipment.chargerName)}{equipment.chargerPowerKw == null ? "" : ` · tối đa ${formatNumber(equipment.chargerPowerKw, " kW")}`}</span></div>
+      <div className="charging-history-dialog-grid">
+        <span><small>SoC bắt đầu</small><strong>{formatNumber(session.start_soc, "%")}</strong></span>
+        <span><small>SoC kết thúc</small><strong>{formatNumber(finalSoc, "%")}</strong></span>
+        <span><small>Điện năng đã nạp</small><strong>{formatNumber(session.delivered_energy_kwh, " kWh")}</strong></span>
+        <span><small>Tiền điện</small><strong>{formatNumber(session.energy_fee, " đ")}</strong></span>
+        <span><small>Phí giữ trụ</small><strong>{formatNumber(session.idle_fee, " đ")}</strong></span>
+        <span className="is-total"><small>Tổng tiền thực tế</small><strong>{formatNumber(actualTotal, " đ")}</strong></span>
+      </div>
+      <div className="charging-history-dialog-time">
+        <span><small>Bắt đầu</small><strong>{formatDateTime(session.started_at || session.plugged_at)}</strong></span>
+        <span><small>Kết thúc</small><strong>{formatDateTime(session.ended_at || session.unplugged_at)}</strong></span>
+      </div>
+    </section>
+  </div>;
+}

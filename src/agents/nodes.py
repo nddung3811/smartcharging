@@ -44,7 +44,6 @@ from src.agents.tools import (
     get_active_charging_session,
     get_charging_schedule,
     get_realtime_station_information,
-    get_vehicle,
     list_updatable_charging_requests,
     list_user_vehicles,
     optimize_charging_request,
@@ -55,6 +54,8 @@ from src.agents.tools import (
     create_approval_request as create_approval_request_tool,
 )
 from src.core.timezone import APP_TIMEZONE_NAME, ensure_app_timezone, local_now
+from src.services.geocoding import GeocodingService
+from src.services.routing import RoutingService
 
 REQUIRED_CHARGING_FIELDS = (
     "vehicle_id",
@@ -64,6 +65,32 @@ REQUIRED_CHARGING_FIELDS = (
 
 logger = logging.getLogger(__name__)
 SOC_ANSWER_PATTERN = re.compile(r"^\s*\d{1,3}(?:[.,]\d+)?\s*%?\s*$")
+SOC_CHARGING_RANGE_PATTERN = re.compile(
+    r"\b(?:sạc|sac)\s+từ\s*(\d{1,3})\s*%?\s*"
+    r"(?:-|–|—|đến|den|tới|toi|lên|len)\s*(\d{1,3})\s*%?\b",
+    re.IGNORECASE,
+)
+SOC_BARE_RANGE_PATTERN = re.compile(
+    r"^\s*(\d{1,3})\s*%?\s*(?:-|–|—|đến|den|tới|toi|lên|len)\s*"
+    r"(\d{1,3})\s*%?(?:\s*[,;].*)?$",
+    re.IGNORECASE,
+)
+CURRENT_SOC_STATEMENT_PATTERN = re.compile(
+    r"\b(?:pin\s+(?:hiện\s+tại\s+)?(?:còn\s+)?|còn\s+|con\s+)(\d{1,3})\s*%?\b",
+    re.IGNORECASE,
+)
+TARGET_SOC_STATEMENT_PATTERN = re.compile(
+    r"\b(?:(?:sạc|sac)\s+(?:lên|len|đến|den|tới|toi)|mục\s*tiêu|muc\s*tieu)\s*(?:là|la)?\s*(\d{1,3})\s*%?\b",
+    re.IGNORECASE,
+)
+
+LOCATION_CONFIRM_YES = {
+    "đúng", "dung", "đúng rồi", "dung roi", "vâng", "vang", "có", "co",
+    "chính xác", "chinh xac", "ok", "okay",
+}
+LOCATION_CONFIRM_NO = {
+    "không", "khong", "không đúng", "khong dung", "sai", "chưa đúng", "chua dung",
+}
 
 SENSITIVE_ACTION_EXTRACTION_PROMPT = """Trích xuất action nhạy cảm mà người dùng
 muốn áp dụng cho phiên sạc đang chạy. Chỉ hỗ trợ reduce_power, pause_charging,
@@ -85,8 +112,29 @@ def _vehicle_label(item: Mapping[str, Any]) -> str:
     )
 
 
+def _public_equipment_label(value: Any, fallback: str = "trụ sạc") -> str:
+    """Strip internal ordinal suffixes from names shown to residents."""
+
+    label = re.sub(r"\s*#\s*\d+\b", "", str(value or fallback)).strip()
+    return label or fallback
+
+
 def _compact_vehicle_text(value: Any) -> str:
     return "".join(character for character in str(value).casefold() if character.isalnum())
+
+
+def _vehicle_model_aliases(item: Mapping[str, Any]) -> set[str]:
+    """Build trusted compact aliases such as ``vf6`` from catalog labels."""
+
+    label = _vehicle_label(item)
+    compact = _compact_vehicle_text(label)
+    aliases = {compact} if compact else set()
+    if compact.startswith("vinfast") and len(compact) > len("vinfast"):
+        aliases.add(compact[len("vinfast") :])
+    model_match = re.search(r"vf\s*\d+[a-z0-9]*", label, re.IGNORECASE)
+    if model_match:
+        aliases.add(_compact_vehicle_text(model_match.group(0)))
+    return aliases
 
 
 def _looks_like_new_charging_request(content: str) -> bool:
@@ -96,6 +144,8 @@ def _looks_like_new_charging_request(content: str) -> bool:
     starts_new_request = any(
         phrase in normalized
         for phrase in (
+            "sạc xe",
+            "sac xe",
             "tôi cần sạc",
             "toi can sac",
             "muốn sạc xe",
@@ -106,6 +156,14 @@ def _looks_like_new_charging_request(content: str) -> bool:
             "tim tru sac",
             "tìm trạm sạc",
             "tim tram sac",
+            "sạc tại trạm này",
+            "sac tai tram nay",
+            "sạc ở trạm này",
+            "sac o tram nay",
+            "sạc tại trạm đó",
+            "sac tai tram do",
+            "sạc ở trạm đó",
+            "sac o tram do",
         )
     )
     references_existing = any(
@@ -122,6 +180,106 @@ def _looks_like_new_charging_request(content: str) -> bool:
         )
     )
     return starts_new_request and not references_existing
+
+
+def _references_context_station_for_charging(content: str) -> bool:
+    """Recognize a charging command that points at the station in chat state."""
+
+    normalized = " ".join(content.casefold().split())
+    charging_action = "sạc" in normalized or "sac" in normalized
+    station_reference = any(
+        phrase in normalized
+        for phrase in (
+            "trạm này",
+            "tram nay",
+            "trạm đó",
+            "tram do",
+            "tại đây",
+            "tai day",
+            "ở đây",
+            "o day",
+        )
+    )
+    return charging_action and station_reference
+
+
+def _explicit_soc_pair(content: str) -> tuple[int, int] | None:
+    """Parse an explicit phrase such as ``sạc từ 50-70`` deterministically."""
+
+    normalized = content.casefold()
+    match = SOC_CHARGING_RANGE_PATTERN.search(normalized)
+    if match is None:
+        match = SOC_BARE_RANGE_PATTERN.fullmatch(normalized)
+    if match is None:
+        return None
+    current_soc, target_soc = (int(value) for value in match.groups())
+    if current_soc > 100 or target_soc > 100:
+        return None
+    return current_soc, target_soc
+
+
+def _explicit_soc_values(
+    content: str,
+    missing_fields: Sequence[str],
+) -> dict[str, int]:
+    """Map explicit SoC values using wording and the field currently missing."""
+
+    pair = _explicit_soc_pair(content)
+    if pair is not None:
+        return {"current_soc": pair[0], "target_soc": pair[1]}
+
+    normalized = content.casefold().strip()
+    values: dict[str, int] = {}
+    current_match = CURRENT_SOC_STATEMENT_PATTERN.search(normalized)
+    target_match = TARGET_SOC_STATEMENT_PATTERN.search(normalized)
+    if current_match is not None and int(current_match.group(1)) <= 100:
+        values["current_soc"] = int(current_match.group(1))
+    if target_match is not None and int(target_match.group(1)) <= 100:
+        values["target_soc"] = int(target_match.group(1))
+    if values:
+        return values
+
+    if SOC_ANSWER_PATTERN.fullmatch(normalized) is None:
+        return {}
+    numeric_value = int(normalized.rstrip("%").strip().replace(",", ".").split(".")[0])
+    if numeric_value > 100:
+        return {}
+    missing = set(missing_fields)
+    if "current_soc" in missing:
+        return {"current_soc": numeric_value}
+    if "target_soc" in missing:
+        return {"target_soc": numeric_value}
+    return {}
+
+
+def _explicit_charging_preference(
+    content: str,
+    missing_fields: Sequence[str],
+) -> bool | None:
+    """Return a preference only when the user stated it unambiguously."""
+
+    normalized = " ".join(content.casefold().strip().split())
+    if any(
+        phrase in normalized
+        for phrase in (
+            "không sạc ngay",
+            "không cần sạc ngay",
+            "chọn giờ tối ưu",
+            "chọn khung giờ",
+        )
+    ):
+        return False
+    if any(
+        phrase in normalized
+        for phrase in ("sạc ngay", "sac ngay", "ngay bây giờ", "ngay bay gio")
+    ) or normalized == "ngay":
+        return True
+    if "charging_preference" in missing_fields:
+        if normalized in {"có", "co", "đồng ý", "dong y"}:
+            return True
+        if normalized in {"không", "khong", "chưa", "chua"}:
+            return False
+    return None
 
 
 def _looks_like_nearby_station_search(content: str) -> bool:
@@ -156,6 +314,17 @@ def _looks_like_station_status_question(content: str) -> bool:
             "bao nhiêu cổng",
             "công suất",
             "đang hoạt động",
+        )
+    )
+
+
+def _looks_like_directions_request(content: str) -> bool:
+    normalized = " ".join(content.casefold().split())
+    return any(
+        phrase in normalized
+        for phrase in (
+            "chỉ đường", "chi duong", "đường đến", "duong den",
+            "đi tới trạm", "di toi tram", "đi đến trạm", "di den tram",
         )
     )
 
@@ -305,6 +474,98 @@ def _latest_user_content(state: AgentState) -> str:
     return ""
 
 
+async def _manual_location_update(state: AgentState) -> dict[str, Any] | None:
+    """Geocode a typed place and require one explicit confirmation."""
+
+    missing = set(state.get("missing_fields", []))
+    latest = _latest_user_content(state).casefold().strip()
+    pending = state.get("pending_location_confirmation")
+    if "location_confirmation" in missing and pending:
+        if latest in LOCATION_CONFIRM_YES:
+            return {
+                "current_location": {
+                    "latitude": float(pending["latitude"]),
+                    "longitude": float(pending["longitude"]),
+                    "accuracy_m": None,
+                    "observed_at": local_now().isoformat(),
+                    "source": pending.get("source", "mapbox_geocoding"),
+                    "display_name": pending.get("display_name"),
+                },
+                "pending_location_confirmation": None,
+                "missing_fields": [],
+                "validation_message": None,
+            }
+        if latest in LOCATION_CONFIRM_NO:
+            return {
+                "pending_location_confirmation": None,
+                "location_search_hint": {
+                    "latitude": pending["latitude"],
+                    "longitude": pending["longitude"],
+                },
+                "missing_fields": ["current_location_text"],
+                "validation_message": (
+                    "Bạn hãy cho mình biết địa chỉ, khu đô thị hoặc địa điểm "
+                    "gần vị trí hiện tại."
+                ),
+            }
+        # A place name while a confirmation is pending is a correction, not an
+        # invalid yes/no answer. Resolve it immediately instead of repeating the
+        # stale candidate forever.
+        if len(latest) >= 3:
+            hint = (Decimal(str(pending["latitude"])), Decimal(str(pending["longitude"])))
+            location = await GeocodingService().forward(_latest_user_content(state), proximity=hint)
+            if location is not None:
+                corrected = {
+                    "latitude": str(location.latitude),
+                    "longitude": str(location.longitude),
+                    "display_name": location.display_name,
+                    "source": location.source,
+                }
+                return {
+                    "pending_location_confirmation": corrected,
+                    "location_search_hint": {
+                        "latitude": pending["latitude"],
+                        "longitude": pending["longitude"],
+                    },
+                    "missing_fields": ["location_confirmation"],
+                    "validation_message": f"Mình hiểu vị trí của bạn là {location.display_name}. Đúng không?",
+                }
+        return {"missing_fields": ["location_confirmation"], "validation_message": f"Mình hiểu vị trí của bạn là {pending.get('display_name')}. Đúng không?"}
+    if "current_location_text" not in missing:
+        return None
+    hint_data = state.get("location_search_hint") or {}
+    proximity = None
+    if hint_data.get("latitude") is not None and hint_data.get("longitude") is not None:
+        proximity = (Decimal(str(hint_data["latitude"])), Decimal(str(hint_data["longitude"])))
+    geocoder = GeocodingService()
+    location = (
+        await geocoder.forward(_latest_user_content(state), proximity=proximity)
+        if proximity is not None
+        else await geocoder.forward(_latest_user_content(state))
+    )
+    if location is None:
+        return {
+            "missing_fields": ["current_location_text"],
+            "validation_message": (
+                "Mình chưa xác định được địa điểm đó. Bạn hãy nhập địa chỉ "
+                "hoặc một địa danh cụ thể hơn."
+            ),
+        }
+    pending = {
+        "latitude": str(location.latitude),
+        "longitude": str(location.longitude),
+        "display_name": location.display_name,
+        "source": location.source,
+    }
+    return {
+        "pending_location_confirmation": pending,
+        "missing_fields": ["location_confirmation"],
+        "validation_message": (
+            f"Mình hiểu vị trí của bạn là {location.display_name}. Đúng không?"
+        ),
+    }
+
+
 def _localize_schedule_timestamps(value: Any, key: str = "") -> Any:
     """Convert trusted backend timestamps before they reach the explanation LLM."""
 
@@ -368,8 +629,21 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
         # request only for those ambiguous answers; an explicit new intent
         # (for example viewing schedules) must take precedence.
         latest_answer = _latest_user_content(state)
-        if _looks_like_nearby_station_search(latest_answer):
+        contextual_station_id = state.get("selected_station_id") or state.get(
+            "preferred_station_id"
+        )
+        references_context_station = (
+            contextual_station_id is not None
+            and _references_context_station_for_charging(latest_answer)
+        )
+        if _looks_like_directions_request(latest_answer):
+            intent = "get_directions"
+        elif _looks_like_nearby_station_search(latest_answer):
             intent = "find_nearby_stations"
+        elif references_context_station:
+            # "Sạc tại trạm này" is a create command, not another station
+            # lookup. Resolve "this station" from trusted graph state.
+            intent = "create_charging_request"
         elif _looks_like_station_status_question(latest_answer):
             intent = "get_station_realtime"
         elif intent == "optimize_charging_request" and _looks_like_new_charging_request(
@@ -396,6 +670,7 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
                     "optimize_charging_request",
                     "find_nearby_stations",
                     "get_station_realtime",
+                    "get_directions",
                 }
                 else "create_charging_request"
             )
@@ -406,11 +681,21 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
             "retryable": False,
             "next_action": intent,
         }
-        continuing = pending_request and intent == pending_intent
+        explicit_new_charging_request = (
+            intent == "create_charging_request"
+            and _looks_like_new_charging_request(latest_answer)
+        )
+        continuing = (
+            pending_request
+            and intent == pending_intent
+            and not explicit_new_charging_request
+        )
         if not continuing:
             update.update(
                 extracted_data={},
                 missing_fields=[],
+                vehicle_options=[],
+                validation_message=None,
                 tool_result=None,
                 optimization_result=None,
                 vehicle_id=None,
@@ -424,7 +709,12 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
                 awaiting_approval=False,
                 map_station_ids=[],
                 map_station_focus_id=None,
+                selected_station_id=(
+                    contextual_station_id if references_context_station else None
+                ),
             )
+            if references_context_station:
+                update["preferred_station_id"] = contextual_station_id
             if intent == "update_charging_request" and state.get("charging_request_id") is not None:
                 update["charging_request_id"] = state["charging_request_id"]
             if intent == "cancel_charging_request" and state.get("charging_request_id") is not None:
@@ -439,19 +729,60 @@ def _looks_like_pending_answer(content: str, missing_fields: list[str]) -> bool:
     if not normalized:
         return False
     if {"current_soc", "target_soc"}.intersection(missing_fields):
-        return SOC_ANSWER_PATTERN.fullmatch(normalized) is not None
+        return bool(_explicit_soc_values(normalized, missing_fields))
     if "vehicle_id" in missing_fields and normalized.isdigit():
         return True
     if "charging_preference" in missing_fields:
-        return any(phrase in normalized for phrase in ("sạc ngay", "ngay bây giờ", "giờ lấy xe", "trước "))
+        return any(
+            phrase in normalized
+            for phrase in (
+                "sạc ngay",
+                "ngay bây giờ",
+                "giờ lấy xe",
+                "trước ",
+                "tối lấy",
+                "tối nay",
+                "sáng lấy",
+                "sáng mai",
+                "chiều lấy",
+                "chiều nay",
+                "mai lấy",
+                "tiếng nữa",
+                "tiếng sau",
+                "phút nữa",
+                "nữa lấy",
+            )
+        )
     if "departure_time" in missing_fields:
-        return any(marker in normalized for marker in ("giờ", "ngày", "mai", "hôm nay", ":"))
+        return any(
+            marker in normalized
+            for marker in (
+                "giờ",
+                "ngày",
+                "mai",
+                "hôm nay",
+                "tối",
+                "sáng",
+                "chiều",
+                "đêm",
+                ":",
+            )
+        )
     if "charging_request_id" in missing_fields:
         return normalized.isdigit()
     if "update_fields" in missing_fields:
         return bool(SOC_ANSWER_PATTERN.fullmatch(normalized)) or any(
             marker in normalized for marker in ("giờ", "ngày", "mai", "hôm nay", ":", "soc", "%")
         )
+    if "current_location_text" in missing_fields:
+        return len(normalized) >= 3
+    if "location_confirmation" in missing_fields:
+        return normalized in {
+            "đúng", "dung", "đúng rồi", "dung roi", "vâng", "vang", "có", "co",
+            "không", "khong", "không đúng", "khong dung",
+        }
+    if "station_query" in missing_fields:
+        return len(normalized) >= 2
     return False
 
 
@@ -459,26 +790,67 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
     """Extract only explicitly supplied charging-request fields from conversation."""
 
     try:
+        location_update = await _manual_location_update(state)
+        if (
+            location_update is not None
+            and location_update.get("current_location") is None
+        ):
+            return {
+                **location_update,
+                "next_action": "ask_missing_information",
+            }
         current_time = local_now()
         extraction_prompt = (
             f"{CHARGING_REQUEST_EXTRACTION_SYSTEM_PROMPT}\n\n"
             f"Thời điểm hiện tại của hệ thống là {current_time.isoformat()} "
-            f"({APP_TIMEZONE_NAME}, GMT+7). "
+            f"({APP_TIMEZONE_NAME}). "
             "Hãy dùng chính mốc này để diễn giải hôm nay, tối nay, ngày mai và "
             "mọi thời gian tương đối. departure_time phải kèm offset +07:00."
         )
+        # Only the newest user message may contribute raw values. Structured
+        # fields collected during this charging workflow are merged below;
+        # older conversation messages must never leak a vehicle or SoC into a
+        # new request.
+        extraction_state: AgentState = {
+            "messages": [HumanMessage(content=_latest_user_content(state))]
+        }
         extraction = await _structured(
-            state,
+            extraction_state,
             config,
             extraction_prompt,
             ChargingRequestExtraction,
         )
         extracted = dict(state.get("extracted_data", {}))
-        extracted.update(extraction.model_dump(exclude_none=True))
-        selected_station_id = state.get("selected_station_id")
+        newest_values = extraction.model_dump(exclude_none=True)
+        latest_answer = _latest_user_content(state)
+        explicit_soc_values = _explicit_soc_values(
+            latest_answer,
+            state.get("missing_fields", []),
+        )
+        if explicit_soc_values:
+            newest_values.pop("current_soc", None)
+            newest_values.pop("target_soc", None)
+            newest_values.update(explicit_soc_values)
+        explicit_preference = _explicit_charging_preference(
+            latest_answer,
+            state.get("missing_fields", []),
+        )
+        if newest_values.get("departure_time") is not None:
+            newest_values["charge_immediately"] = False
+        elif explicit_preference is not None:
+            newest_values["charge_immediately"] = explicit_preference
+        else:
+            newest_values.pop("charge_immediately", None)
+        extracted.update(newest_values)
+        selected_station_id = state.get("selected_station_id") or state.get(
+            "preferred_station_id"
+        )
         if extraction.station_id is not None:
             selected_station_id = extraction.station_id
-        elif extraction.station_query:
+        elif extraction.station_query and not (
+            selected_station_id is not None
+            and _references_context_station_for_charging(latest_answer)
+        ):
             user_id, db = _runtime(state, config)
             station_result = await get_realtime_station_information.ainvoke(
                 {
@@ -509,8 +881,12 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
             extracted["preferred_station_id"] = selected_station_id
         update: dict[str, Any] = {
             "extracted_data": extracted,
+            "validation_message": None,
             "next_action": "resolve_vehicle",
         }
+        if location_update is not None:
+            update.update(location_update)
+            update["next_action"] = "resolve_vehicle"
         if selected_station_id is not None:
             update["selected_station_id"] = selected_station_id
             update["preferred_station_id"] = selected_station_id
@@ -531,7 +907,7 @@ async def extract_charging_request_update_node(
         prompt = (
             f"{CHARGING_REQUEST_UPDATE_EXTRACTION_SYSTEM_PROMPT}\n\n"
             f"Thời điểm hiện tại là {current_time.isoformat()} "
-            f"({APP_TIMEZONE_NAME}, GMT+7). departure_time phải kèm offset +07:00."
+            f"({APP_TIMEZONE_NAME}). departure_time phải kèm offset +07:00."
         )
         extraction = await _structured(
             state, config, prompt, ChargingRequestUpdateExtraction
@@ -540,6 +916,7 @@ async def extract_charging_request_update_node(
         extracted.update(extraction.model_dump(exclude_none=True))
         update: dict[str, Any] = {
             "extracted_data": extracted,
+            "validation_message": None,
             "next_action": "resolve_charging_request_update",
         }
         if extraction.charging_request_id is not None:
@@ -654,22 +1031,42 @@ async def resolve_charging_request_update_node(
 async def validate_charging_request_update_node(
     state: AgentState, config: Optional[RunnableConfig] = None
 ) -> dict[str, Any]:
-    """Require at least one mutable field; domain rules remain in the service."""
+    """Validate mutable fields against the user-provided request SoC."""
 
-    del config
-    extracted = dict(state.get("extracted_data", {}))
-    missing = []
-    if extracted.get("target_soc") is None and extracted.get("departure_time") is None:
-        missing.append("update_fields")
-    return {
-        "extracted_data": extracted,
-        "missing_fields": missing,
-        "next_action": (
-            "ask_charging_request_update_information"
-            if missing
-            else "update_charging_request"
-        ),
-    }
+    try:
+        del config
+        extracted = dict(state.get("extracted_data", {}))
+        missing = []
+        validation_message = None
+        target_soc = extracted.get("target_soc")
+        request_data = (state.get("tool_result") or {}).get("data", {})
+        current_soc = request_data.get("current_soc")
+
+        if (
+            target_soc is not None
+            and current_soc is not None
+            and Decimal(str(target_soc)) <= Decimal(str(current_soc))
+        ):
+            extracted.pop("target_soc", None)
+            missing.append("update_fields")
+            validation_message = (
+                f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. "
+                "Bạn muốn đổi mục tiêu thành bao nhiêu phần trăm?"
+            )
+        elif target_soc is None and extracted.get("departure_time") is None:
+            missing.append("update_fields")
+        return {
+            "extracted_data": extracted,
+            "missing_fields": missing,
+            "validation_message": validation_message,
+            "next_action": (
+                "ask_charging_request_update_information"
+                if missing
+                else "update_charging_request"
+            ),
+        }
+    except Exception as exc:
+        return _unexpected_error(exc)
 
 
 async def ask_charging_request_update_information_node(
@@ -679,6 +1076,13 @@ async def ask_charging_request_update_information_node(
 
     del config
     missing = state.get("missing_fields", [])
+    validation_message = state.get("validation_message")
+    if validation_message:
+        return {
+            "messages": [AIMessage(content=validation_message)],
+            "validation_message": None,
+            "next_action": "wait_for_user",
+        }
     if "charging_request_id" in missing:
         options = (state.get("tool_result") or {}).get("data", [])
         lines = []
@@ -832,27 +1236,53 @@ async def resolve_vehicle_node(state: AgentState, config: Optional[RunnableConfi
     try:
         user_id, db = _runtime(state, config)
         extracted = dict(state.get("extracted_data", {}))
-        candidate = state.get("vehicle_id") or extracted.get("vehicle_id")
-
-        if candidate is not None:
-            result = await get_vehicle.ainvoke({"vehicle_id": candidate, "user_id": user_id, "db": db})
-            error = _tool_error(result, "Không thể xác định xe")
+        candidate = (
+            state.get("vehicle_id")
+            or extracted.get("vehicle_id")
+            or state.get("selected_vehicle_id")
+        )
+        vehicles = list(state.get("vehicle_options") or [])
+        result: dict[str, Any] | None = None
+        if not vehicles:
+            result = await list_user_vehicles.ainvoke(
+                {
+                    "active_only": True,
+                    "available_for_new_request": True,
+                    "user_id": user_id,
+                    "db": db,
+                }
+            )
+            error = _tool_error(result, "Không thể lấy danh sách xe")
             if error:
                 return error
-            vehicle_id = uuid.UUID(str(result["data"]["id"]))
-            extracted["vehicle_id"] = vehicle_id
+            vehicles = list(result.get("data", []))
+
+        if candidate is not None:
+            matches = [
+                vehicle
+                for vehicle in vehicles
+                if str(vehicle.get("id")) == str(candidate)
+            ]
+            if len(matches) == 1:
+                vehicle_id = uuid.UUID(str(matches[0]["id"]))
+                extracted["vehicle_id"] = vehicle_id
+                return {
+                    "vehicle_id": vehicle_id,
+                    "vehicle_options": vehicles,
+                    "extracted_data": extracted,
+                    "missing_fields": [],
+                    "next_action": "validate_required_data",
+                }
             return {
-                "vehicle_id": vehicle_id,
-                "extracted_data": extracted,
-                "missing_fields": [],
-                "next_action": "validate_required_data",
+                "error_code": "vehicle_has_active_request",
+                "error_message": (
+                    "Xe này đã có yêu cầu hoặc lịch sạc đang hoạt động. "
+                    "Hãy yêu cầu cập nhật/đổi lịch nếu bạn muốn thay đổi lịch hiện tại."
+                ),
+                "retryable": False,
+                "next_action": "handle_error",
             }
 
-        result = await list_user_vehicles.ainvoke({"active_only": True, "user_id": user_id, "db": db})
-        error = _tool_error(result, "Không thể lấy danh sách xe")
-        if error:
-            return error
-        vehicles = result.get("data", [])
         selection = _latest_user_content(state).casefold().strip()
         compact_selection = "".join(character for character in selection if character.isalnum())
         matches = []
@@ -866,11 +1296,16 @@ async def resolve_vehicle_node(state: AgentState, config: Optional[RunnableConfi
                     token for token in name.replace("-", " ").split() if len(token) >= 3 and token not in {"xe", "car"}
                 ]
                 compact_plate = "".join(character for character in plate if character.isalnum())
+                model_alias_match = any(
+                    len(alias) >= 3 and alias in compact_selection
+                    for alias in _vehicle_model_aliases(vehicle)
+                )
                 if not matches and (
                     selection == name
                     or selection in name
                     or any(token in selection for token in name_tokens)
                     or (compact_plate and compact_plate in compact_selection)
+                    or model_alias_match
                 ):
                     matches.append(vehicle)
         if len(matches) == 1:
@@ -878,6 +1313,7 @@ async def resolve_vehicle_node(state: AgentState, config: Optional[RunnableConfi
             extracted["vehicle_id"] = vehicle_id
             return {
                 "vehicle_id": vehicle_id,
+                "vehicle_options": vehicles,
                 "extracted_data": extracted,
                 "missing_fields": [],
                 "next_action": "validate_required_data",
@@ -887,6 +1323,7 @@ async def resolve_vehicle_node(state: AgentState, config: Optional[RunnableConfi
             extracted["vehicle_id"] = vehicle_id
             return {
                 "vehicle_id": vehicle_id,
+                "vehicle_options": vehicles,
                 "extracted_data": extracted,
                 "missing_fields": [],
                 "next_action": "validate_required_data",
@@ -894,14 +1331,18 @@ async def resolve_vehicle_node(state: AgentState, config: Optional[RunnableConfi
         if not vehicles:
             return {
                 "error_code": "vehicle_not_found",
-                "error_message": "Bạn chưa có xe đang hoạt động trong hệ thống.",
+                "error_message": (
+                    "Bạn không có xe nào có thể tạo yêu cầu sạc mới. "
+                    "Các xe đang có yêu cầu/lịch sạc chỉ xuất hiện khi bạn yêu cầu cập nhật hoặc đổi lịch."
+                ),
                 "retryable": False,
                 "next_action": "handle_error",
             }
         return {
             "extracted_data": extracted,
             "missing_fields": ["vehicle_id"],
-            "tool_result": {"ok": True, "data": vehicles},
+            "vehicle_options": vehicles,
+            "tool_result": result or {"ok": True, "data": vehicles},
             "next_action": "ask_missing_information",
         }
     except Exception as exc:
@@ -938,7 +1379,7 @@ async def list_user_vehicles_node(state: AgentState, config: Optional[RunnableCo
 
 
 async def validate_required_data_node(state: AgentState, config: Optional[RunnableConfig] = None) -> dict[str, Any]:
-    """Check orchestration-level presence only; domain validation stays in services."""
+    """Validate conversational charging data before creating a domain request."""
 
     del config
     extracted = dict(state.get("extracted_data", {}))
@@ -952,9 +1393,36 @@ async def validate_required_data_node(state: AgentState, config: Optional[Runnab
             missing.append("charging_preference")
     if extracted.get("charge_immediately") is False and extracted.get("departure_time") is None:
         missing.append("departure_time")
+    location = state.get("current_location") or {}
+    if location.get("latitude") is None or location.get("longitude") is None:
+        missing.append("current_location_text")
+        validation_message = (
+            "Bạn chưa cấp quyền vị trí cho trình duyệt. Hãy cấp quyền rồi thử "
+            "lại, hoặc nhập địa chỉ/khu vực hiện tại để mình xác nhận."
+            if state.get("location_permission_denied")
+            else "Mình chưa nhận được vị trí thực từ trình duyệt. Hãy đợi định "
+            "vị hoàn tất hoặc nhập địa chỉ/khu vực hiện tại để mình xác nhận."
+        )
+    else:
+        validation_message = None
+    current_soc = extracted.get("current_soc")
+    target_soc = extracted.get("target_soc")
+    if (
+        current_soc is not None
+        and target_soc is not None
+        and Decimal(str(target_soc)) <= Decimal(str(current_soc))
+    ):
+        extracted.pop("target_soc", None)
+        if "target_soc" not in missing:
+            missing.append("target_soc")
+        validation_message = (
+            f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. "
+            "Bạn muốn sạc lên bao nhiêu phần trăm?"
+        )
     return {
         "extracted_data": extracted,
         "missing_fields": missing,
+        "validation_message": validation_message,
         "next_action": "ask_missing_information" if missing else "create_charging_request",
     }
 
@@ -964,7 +1432,28 @@ async def ask_missing_information_node(state: AgentState, config: Optional[Runna
 
     try:
         missing = state.get("missing_fields", [])
-        vehicle_options = (state.get("tool_result") or {}).get("data", [])
+        vehicle_options = state.get("vehicle_options") or (
+            state.get("tool_result") or {}
+        ).get("data", [])
+        validation_message = state.get("validation_message")
+        if validation_message:
+            return {
+                "messages": [AIMessage(content=validation_message)],
+                "validation_message": None,
+                "next_action": "wait_for_user",
+            }
+        if "current_location_text" in missing:
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "Mình chưa có vị trí để tìm trạm phù hợp. Bạn hãy "
+                            "nhập địa chỉ, khu đô thị hoặc địa điểm gần bạn."
+                        )
+                    )
+                ],
+                "next_action": "wait_for_user",
+            }
         if "vehicle_id" in missing and vehicle_options:
             choices = []
             for index, vehicle in enumerate(vehicle_options, start=1):
@@ -1020,7 +1509,7 @@ async def create_charging_request_node(state: AgentState, config: Optional[Runna
                 "preferred_station_id": data.get("preferred_station_id")
                 or state.get("selected_station_id")
                 or state.get("preferred_station_id"),
-                "max_search_radius_km": state.get("max_search_radius_km") or 20,
+                "max_search_radius_km": state.get("max_search_radius_km") or 10,
                 "user_id": user_id,
                 "db": db,
             }
@@ -1193,11 +1682,26 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
         if error:
             return error
         schedule_id = uuid.UUID(str(result["data"]["id"]))
+        recommendations = (
+            result.get("data", {})
+            .get("optimization_reason", {})
+            .get("station_recommendations", [])
+        )
         return {
             "charging_request_id": request_id,
             "charging_schedule_id": schedule_id,
             "optimization_result": result,
             "tool_result": result,
+            "map_station_ids": [
+                str(item["station_id"])
+                for item in recommendations
+                if item.get("station_id")
+            ],
+            "map_station_focus_id": (
+                str(recommendations[0]["station_id"])
+                if recommendations
+                else None
+            ),
             "next_action": "explain_schedule",
         }
     except Exception as exc:
@@ -1254,14 +1758,41 @@ async def find_nearby_stations_node(
     """Find active stations around the authenticated browser location."""
 
     try:
-        location = state.get("current_location") or {}
+        location_update = await _manual_location_update(state)
+        if (
+            location_update is not None
+            and location_update.get("current_location") is None
+        ):
+            return {
+                **location_update,
+                "messages": [
+                    AIMessage(content=str(location_update["validation_message"]))
+                ],
+                "validation_message": None,
+                "map_station_ids": [],
+                "next_action": "wait_for_user",
+            }
+        location = (
+            location_update.get("current_location")
+            if location_update is not None
+            else state.get("current_location")
+        ) or {}
         latitude = location.get("latitude")
         longitude = location.get("longitude")
         if latitude is None or longitude is None:
             return {
-                "messages": [AIMessage(content="Mình cần quyền truy cập vị trí để tìm trạm quanh đây. Hãy bật vị trí trên trình duyệt rồi thử lại.")],
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "Mình chưa có vị trí để tìm trạm quanh đây. Bạn hãy "
+                            "nhập địa chỉ, khu đô thị hoặc địa điểm gần bạn."
+                        )
+                    )
+                ],
+                "missing_fields": ["current_location_text"],
+                "validation_message": None,
                 "map_station_ids": [],
-                "next_action": "end",
+                "next_action": "wait_for_user",
             }
         extraction = await _structured(
             state,
@@ -1306,13 +1837,23 @@ async def find_nearby_stations_node(
                 )
             lines.append("Mình đã làm nổi bật các trạm này trên bản đồ.")
             message = "\n".join(lines)
-        return {
+        update: dict[str, Any] = {
             "messages": [AIMessage(content=message)],
             "tool_result": result,
             "map_station_ids": station_ids,
             "map_station_focus_id": None,
+            "missing_fields": [],
+            "pending_location_confirmation": None,
             "next_action": "end",
         }
+        if location_update is not None:
+            update.update(location_update)
+            update.update(
+                missing_fields=[],
+                validation_message=None,
+                next_action="end",
+            )
+        return update
     except Exception as exc:
         return _unexpected_error(exc)
 
@@ -1364,12 +1905,18 @@ async def get_station_realtime_node(
                 "missing_fields": ["station_query"],
                 "next_action": "wait_for_user",
             }
-        status = "đang hoạt động" if station["status"] == "active" else station["status"]
+        status = {
+            "active": "đang hoạt động",
+            "busy": "đang bận",
+            "inactive": "đang tạm ngưng",
+            "maintenance": "đang bảo trì",
+            "draft": "ở trạng thái bản nháp",
+        }.get(station["status"], station["status"])
         message = (
             f"{station['name']} ({station['code']}) hiện {status}, có "
             f"{station['available_connectors']}/{station['total_connectors']} cổng trống. "
             f"Địa chỉ: {station.get('address') or 'chưa cập nhật'}. "
-            f"Dữ liệu cập nhật lúc {_display_schedule_time(station.get('updated_at'))} giờ Việt Nam (GMT+7)."
+            f"Dữ liệu cập nhật lúc {_display_schedule_time(station.get('updated_at'))}."
         )
         station_id = str(station["id"])
         return {
@@ -1382,6 +1929,104 @@ async def get_station_realtime_node(
             "missing_fields": [],
             "next_action": "end",
         }
+    except Exception as exc:
+        return _unexpected_error(exc)
+
+
+async def get_directions_node(
+    state: AgentState, config: Optional[RunnableConfig] = None
+) -> dict[str, Any]:
+    """Resolve a station and report a route from trusted user location."""
+
+    try:
+        location_update = await _manual_location_update(state)
+        if location_update is not None and location_update.get("current_location") is None:
+            return {
+                **location_update,
+                "messages": [AIMessage(content=str(location_update["validation_message"]))],
+                "validation_message": None,
+                "map_station_ids": [],
+                "next_action": "wait_for_user",
+            }
+        location = (
+            location_update.get("current_location")
+            if location_update is not None
+            else state.get("current_location")
+        ) or {}
+        if location.get("latitude") is None or location.get("longitude") is None:
+            return {
+                "messages": [AIMessage(content=(
+                    "Mình cần vị trí hiện tại để chỉ đường và tính quãng đường. "
+                    "Bạn hãy nhập địa chỉ, khu đô thị hoặc địa điểm gần bạn."
+                ))],
+                "missing_fields": ["current_location_text"],
+                "validation_message": None,
+                "map_station_ids": [],
+                "next_action": "wait_for_user",
+            }
+
+        extraction = await _structured(
+            state, config, STATION_INFORMATION_EXTRACTION_SYSTEM_PROMPT,
+            StationInformationExtraction,
+        )
+        station_id = extraction.station_id or state.get("selected_station_id")
+        if station_id is None and not extraction.station_query:
+            return {
+                "messages": [AIMessage(content="Bạn muốn mình chỉ đường tới trạm nào? Hãy cho mình tên hoặc mã trạm.")],
+                "missing_fields": ["station_query"],
+                "next_action": "wait_for_user",
+            }
+        user_id, db = _runtime(state, config)
+        result = await get_realtime_station_information.ainvoke({
+            "station_id": station_id,
+            "station_query": extraction.station_query,
+            "user_id": user_id,
+            "db": db,
+        })
+        error = _tool_error(result, "Không thể tìm trạm cần chỉ đường")
+        if error:
+            return error
+        station = result["data"].get("station")
+        candidates = result["data"].get("candidates") or []
+        if station is None:
+            if candidates:
+                options = "\n".join(
+                    f"{index}. {item['name']} ({item['code']}) — {item.get('address') or 'chưa có địa chỉ'}"
+                    for index, item in enumerate(candidates, start=1)
+                )
+                message = "Có nhiều trạm phù hợp. Hãy chọn đúng tên hoặc mã trạm:\n" + options
+            else:
+                message = "Bạn muốn mình chỉ đường tới trạm nào? Hãy cho mình tên hoặc mã trạm."
+            return {"messages": [AIMessage(content=message)], "missing_fields": ["station_query"], "next_action": "wait_for_user"}
+
+        route = (await RoutingService().matrix(
+            (Decimal(str(location["latitude"])), Decimal(str(location["longitude"]))),
+            [(Decimal(str(station["latitude"])), Decimal(str(station["longitude"])))],
+        ))[0]
+        distance = route.distance_km.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        duration = route.duration_minutes.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        source_note = "" if route.source == "mapbox_driving" else " (ước tính theo đường thẳng)"
+        message = (
+            f"Từ vị trí hiện tại đến {station['name']} ({station['code']}) khoảng "
+            f"{distance} km và {duration} phút di chuyển{source_note}. "
+            f"Địa chỉ trạm: {station.get('address') or 'chưa cập nhật'}. "
+            "Mình đã mở trạm và tuyến đường trên bản đồ."
+        )
+        resolved_id = str(station["id"])
+        update: dict[str, Any] = {
+            "messages": [AIMessage(content=message)],
+            "tool_result": {**result, "route": {"distance_km": str(route.distance_km), "duration_minutes": str(route.duration_minutes), "source": route.source}},
+            "map_station_ids": [resolved_id],
+            "map_station_focus_id": resolved_id,
+            "selected_station_id": uuid.UUID(resolved_id),
+            "missing_fields": [],
+            "pending_location_confirmation": None,
+            "next_action": "end",
+        }
+        if location_update is not None:
+            update.update(location_update)
+            update.update(missing_fields=[], validation_message=None, next_action="end")
+        return update
     except Exception as exc:
         return _unexpected_error(exc)
 
@@ -1744,9 +2389,12 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                 }
             lines = ["Các lịch sạc đang hoạt động hoặc sắp tới của bạn:"]
             status_labels = {
-                "proposed": "chờ chọn trạm",
-                "confirmed": "đã xác nhận",
-                "active": "đang hoạt động",
+                "proposed": "đang chờ bạn chọn trạm",
+                "confirmed": "đã xác nhận và đang chờ đến giờ sạc",
+                "active": "đang sạc",
+                "completed": "đã hoàn tất",
+                "superseded": "đã được thay bằng lịch mới",
+                "cancelled": "đã hủy",
             }
             for index, schedule in enumerate(result_data, start=1):
                 active_session = schedule.get("active_session")
@@ -1760,7 +2408,11 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                         "failed": "Phiên sạc gặp lỗi, xe vẫn đang cắm",
                     }.get(str(active_session.get("status", "")), "Đang giữ cổng")
                     station = active_session.get("station_name") or "trạm chưa xác định"
-                    charger = active_session.get("charger_name") or active_session.get("charger_code") or "trụ chưa xác định"
+                    charger = _public_equipment_label(
+                        active_session.get("charger_name")
+                        or active_session.get("charger_code"),
+                        "trụ chưa xác định",
+                    )
                     connector = active_session.get("connector_number")
                     connector_text = f", cổng {connector}" if connector is not None else ""
                     started = _display_schedule_time(active_session.get("started_at") or active_session.get("plugged_at"))
@@ -1780,7 +2432,8 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                     continue
                 start = _display_schedule_time(schedule.get("planned_start_time"))
                 end = _display_schedule_time(schedule.get("planned_end_time"))
-                status = status_labels.get(str(schedule.get("status", "")), str(schedule.get("status", "")))
+                raw_status = str(schedule.get("status", ""))
+                status = status_labels.get(raw_status, "trạng thái chưa xác định")
                 target = schedule.get("expected_final_soc")
                 cost = schedule.get("expected_cost")
                 details = f"{start}–{end}, mục tiêu {target}%, tổng dự kiến {cost} VNĐ"
@@ -1804,7 +2457,11 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
             current_soc = active_session.get("current_soc")
             total = active_session.get("estimated_current_total")
             station = active_session.get("station_name")
-            charger = active_session.get("charger_name") or active_session.get("charger_code")
+            charger = _public_equipment_label(
+                active_session.get("charger_name")
+                or active_session.get("charger_code"),
+                "",
+            )
             connector = active_session.get("connector_number")
             started = _display_schedule_time(active_session.get("started_at") or active_session.get("plugged_at"))
             completion = _display_schedule_time(active_session.get("estimated_completion_at"))
@@ -1853,9 +2510,8 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                 SystemMessage(
                     content=(
                         f"{SCHEDULE_EXPLANATION_SYSTEM_PROMPT}\n\n"
-                        f"Các timestamp đầu vào đã được đổi sang {APP_TIMEZONE_NAME} "
-                        "(GMT+7). Chỉ hiển thị giờ GMT+7, không đổi múi giờ lần nữa. "
-                        "Câu trả lời phải ghi rõ cụm 'giờ Việt Nam (GMT+7)'. "
+                        f"Các timestamp đầu vào đã được đổi sang {APP_TIMEZONE_NAME}. "
+                        "Hiển thị trực tiếp ngày giờ địa phương, không nhắc tên múi giờ. "
                         "Mặc định trả lời tự nhiên trong tối đa 3 câu, không dùng tiêu đề, "
                         "không liệt kê từng slot. Chỉ trình bày chi tiết khi user_request "
                         "yêu cầu rõ là muốn xem chi tiết. "
@@ -1875,15 +2531,86 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
             ]
         )
         answer = _content(response)
-        recommendations = (
-            result_data.get("optimization_reason", {}).get("station_recommendations", [])
+        reason = (
+            result_data.get("optimization_reason", {})
             if isinstance(result_data, Mapping)
-            else []
+            else {}
         )
-        if state.get("selected_station_id") is not None and len(recommendations) == 1:
+        recommendations = reason.get("station_recommendations", [])
+        if (
+            state.get("selected_station_id") is not None
+            and len(recommendations) == 1
+            and not reason.get("preferred_station_fallback_used")
+        ):
             station_name = str(recommendations[0].get("station_name") or "").strip()
             if station_name and station_name.casefold() not in answer.casefold():
                 answer = f"Trạm được chọn là {station_name}. {answer}"
+        if recommendations:
+            station_lines = []
+            for index, item in enumerate(recommendations, start=1):
+                charger_name = _public_equipment_label(
+                    item.get("charger_name")
+                    or item.get("charger_code")
+                    or "trụ sạc"
+                )
+                charger_power = (
+                    item.get("connector_max_power_kw")
+                    or item.get("max_planned_power_kw")
+                )
+                effective_power = item.get("max_planned_power_kw")
+                power_text = f"{charger_power} kW"
+                if (
+                    effective_power is not None
+                    and charger_power is not None
+                    and Decimal(str(effective_power)) != Decimal(str(charger_power))
+                ):
+                    power_text += f", công suất dự kiến {effective_power} kW"
+                station_lines.append(
+                    f"{index}. {item.get('station_name') or 'Trạm sạc'} — "
+                    f"trụ {charger_name} ({power_text})"
+                )
+            answer += "\nCác trạm/trụ đề xuất:\n" + "\n".join(station_lines)
+
+        requested_target = reason.get("requested_target_soc") or state.get(
+            "extracted_data", {}
+        ).get("target_soc")
+        expected_final = (
+            result_data.get("expected_final_soc")
+            if isinstance(result_data, Mapping)
+            else None
+        )
+        if reason.get("is_partial_fulfillment") and expected_final is not None:
+            answer += (
+                f"\nDo thời gian còn lại không đủ để đạt {requested_target}%, "
+                "đây là phương án công suất cao nhất khả dụng và dự kiến đạt "
+                f"tối đa {expected_final}%."
+            )
+        if reason.get("deadline_urgent"):
+            route_duration = (
+                result_data.get("route_duration_minutes")
+                if isinstance(result_data, Mapping)
+                else None
+            )
+            if route_duration is not None:
+                answer += (
+                    "\nDeadline rất gấp; hãy xác nhận lịch và di chuyển tới trạm "
+                    f"ngay (dự kiến khoảng {route_duration} phút), sau đó cắm sạc."
+                )
+            else:
+                answer += (
+                    "\nDeadline rất gấp; hãy xác nhận lịch và cắm sạc ngay để "
+                    "đạt mức pin cao nhất có thể."
+                )
+        if reason.get("radius_fallback_used"):
+            answer += (
+                "\nKhông có trụ tương thích đang trống trong bán kính ưu tiên, "
+                "nên hệ thống đã mở rộng tìm kiếm đến phương án khả dụng tốt nhất."
+            )
+        if reason.get("preferred_station_fallback_used"):
+            answer += (
+                "\nTrạm bạn chọn hiện không có trụ phù hợp khả dụng cho yêu cầu "
+                "này, nên hệ thống mới hiển thị các phương án thay thế."
+            )
         return {
             "messages": [AIMessage(content=answer)],
             "next_action": "end",

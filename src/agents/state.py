@@ -21,6 +21,10 @@ class AgentState(TypedDict, total=False):
     preferred_station_id: Optional[UUID]
     selected_station_id: Optional[UUID]
     max_search_radius_km: Optional[float]
+    selected_vehicle_id: Optional[UUID]
+    location_permission_denied: bool
+    pending_location_confirmation: Optional[dict[str, Any]]
+    location_search_hint: Optional[dict[str, Any]]
 
     # Intent detected by the agent
     intent: AgentIntent
@@ -39,6 +43,8 @@ class AgentState(TypedDict, total=False):
     # Structured information extracted from conversation
     extracted_data: dict[str, Any]
     missing_fields: list[str]
+    vehicle_options: list[dict[str, Any]]
+    validation_message: Optional[str]
 
     # Results returned by backend/service tools
     tool_result: Optional[dict[str, Any]]

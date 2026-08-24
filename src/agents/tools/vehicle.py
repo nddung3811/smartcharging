@@ -6,12 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
 from src.models.schemas.vehicle import VehicleResponse
+from src.repositories.charging_request import ChargingRequestRepository
 from src.services.vehicle import VehicleService
 
 
 @tool
 async def list_user_vehicles(
     active_only: bool = True,
+    available_for_new_request: bool = False,
     *,
     user_id: Annotated[uuid.UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],
@@ -26,6 +28,17 @@ async def list_user_vehicles(
         vehicles = await VehicleService(db).list_for_user(
             user_id, active_only=active_only
         )
+        if available_for_new_request:
+            occupied_vehicle_ids = (
+                await ChargingRequestRepository(
+                    db
+                ).list_unavailable_vehicle_ids_for_new_request(user_id)
+            )
+            vehicles = [
+                vehicle
+                for vehicle in vehicles
+                if vehicle.id not in occupied_vehicle_ids
+            ]
         return success([VehicleResponse.model_validate(item) for item in vehicles])
 
     return await run_tool(operation)

@@ -34,7 +34,7 @@ from src.optimization.exceptions import (
 )
 from src.optimization.heuristic import HeuristicScheduler
 from src.optimization.models import (
-    CandidateSlot,
+    CandidateInterval,
     ChargerCandidate,
     GridLoadWindow,
     OptimizationRequest,
@@ -68,8 +68,8 @@ from src.optimization.station_optimizer import optimize_station
 
 __all__ = [
     "MILP_METHOD",
+    "CandidateInterval",
     "CandidateRequest",
-    "CandidateSlot",
     "ChargerCandidate",
     "ChargingSlice",
     "ConstraintViolationError",

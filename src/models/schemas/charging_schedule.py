@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.core.config import settings
 from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.models.schemas.common import ORMModel
 from src.models.schemas.schedule_slot import ScheduleSlotCreate, ScheduleSlotResponse
@@ -78,6 +79,15 @@ class ChargingScheduleResponse(ChargingScheduleBase, ORMModel):
     slots: list[ScheduleSlotResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+    proposal_expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def derive_proposal_expiry(self) -> "ChargingScheduleResponse":
+        if self.status == ChargingScheduleStatus.PROPOSED:
+            self.proposal_expires_at = self.created_at + timedelta(
+                seconds=settings.proposal_ttl_seconds
+            )
+        return self
 
 
 class ChargingScheduleListResponse(BaseModel):

@@ -46,6 +46,7 @@ export const api = {
   schedules: () => apiRequest("/charging-schedules"),
   activeSessions: () => apiRequest("/charging-sessions/active"),
   mySessions: () => apiRequest("/charging-sessions/mine"),
+  mySessionHistory: () => apiRequest("/charging-sessions/mine/history"),
   plugIn: (connectorId, body) => apiRequest(`/charging-sessions/connectors/${connectorId}/plug-in`, { method: "POST", body }),
   unplug: (connectorId, body) => apiRequest(`/charging-sessions/connectors/${connectorId}/unplug`, { method: "POST", body }),
   tickSession: (id, body) => apiRequest(`/charging-sessions/${id}/tick`, { method: "POST", body }),

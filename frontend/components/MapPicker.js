@@ -55,7 +55,7 @@ export function MapPicker({
       container: containerRef.current,
       style: "mapbox://styles/mapbox/streets-v12",
       center: initialCenterRef.current,
-      zoom: 13,
+      zoom: initialCoordinateRef.current ? 13 : 5.2,
       attributionControl: true,
     });
     map.addControl(new mapboxgl.NavigationControl(), "top-right");
@@ -93,19 +93,47 @@ export function MapPicker({
       const element = document.createElement("button");
       element.type = "button";
       const available = (station.chargers || []).flatMap((charger) => charger.connectors || []).filter((connector) => connector.status === "available").length;
-      element.className = `mapbox-station-marker${String(station.id) === String(selectedStationId) ? " selected" : ""}${highlighted.has(String(station.id)) ? " highlighted" : ""}${available === 0 ? " unavailable" : ""}`;
+      const selected = String(station.id) === String(selectedStationId);
+      const emphasized = selected || highlighted.has(String(station.id));
+      const unavailable = available === 0;
+      const markerColor = unavailable ? "yellow" : "blue";
+      const markerAsset = `/map-markers/${markerColor}${emphasized ? "-selected" : ""}.svg?v=3`;
+      element.className = `mapbox-station-marker${selected ? " selected" : ""}${highlighted.has(String(station.id)) ? " highlighted" : ""}${unavailable ? " unavailable" : ""}`;
       element.title = station.name;
       element.setAttribute("aria-label", station.name);
-      element.innerHTML = `<span>${available}</span>`;
+      element.innerHTML = `<img class="station-marker-image" src="${markerAsset}" alt="" draggable="false">`;
       element.addEventListener("click", (event) => {
         event.stopPropagation();
         onStationSelectRef.current?.(station);
       });
-      return new mapboxgl.Marker({ element, anchor: "center" })
+      return new mapboxgl.Marker({
+        element,
+        anchor: emphasized ? "bottom" : "center",
+        offset: emphasized ? [0, 4] : [0, 0],
+      })
         .setLngLat([Number(station.longitude), Number(station.latitude)])
         .addTo(map);
     });
-    if (!validCoordinate(latitude, longitude) && stations.length) {
+    if (highlighted.size) {
+      const bounds = new mapboxgl.LngLatBounds();
+      stations
+        .filter((station) => highlighted.has(String(station.id)))
+        .forEach((station) => {
+          const lat = Number(station.latitude);
+          const lon = Number(station.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) bounds.extend([lon, lat]);
+        });
+      if (!bounds.isEmpty()) {
+        const mobile = containerRef.current?.clientWidth < 620;
+        map.fitBounds(bounds, {
+          padding: mobile
+            ? { top: 80, right: 35, bottom: 260, left: 35 }
+            : { top: 80, right: 430, bottom: 80, left: 80 },
+          maxZoom: 14,
+          duration: 550,
+        });
+      }
+    } else if (!validCoordinate(latitude, longitude) && stations.length) {
       const bounds = new mapboxgl.LngLatBounds();
       stations.forEach((station) => {
         const lat = Number(station.latitude);

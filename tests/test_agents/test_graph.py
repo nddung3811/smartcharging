@@ -1,43 +1,91 @@
-"""Kiểm tra cấu trúc đồ thị agent mà không cần LLM thật.
-
-Hai test cũ gọi `agent.ainvoke({"query": ...})` theo state schema của
-boilerplate ban đầu. `AgentState` hiện tại không có trường `query`, và mọi
-lượt chạy thật đều cần OpenAI key, nên chúng luôn đỏ. Thay bằng smoke test
-cấu trúc — chạy được offline và vẫn bắt được lỗi khi ai đó xoá nhầm node.
-"""
-
-from src.agents.graph import agent, build_graph, compiled_graph
+from src.agents.graph import agent
+from src.agents.routing import route_after_intent, route_from_entry
 from src.agents.state import AgentState
 
-EXPECTED_NODES = {
-    "classify_intent",
-    "resolve_vehicle",
-    "validate_required_data",
-    "create_charging_request",
-    "optimize_charging_request",
-    "get_charging_schedule",
-    "find_nearby_stations",
-    "get_station_realtime",
-    "list_user_vehicles",
-    "cancel_charging_request",
-    "approve_action",
-    "reject_action",
-    "general_response",
-}
 
-
-def test_graph_compiles():
-    assert agent is compiled_graph
-    assert build_graph() is not None
-
-
-def test_graph_exposes_expected_nodes():
+def test_agent_compiles_complete_charging_flow() -> None:
     nodes = set(agent.get_graph().nodes)
-    missing = EXPECTED_NODES - nodes
-    assert not missing, f"Thiếu node trong agent graph: {sorted(missing)}"
+
+    assert {
+        "classify_intent",
+        "extract_charging_request",
+        "resolve_vehicle",
+        "validate_required_data",
+        "create_charging_request",
+        "optimize_charging_request",
+        "explain_schedule",
+    } <= nodes
 
 
-def test_agent_state_contract():
-    keys = set(AgentState.__annotations__)
-    for required in ("messages", "user_id", "intent", "approval_required"):
-        assert required in keys, f"AgentState thiếu trường bắt buộc: {required}"
+def test_agent_compiles_station_discovery_branches() -> None:
+    nodes = set(agent.get_graph().nodes)
+
+    assert {"find_nearby_stations", "get_station_realtime", "get_directions"} <= nodes
+    assert route_after_intent({"intent": "find_nearby_stations"}) == "find_nearby_stations"
+    assert route_after_intent({"intent": "get_station_realtime"}) == "get_station_realtime"
+    assert route_after_intent({"intent": "get_directions"}) == "get_directions"
+
+
+def test_agent_compiles_in_place_update_branch() -> None:
+    nodes = set(agent.get_graph().nodes)
+
+    assert {
+        "extract_charging_request_update",
+        "resolve_charging_request_update",
+        "validate_charging_request_update",
+        "ask_charging_request_update_information",
+        "update_charging_request",
+    } <= nodes
+
+
+def test_agent_compiles_cancel_resolution_branch() -> None:
+    nodes = set(agent.get_graph().nodes)
+
+    assert {
+        "resolve_cancel_charging_request",
+        "ask_cancel_charging_request_information",
+        "cancel_charging_request",
+    } <= nodes
+
+
+def test_agent_compiles_hitl_flow() -> None:
+    nodes = set(agent.get_graph().nodes)
+
+    assert {
+        "create_approval_request",
+        "request_approval",
+        "approve_action",
+        "reject_action",
+    } <= nodes
+    assert "messages" in AgentState.__annotations__
+    assert "awaiting_approval" in AgentState.__annotations__
+
+
+def test_system_event_bypasses_natural_language_classification() -> None:
+    assert route_from_entry({"trigger_source": "system"}) == "create_approval_request"
+    assert route_from_entry({"trigger_source": "user"}) == "classify_intent"
+
+
+def test_missing_vehicle_follow_up_resumes_vehicle_resolution() -> None:
+    assert (
+        route_after_intent({"intent": "create_charging_request", "missing_fields": ["vehicle_id"]}) == "resolve_vehicle"
+    )
+
+
+def test_missing_soc_follow_up_resumes_request_extraction() -> None:
+    assert (
+        route_after_intent({"intent": "request_sensitive_action", "missing_fields": ["current_soc"]})
+        == "extract_sensitive_action"
+    )
+
+
+def test_update_follow_up_keeps_request_selection_branch() -> None:
+    assert (
+        route_after_intent(
+            {
+                "intent": "update_charging_request",
+                "missing_fields": ["charging_request_id"],
+            }
+        )
+        == "resolve_charging_request_update"
+    )

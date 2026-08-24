@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     env:
       APP_ENV: testing
       APP_DEBUG: "false"
@@ -50,12 +50,12 @@ jobs:
       - run: pytest -q
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     defaults:
       run:
         working-directory: frontend
     env:
-      NEXT_PUBLIC_API_BASE_URL: https://api.example.com/api/v1
+      NEXT_PUBLIC_API_BASE_URL: https://api.smartcharging.me/api/v1
       NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: pk.test-token
     steps:
       - uses: actions/checkout@v4

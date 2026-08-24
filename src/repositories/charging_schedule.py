@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -171,6 +171,27 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
         )
         result = await self.session.scalars(statement)
         return list(result.unique().all())
+
+    async def list_expired_proposals(
+        self,
+        moment: datetime,
+        *,
+        ttl_seconds: int,
+        limit: int = 500,
+    ) -> list[ChargingSchedule]:
+        """Return proposals whose short confirmation window has elapsed."""
+
+        cutoff = moment - timedelta(seconds=ttl_seconds)
+        result = await self.session.scalars(
+            select(ChargingSchedule)
+            .where(
+                ChargingSchedule.status == ChargingScheduleStatus.PROPOSED,
+                ChargingSchedule.created_at <= cutoff,
+            )
+            .order_by(ChargingSchedule.created_at)
+            .limit(limit)
+        )
+        return list(result.all())
 
     async def get_next_version(self, request_id: uuid.UUID) -> int:
         statement = select(func.max(ChargingSchedule.version)).where(ChargingSchedule.request_id == request_id)

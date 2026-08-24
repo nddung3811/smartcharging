@@ -15,8 +15,6 @@ class VehicleCreate(BaseModel):
 
     vehicle_model_id: uuid.UUID
     license_plate: str | None = Field(default=None, min_length=1, max_length=30)
-    note: str | None = Field(default=None, max_length=1000)
-    default_target_soc: Decimal = Field(default=Decimal("80"), gt=0, le=100)
 
     @field_validator("license_plate", mode="before")
     @classmethod
@@ -28,8 +26,6 @@ class VehicleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     license_plate: str | None = Field(default=None, min_length=1, max_length=30)
-    note: str | None = Field(default=None, max_length=1000)
-    default_target_soc: Decimal | None = Field(default=None, gt=0, le=100)
     is_active: bool | None = None
 
     @field_validator("license_plate", mode="before")
@@ -44,8 +40,6 @@ class VehicleResponse(ORMModel):
     vehicle_model_id: uuid.UUID
     vehicle_model: VehicleModelResponse
     license_plate: str | None
-    note: str | None
-    default_target_soc: Decimal
     current_soc: Decimal | None
     is_active: bool
     created_at: datetime
