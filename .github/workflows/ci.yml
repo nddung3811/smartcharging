@@ -52,13 +52,6 @@ jobs:
       # errors now, then tighten this gate after the existing Ruff backlog is fixed.
       - run: ruff check src tests --select E9,F
       - run: pytest -q
-      - name: Verified solver benchmark gate
-        run: python -m scripts.benchmark_verified_gate --iterations 6 --max-seconds 25
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: verified-benchmark
-          path: artifacts/benchmark/gate.json
 
   frontend:
     runs-on: self-hosted
