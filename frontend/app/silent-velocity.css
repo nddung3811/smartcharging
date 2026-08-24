@@ -1,0 +1,96 @@
+/* =============================================================
+   Silent Velocity — Hero landing
+   -------------------------------------------------------------
+   Chỉ nạp utility của Tailwind. `preflight` đã tắt trong
+   tailwind.config.js: bật lên sẽ reset toàn cục và làm vỡ
+   globals.css / smartcharging.css của 18 trang còn lại.
+   ============================================================= */
+
+@tailwind utilities;
+
+/* Font UI theo spec */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap");
+
+/* Font display cho dòng chữ khổng lồ */
+@import url("https://db.onlinewebfonts.com/c/d1ba7b0e870de70d90c21471d186f5c9?family=Signate+Grotesk+Black");
+
+/* Phạm vi font giới hạn trong landing page: body toàn app vẫn giữ nguyên
+   khai báo cũ để các trang khác không đổi diện mạo. */
+.sv-root,
+.sv-root button,
+.sv-root a {
+  font-family: "Inter", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.hero-heading {
+  font-family: "Signate Grotesk Black", sans-serif;
+  font-weight: 900;
+  font-size: clamp(2.2rem, 14vw, 17rem);
+  line-height: 0.9;
+  color: #1a1a1a;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+/* Nút CTA dùng chung */
+.hero-btn {
+  padding: 0.5rem 1rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  border-radius: 9999px;
+  transition: all 200ms;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .hero-btn {
+    padding: 0.625rem 1.25rem;
+    font-size: 12px;
+  }
+}
+
+.hero-btn-outline {
+  border: 1px solid #262626;
+  color: #262626;
+  background: transparent;
+}
+
+.hero-btn-outline:hover {
+  background: #262626;
+  color: #fff;
+}
+
+.hero-btn-filled {
+  background: #171717;
+  color: #fff;
+  border: 1px solid #171717;
+}
+
+.hero-btn-filled:hover {
+  background: #404040;
+  border-color: #404040;
+}
+
+/* Mô tả rút gọn 4 dòng trên mobile, đầy đủ từ sm trở lên */
+.sv-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .sv-desc {
+    display: block;
+    overflow: visible;
+  }
+}
