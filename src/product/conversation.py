@@ -56,6 +56,45 @@ def _last_match(pattern: str, text: str, *, flags: int = re.IGNORECASE) -> str |
     return " ".join(value).strip() if isinstance(value, tuple) else str(value).strip()
 
 
+_TIME_EXPRESSION = re.compile(
+    r"(?P<hour>\d{1,2})\s*(?:(?P<half>rưỡi)|:\s*(?P<minute_colon>\d{2})|h\s*(?P<minute_h>\d{2})?|giờ\s*(?P<minute_word>\d{2})?)\s*(?P<period>sáng|trưa|chiều|tối)?",
+    flags=re.IGNORECASE,
+)
+
+
+def _deadline_display(text: str) -> str | None:
+    """Return the last natural-language deadline as a stable 24-hour clock value."""
+    matches: list[re.Match[str]] = []
+    for match in _TIME_EXPRESSION.finditer(text):
+        nearby = _fold(text[max(0, match.start() - 40) : min(len(text), match.end() + 30)])
+        if any(marker in nearby for marker in ("truoc", "han", "hom nay", "ngay mai", "sang", "trua", "chieu", "toi")):
+            matches.append(match)
+    if not matches:
+        return None
+
+    match = matches[-1]
+    hour = int(match.group("hour"))
+    minute = int(match.group("minute_colon") or match.group("minute_h") or match.group("minute_word") or (30 if match.group("half") else 0))
+    period = _fold(match.group("period") or "")
+
+    # A short follow-up such as "5 giờ hôm nay đây" commonly confirms the
+    # earlier "5h chiều nay". Preserve that meridiem instead of turning it
+    # into 05:00.
+    if not period:
+        for earlier in reversed(list(_TIME_EXPRESSION.finditer(text[: match.start()]))):
+            if int(earlier.group("hour")) == hour and earlier.group("period"):
+                period = _fold(earlier.group("period"))
+                break
+
+    if period in {"chieu", "toi"} and 1 <= hour < 12:
+        hour += 12
+    elif period == "trua" and hour < 12:
+        hour = 12
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
 def _deadline_at(text: str, display_value: str | None) -> str | None:
     if not display_value:
         return None
@@ -150,14 +189,16 @@ def conversation_facts(turns: list[dict[str, str]]) -> dict[str, Any]:
     percentages = re.findall(r"(\d+(?:[.,]\d+)?)\s*%", driver_text)
     model = _last_match(r"\b(VF\s*\d+(?:\s*Plus)?)\b", driver_text)
     energy = _last_match(r"(\d+(?:[.,]\d+)?)\s*kWh\b", driver_text)
-    deadline = _last_match(
-        r"(?:trước|xong trước|hạn)\s*(?:(\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\s*)?(\d{1,2}[:h]\d{2})",
-        driver_text,
-    )
+    deadline = _deadline_display(driver_text)
     location = _last_match(
         r"(?:vị trí(?: của tôi)?(?: đang đứng)?|địa chỉ(?: của tôi)?|tôi đang(?: đứng)?)\s*(?:là|ở)\s*([^.!?\n]+)",
         driver_text,
     )
+    if not location:
+        location = _last_match(
+            r"(?:khu vực|vùng|quanh?|gần)\s+(?:quanh?\s+)?([^.!?\n]+)",
+            driver_text,
+        )
     connector = "CHADEMO" if "chademo" in folded else "CCS2" if "ccs2" in folded else None
     return {
         "vehicle_model": model,
@@ -167,15 +208,92 @@ def conversation_facts(turns: list[dict[str, str]]) -> dict[str, Any]:
         "deadline": deadline,
         "deadline_at": _deadline_at(driver_text, deadline),
         "location_text": location,
+        "location_query": None,
         "connector_type": connector,
     }
+
+
+def _missing_conversation_fields(facts: dict[str, Any]) -> list[str]:
+    has_energy_need = bool(
+        facts.get("required_energy_kwh")
+        or (facts.get("vehicle_model") and facts.get("current_soc_percent") and facts.get("target_soc_percent"))
+    )
+    missing: list[str] = []
+    if not has_energy_need:
+        missing.append("vehicle_or_energy")
+    if not facts.get("deadline"):
+        missing.append("deadline")
+    if not (facts.get("location_text") or facts.get("location_query")):
+        missing.append("location")
+    return missing
+
+
+def _safe_fact_text(value: Any, *, maximum: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    return value if value and len(value) <= maximum else None
+
+
+def enrich_conversation_facts(
+    facts: dict[str, Any],
+    *,
+    turns: list[dict[str, str]],
+    live_completion: LiveConversationCompletion | None,
+) -> tuple[dict[str, Any], str, str | None]:
+    """Let the optional LLM fill missing conversational slots, never operational state."""
+    if live_completion is None:
+        return facts, "DETERMINISTIC_CONTEXT", None
+    try:
+        proposed = live_completion({"facts": facts, "turns": turns})
+        extracted = proposed.get("facts")
+        if not isinstance(extracted, dict):
+            return facts, "DETERMINISTIC_CONTEXT", None
+        merged = dict(facts)
+        if not merged.get("vehicle_model"):
+            value = _safe_fact_text(extracted.get("vehicle_model"), maximum=160)
+            if value:
+                merged["vehicle_model"] = value
+        location_text = _safe_fact_text(extracted.get("location_text"), maximum=160)
+        current_location_text = _safe_fact_text(merged.get("location_text"), maximum=160)
+        if location_text and (
+            not current_location_text
+            or (_fold(location_text) in _fold(current_location_text) and len(location_text) < len(current_location_text))
+        ):
+            merged["location_text"] = location_text
+        location_query = _safe_fact_text(extracted.get("location_query"), maximum=240)
+        if location_query:
+            merged["location_query"] = location_query
+        for key in ("current_soc_percent", "target_soc_percent"):
+            if merged.get(key) is None:
+                value = extracted.get(key)
+                if isinstance(value, int | float) and 0 <= float(value) <= 100:
+                    merged[key] = f"{float(value):g}"
+        if merged.get("required_energy_kwh") is None:
+            value = extracted.get("required_energy_kwh")
+            if isinstance(value, int | float) and 0 < float(value) <= 500:
+                merged["required_energy_kwh"] = f"{float(value):g}"
+        if not merged.get("connector_type") and extracted.get("connector_type") in {"CCS2", "CHADEMO"}:
+            merged["connector_type"] = extracted["connector_type"]
+        if not merged.get("deadline"):
+            deadline = _safe_fact_text(extracted.get("deadline"), maximum=5)
+            if deadline and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", deadline):
+                merged["deadline"] = deadline
+                driver_text = "\n".join(turn["content"] for turn in turns if turn.get("role") == "driver")
+                merged["deadline_at"] = _deadline_at(driver_text, deadline)
+        reply = _safe_fact_text(proposed.get("reply"), maximum=600)
+        return merged, "OPENAI_FACT_EXTRACTION" if merged != facts else "DETERMINISTIC_CONTEXT", reply
+    except Exception:
+        return facts, "DETERMINISTIC_CONTEXT", None
 
 
 def build_conversation_response(
     request: dict[str, Any],
     turns: list[dict[str, str]],
+    *,
+    facts_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    facts = conversation_facts(turns)
+    facts = facts_override or conversation_facts(turns)
     projection = request.get("projection") or {}
     offers = list(projection.get("offers") or [])
     latest = turns[-1]["content"] if turns else ""
@@ -202,17 +320,7 @@ def build_conversation_response(
             "mode": "DETERMINISTIC_CONTEXT",
         }
 
-    has_energy_need = bool(
-        facts["required_energy_kwh"]
-        or (facts["vehicle_model"] and facts["current_soc_percent"] and facts["target_soc_percent"])
-    )
-    missing: list[str] = []
-    if not has_energy_need:
-        missing.append("vehicle_or_energy")
-    if not facts["deadline"]:
-        missing.append("deadline")
-    if not facts["location_text"]:
-        missing.append("location")
+    missing = _missing_conversation_fields(facts)
 
     remembered: list[str] = []
     if facts["vehicle_model"]:
@@ -225,8 +333,8 @@ def build_conversation_response(
         remembered.append(f"nhu cầu {facts['required_energy_kwh']} kWh")
     if facts["deadline"]:
         remembered.append(f"hạn {facts['deadline']}")
-    if facts["location_text"]:
-        remembered.append(f"vị trí {facts['location_text']}")
+    if facts.get("location_text") or facts.get("location_query"):
+        remembered.append(f"vị trí {facts.get('location_text') or facts.get('location_query')}")
 
     prefix = f"Mình đã nhớ {', '.join(remembered)}. " if remembered else ""
     if missing:
@@ -348,6 +456,16 @@ def build_openai_conversation_request(payload: dict[str, Any], *, model: str) ->
         "max_output_tokens": 360,
         "instructions": (
             "Bạn là trợ lý điều phối sạc P-036, hội thoại tiếng Việt tự nhiên và nhiều lượt. "
+            "Mục tiêu là hiểu đủ yêu cầu trong cách nói đời thường và trả lời ngắn, chủ động, không hỏi lại dữ kiện đã có. "
+            "Đầu tiên trích xuất đầy đủ dữ kiện người dùng đã nói qua nhiều lượt vào facts. "
+            "Hiểu thời gian Việt Nam tự nhiên: '5 rưỡi chiều hôm nay' là 17:30 hôm nay; 'mai', 'tối nay', 'trưa' phải theo múi giờ Việt Nam. "
+            "Hiểu khu vực viết thường, thiếu dấu hoặc tên gọi tắt như 'quanh hoàng mai', 'VinUni'. "
+            "Kiểm tra completeness trước khi trả về: mọi dữ kiện đã nhắc trong reply phải có facts tương ứng; "
+            "ví dụ nếu reply nói 17:30 thì facts.deadline phải là '17:30'. "
+            "Khi đã có xe, pin hiện tại, pin mục tiêu, hạn và khu vực thì yêu cầu đã đủ để chuyển sang bước xác nhận địa điểm; "
+            "không đòi đầu nối hoặc kWh vì hệ thống sẽ suy ra từ xe. "
+            "Nếu người dùng nói tên viết tắt như VinUni, chỉ tạo location_query để geocoder tìm kiếm; "
+            "không tạo tọa độ, không khẳng định địa chỉ hoặc chọn kết quả geocoder. "
             "Chỉ dùng context được cung cấp; không tạo số, trạng thái live, feasibility hay cam kết giữ chỗ. "
             "Không ra lệnh thay đổi phân bổ. Nếu thiếu bằng chứng, nói rõ điều đó. "
             "Có thể diễn giải và hỏi tiếp một cách hữu ích thay vì lặp câu mẫu."
@@ -361,8 +479,28 @@ def build_openai_conversation_request(payload: dict[str, Any], *, model: str) ->
                 "schema": {
                     "type": "object",
                     "additionalProperties": False,
-                    "properties": {"reply": {"type": "string"}},
-                    "required": ["reply"],
+                    "properties": {
+                        "reply": {"type": "string"},
+                        "facts": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "vehicle_model": {"type": ["string", "null"]},
+                                "current_soc_percent": {"type": ["number", "null"]},
+                                "target_soc_percent": {"type": ["number", "null"]},
+                                "required_energy_kwh": {"type": ["number", "null"]},
+                                "deadline": {"type": ["string", "null"]},
+                                "location_text": {"type": ["string", "null"]},
+                                "location_query": {"type": ["string", "null"]},
+                                "connector_type": {"type": ["string", "null"], "enum": ["CCS2", "CHADEMO", None]},
+                            },
+                            "required": [
+                                "vehicle_model", "current_soc_percent", "target_soc_percent", "required_energy_kwh",
+                                "deadline", "location_text", "location_query", "connector_type",
+                            ],
+                        },
+                    },
+                    "required": ["reply", "facts"],
                 },
             }
         },

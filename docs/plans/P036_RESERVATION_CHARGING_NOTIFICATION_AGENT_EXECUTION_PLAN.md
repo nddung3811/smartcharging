@@ -1,6 +1,6 @@
 # P-036 Reservation, Charging, Notification và Conversational Agent Execution Plan
 
-Status: `COMPLETE`
+Status: `COMPLETE` — R10 hoàn tất theo yêu cầu Product Owner
 
 Ngày lập: `2026-08-24`
 
@@ -26,9 +26,9 @@ Nếu có mâu thuẫn, authority boundary và quy tắc dữ liệu trung thự
 | Mục | Giá trị hiện tại |
 | --- | --- |
 | Initiative | Reservation + durable charging + proactive notification + Agent v2 |
-| Trạng thái tổng | `COMPLETE` — demo durable end-to-end; production waivers ghi tại §21 |
-| Phase hiện hành | `R9 — Closed` |
-| Phase hoàn thành gần nhất | `R9 — Full E2E, hardening và closeout` |
+| Trạng thái tổng | `COMPLETE` — demo durable end-to-end, có LLM hiểu dữ kiện hội thoại và truy vấn địa điểm |
+| Phase hiện hành | `R10 — Closed` |
+| Phase hoàn thành gần nhất | `R10 — Conversational understanding and location handoff` |
 | Blocker hiện tại | Chưa có blocker nội tại; PostgreSQL staging/OCPP thật không bắt buộc cho demo local |
 | Migration dự kiến | Alembic revision mới sau `20260824_0005` |
 | Nguồn sự thật production | PostgreSQL |
@@ -975,3 +975,41 @@ Khi đạt, đổi trạng thái tổng thành `COMPLETE`, ghi final Evidence le
 - Browser: `5 passed, 1 skipped`, không failure.
 - Migration: revision `20260824_0006`, upgrade/downgrade test nằm trong full regression.
 - Commit/push: thực hiện sau final diff/security review theo quyền Product Owner đã cấp.
+
+---
+
+## R10 — Conversational understanding and location handoff
+
+Status: `COMPLETE`
+
+### Decision
+
+- LLM được dùng để trích xuất dữ kiện nhiều lượt vào structured output, nhận diện cách gọi tự nhiên và tạo `location_query` để geocoder tìm kiếm.
+- LLM không tạo tọa độ, không tự chọn kết quả geocoder, không quyết định feasibility, offer, reservation, công suất hoặc chi phí.
+- Facts trích xuất bởi LLM chỉ bổ sung facts deterministic còn thiếu; UI vẫn yêu cầu tài xế xác nhận một kết quả địa chỉ trước khi tìm trạm.
+- Nếu provider timeout, schema không hợp lệ hoặc dữ kiện vượt validation: giữ nguyên deterministic fallback, không chặn luồng Driver.
+
+### Tasks
+
+- [x] Mở rộng schema Responses API: reply + extracted facts có kiểu dữ liệu chặt chẽ.
+- [x] Validate và merge facts LLM với persisted multi-turn context; ưu tiên dữ kiện deterministic/đã xác nhận.
+- [x] Bổ sung `location_query` có thể dùng để tìm địa chỉ, không coi đó là tọa độ được xác minh.
+- [x] Khi Driver áp dụng draft hội thoại, tự chạy search địa chỉ cho `location_query` và hiển thị danh sách để chọn.
+- [x] Bật feature flags live trong `.env` local mà không đọc/ghi log API key.
+- [x] Thêm unit/API/UI tests cho `VinUni`, thời hạn tiếng Việt và fallback provider.
+
+### Quality gate
+
+- Case: “xe VF8, pin 18% muốn lên 70%, xong trước 5h chiều nay, khu vực quanh VinUni” có facts đầy đủ; `location_query` được đưa vào search địa chỉ, không có tọa độ/offer do LLM bịa.
+- Provider không khả dụng: cùng input vẫn trả deterministic response và UI tiếp tục hoạt động.
+- Unit backend, API conversation liên quan và frontend test/lint pass.
+
+### Completion record
+
+- Structured output: facts gồm xe, SOC, năng lượng, deadline, `location_text`, `location_query` và đầu nối; payload ngoài schema bị bỏ qua.
+- Authority: LLM không thể ghi station, tọa độ, offer, reservation hay runtime state; geocoder vẫn là bước xác thực địa điểm và Driver phải chọn kết quả.
+- Local enablement: `.env` local bật `P036_LLM_MODE=live` và `P036_CONVERSATION_LLM_ENABLED=true`; check runtime chỉ xác nhận `conversation_llm_enabled=true`, không đọc/in API key.
+- Tests: backend focused `20 passed`; frontend `33 passed`, ESLint pass, Next production build pass.
+- Discovery resolved: không dùng `load_dotenv()` toàn cục vì có thể thay `DATABASE_URL` local bằng cấu hình môi trường khác và làm login treo. Startup chỉ nạp whitelist biến LLM; xác minh trực tiếp sau restart: SQLite local, đăng ký `201`, đăng nhập `200`.
+- Discovery resolved: LLM có thể hiểu giờ tự nhiên trong reply nhưng bỏ sót slot structured. Prompt hiện yêu cầu extraction completeness; reply LLM chỉ được dùng khi facts hợp lệ đã được LLM bổ sung, tránh hỏi thừa trái với facts deterministic.
+- Remaining risk: chất lượng nhận diện alias phụ thuộc model và geocoder; khi một trong hai không khả dụng, UI giữ fallback deterministic và yêu cầu Driver chọn/nhập địa điểm.

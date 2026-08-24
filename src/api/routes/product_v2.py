@@ -33,7 +33,9 @@ from src.product.conversation import (
     build_conversation_response,
     build_openai_conversation_request,
     build_operator_response,
+    conversation_facts,
     enhance_conversation_response,
+    enrich_conversation_facts,
 )
 from src.product.explanations import (
     build_offer_fact_bundle,
@@ -339,30 +341,21 @@ def continue_driver_conversation(
     )
     if not turns or turns[-1]["role"] != "driver" or turns[-1]["content"] != body.utterance:
         turns.append({"role": "driver", "content": body.utterance})
-    assistant = build_conversation_response(request, turns)
-    assistant = enhance_conversation_response(
-        assistant,
-        context={
-            "role": "driver",
-            "request_id": request_id,
-            "request_version": request["version"],
-            "request_status": request["status"],
-            "recent_turns": turns[-10:],
-            "facts": assistant["facts"],
-            "missing_fields": assistant["missing_fields"],
-            "verified_offers": [
-                {
-                    "station_id": offer.get("station_id"),
-                    "station_name": (offer.get("station") or {}).get("name"),
-                    "status": offer.get("status"),
-                }
-                for offer in (request.get("projection") or {}).get("offers", [])[:3]
-            ],
-            "reservation": (request.get("projection") or {}).get("reservation"),
-            "charging_session": (request.get("projection") or {}).get("charging_session"),
-        },
+    deterministic_facts = conversation_facts(turns)
+    facts, fact_mode, llm_reply = enrich_conversation_facts(
+        deterministic_facts,
+        turns=turns[-10:],
         live_completion=_live_conversation_completion(),
     )
+    assistant = build_conversation_response(request, turns, facts_override=facts)
+    if llm_reply and fact_mode == "OPENAI_FACT_EXTRACTION":
+        assistant = enhance_conversation_response(
+            assistant,
+            context={"facts": facts},
+            live_completion=lambda _: {"reply": llm_reply},
+        )
+    elif fact_mode == "OPENAI_FACT_EXTRACTION":
+        assistant["mode"] = fact_mode
     updated = service.record_conversation_exchange(
         driver_session_id=session_id,
         request_id=request_id,
@@ -819,6 +812,8 @@ def _live_explanation_completion():
 
 
 def _live_conversation_completion():
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return None
     enabled = os.getenv("P036_CONVERSATION_LLM_ENABLED", "false").strip().lower() in {
         "1", "true", "yes", "on"
     }

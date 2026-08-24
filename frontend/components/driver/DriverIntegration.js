@@ -140,12 +140,14 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, conve
     if (nextCurrentSoc !== null) setCurrentSoc(String(nextCurrentSoc));
     if (nextTargetSoc !== null) setTargetSoc(String(nextTargetSoc));
     if (nextDeadline) setDeadline(nextDeadline);
-    if (conversationDraft?.location_text) {
-      setAddress(conversationDraft.location_text);
+    const nextAddress = conversationDraft?.location_query || conversationDraft?.location_text;
+    if (nextAddress) {
+      setAddress(nextAddress);
       setAddressResults([]);
       setLocation(null);
     }
     await deriveValues(nextVehicleId, nextCurrentSoc, nextTargetSoc);
+    if (nextAddress) await searchAddress(null, nextAddress);
   }
 
   function requestLocation() {
@@ -172,9 +174,9 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, conve
     );
   }
 
-  async function searchAddress(event) {
-    event.preventDefault();
-    const query = address.trim();
+  async function searchAddress(event, queryOverride = null) {
+    event?.preventDefault();
+    const query = (queryOverride ?? address).trim();
     if (!query) {
       setError("Nhập một phần tên đường, quận hoặc tên trạm để tìm vị trí.");
       return;
@@ -238,7 +240,7 @@ export function VehicleLocationSetup({ onLocationRecommendation, disabled, conve
           <div>
             <strong>P-036 đã hiểu yêu cầu</strong>
             <span>
-              {[conversationDraft.vehicle_model, conversationDraft.current_soc_percent && conversationDraft.target_soc_percent ? `${conversationDraft.current_soc_percent}% → ${conversationDraft.target_soc_percent}%` : null, conversationDraft.deadline, conversationDraft.location_text].filter(Boolean).join(" · ")}
+              {[conversationDraft.vehicle_model, conversationDraft.current_soc_percent && conversationDraft.target_soc_percent ? `${conversationDraft.current_soc_percent}% → ${conversationDraft.target_soc_percent}%` : null, conversationDraft.deadline, conversationDraft.location_text || conversationDraft.location_query].filter(Boolean).join(" · ")}
             </span>
           </div>
           <button type="button" onClick={applyConversationDraft} disabled={disabled || loadingVehicles || deriving}>
