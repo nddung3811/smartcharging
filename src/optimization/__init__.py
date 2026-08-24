@@ -1,3 +1,15 @@
+"""Tầng tối ưu hoá.
+
+Gồm hai bộ giải song song, giải hai bài toán khác nhau:
+
+- Bộ heuristic gốc (`HeuristicScheduler`) xếp lịch cho **một** yêu cầu theo khung
+  giá điện, trả về phương án rẻ nhất.
+- Bộ MILP `optimize_station` (M3.1) đồng lịch **cả trạm** dưới trần công suất
+  site, trả lời yêu cầu ứng viên có khả thi không và hoàn thành sớm nhất khi nào.
+
+Hai bộ dùng contract riêng (`models` vs `contracts`) và không thay thế nhau.
+"""
+
 from src.optimization.constraints import (
     compatible_chargers,
     effective_charging_power_kw,
@@ -33,10 +45,27 @@ from src.optimization.models import (
 )
 from src.optimization.optimizer import SchedulingAlgorithm, SmartChargingOptimizer
 
+# --- M3.1 station optimization core (nguồn: nhánh developer1) ---
+from src.optimization.contracts import (
+    CandidateRequest,
+    ChargingSlice,
+    FlexibleSession,
+    OptimizationStatus,
+    SessionAssignment,
+    SessionPhase,
+    StationOptimizationInput,
+    StationOptimizationResult,
+    VerificationStatus,
+)
+from src.optimization.station_optimizer import optimize_station
+
 __all__ = [
+    "CandidateRequest",
     "CandidateSlot",
     "ChargerCandidate",
+    "ChargingSlice",
     "ConstraintViolationError",
+    "FlexibleSession",
     "GridLoadWindow",
     "HeuristicScheduler",
     "InfeasibleScheduleError",
@@ -45,17 +74,24 @@ __all__ = [
     "OptimizationError",
     "OptimizationRequest",
     "OptimizationResult",
+    "OptimizationStatus",
     "PlannedSlot",
     "SchedulingAlgorithm",
+    "SessionAssignment",
+    "SessionPhase",
     "SmartChargingOptimizer",
+    "StationOptimizationInput",
+    "StationOptimizationResult",
     "TariffWindow",
     "TimeWindow",
+    "VerificationStatus",
     "battery_energy_kwh",
     "compatible_chargers",
     "duration_hours",
     "effective_charging_power_kw",
     "electricity_price",
     "final_soc",
+    "optimize_station",
     "remaining_grid_power_kw",
     "required_grid_energy_kwh",
     "slot_grid_energy_kwh",

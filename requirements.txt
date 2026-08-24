@@ -22,6 +22,10 @@ psycopg[binary,pool]>=3.2.0,<4.0
 alembic>=1.14.0
 # psycopg2-binary>=2.9.0
 
+# Optimization solver — M3.1 station optimization core (nguồn: nhánh developer1)
+cvxpy==1.6.5
+highspy==1.9.0
+
 # Vector Store (uncomment as needed)
 # chromadb>=0.5.0
 

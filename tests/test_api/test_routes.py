@@ -10,9 +10,10 @@ async def test_health(client):
 
 
 @pytest.mark.asyncio
-async def test_chat_empty_message(client):
+async def test_chat_requires_authentication(client):
+    # /chat phụ thuộc CurrentUser nên auth được kiểm tra trước validation body.
     response = await client.post("/api/v1/chat", json={"message": ""})
-    assert response.status_code == 422  # Validation error
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
