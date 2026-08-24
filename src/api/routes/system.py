@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.agents.schemas import ApprovalResume
 from src.api.deps import CurrentUser, DatabaseSession
+from src.core.database import AsyncSessionLocal
 from src.db.models.conversation import MessageRole
 from src.models.schemas.conversation import (
     ConversationCreate,
@@ -226,16 +227,32 @@ async def chat_stream(
         db=db,
         current_user=current_user,
     )
+
+    async def events():
+        # A StreamingResponse outlives FastAPI's request-scoped dependencies.
+        # Keep a dedicated session alive for the complete LangGraph turn so
+        # tools cannot inherit a session already finalized by dependency cleanup.
+        async with AsyncSessionLocal() as stream_db:
+            stream_config = {
+                **config,
+                "configurable": {
+                    **config["configurable"],
+                    "db": stream_db,
+                },
+            }
+            async for event in stream_chat_events(
+                request=request,
+                graph=request.app.state.agent_graph,
+                graph_input=graph_input,
+                config=stream_config,
+                conversation_id=conversation.id,
+                user_id=current_user.id,
+                db=stream_db,
+            ):
+                yield event
+
     return StreamingResponse(
-        stream_chat_events(
-            request=request,
-            graph=request.app.state.agent_graph,
-            graph_input=graph_input,
-            config=config,
-            conversation_id=conversation.id,
-            user_id=current_user.id,
-            db=db,
-        ),
+        events(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

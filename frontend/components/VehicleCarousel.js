@@ -90,7 +90,15 @@ export function VehicleCarousel({
               tabIndex={!active && visible ? 0 : -1}
             >
               <div className="vehicle-showcase">
-                <Image className="vehicle-showcase-image" src={vehicleImage(item)} alt={model.display_name || "Xe điện"} priority={compact && active} />
+                <Image
+                  className="vehicle-showcase-image"
+                  src={vehicleImage(item)}
+                  alt={model.display_name || "Xe điện"}
+                  width={1200}
+                  height={675}
+                  sizes="(max-width: 720px) 100vw, 720px"
+                  priority={compact && active}
+                />
                 <span className="vehicle-showcase-title">
                   <strong>{model.display_name || "Xe điện"}</strong>
                   {!showLicensePlate && <small>{item.license_plate || "Chưa có biển số"}</small>}

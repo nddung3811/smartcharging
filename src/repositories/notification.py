@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.notification import Notification
@@ -77,6 +77,24 @@ class NotificationRepository(BaseRepository[Notification]):
             notification,
             {"is_read": True, "read_at": read_at},
         )
+
+    async def claim_popup(
+        self,
+        notification_id: uuid.UUID,
+        user_id: uuid.UUID,
+        shown_at: datetime,
+    ) -> bool:
+        result = await self.session.execute(
+            update(Notification)
+            .where(
+                Notification.id == notification_id,
+                Notification.user_id == user_id,
+                Notification.popup_shown_at.is_(None),
+            )
+            .values(popup_shown_at=shown_at)
+            .returning(Notification.id)
+        )
+        return result.scalar_one_or_none() is not None
 
     async def mark_all_as_read(
         self,

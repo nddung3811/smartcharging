@@ -34,6 +34,7 @@ export function MapPicker({
   const selectedMarkerRef = useRef(null);
   const stationMarkersRef = useRef([]);
   const [error, setError] = useState("");
+  const [mapReady, setMapReady] = useState(false);
   const highlightedKey = highlightedStationIds.join(",");
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export function MapPicker({
     });
     map.on("load", () => {
       setError("");
+      setMapReady(true);
       map.resize();
     });
     const resizeObserver = new ResizeObserver(() => map.resize());
@@ -86,7 +88,7 @@ export function MapPicker({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady) return;
     stationMarkersRef.current.forEach((marker) => marker.remove());
     const highlighted = new Set(highlightedKey ? highlightedKey.split(",") : []);
     stationMarkersRef.current = stations.map((station) => {
@@ -116,6 +118,8 @@ export function MapPicker({
     });
     if (highlighted.size) {
       const bounds = new mapboxgl.LngLatBounds();
+      const userCoordinate = validCoordinate(latitude, longitude);
+      if (userCoordinate) bounds.extend([userCoordinate.lon, userCoordinate.lat]);
       stations
         .filter((station) => highlighted.has(String(station.id)))
         .forEach((station) => {
@@ -142,11 +146,11 @@ export function MapPicker({
       });
       if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 55, maxZoom: 14, duration: 0 });
     }
-  }, [stations, latitude, longitude, highlightedKey, selectedStationId]);
+  }, [stations, latitude, longitude, highlightedKey, selectedStationId, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady) return;
     const coordinate = validCoordinate(latitude, longitude);
     if (!coordinate) {
       selectedMarkerRef.current?.remove();
@@ -162,7 +166,7 @@ export function MapPicker({
       selectedMarkerRef.current.setLngLat([lon, lat]);
     }
     map.easeTo({ center: [lon, lat], duration: 350 });
-  }, [latitude, longitude]);
+  }, [latitude, longitude, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;

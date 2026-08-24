@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { MapPicker } from "@/components/MapPicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LoadingBlock } from "@/components/AsyncState";
@@ -10,6 +11,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { isProposalActive, publicEquipmentName } from "@/lib/vehicle-image";
 
 export default function ResidentMapPage() {
+  const router = useRouter();
   const { user } = useAuth();
   const [stations, setStations] = useState(null);
   const [nearby, setNearby] = useState([]);
@@ -18,6 +20,8 @@ export default function ResidentMapPage() {
   const [proposal, setProposal] = useState(null);
   const [nearbyOpen, setNearbyOpen] = useState(false);
   const [agentStationIds, setAgentStationIds] = useState([]);
+  const [verifiedOffers, setVerifiedOffers] = useState([]);
+  const [offerConversationId, setOfferConversationId] = useState(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +45,8 @@ export default function ResidentMapPage() {
       const storedStations = JSON.parse(localStorage.getItem("smartcharging:agent-stations") || "null");
       if (storedStations?.stationIds) {
         setAgentStationIds(storedStations.stationIds);
+        setVerifiedOffers(storedStations.verifiedOffers || []);
+        setOfferConversationId(storedStations.conversationId || null);
         if (storedStations.focusId) setSelectedId(storedStations.focusId);
       }
       if (isProposalActive(storedProposal)) {
@@ -61,20 +67,20 @@ export default function ResidentMapPage() {
     }
     let permissionCheckCancelled = false;
     async function restoreRealLocation() {
+      const stored = JSON.parse(localStorage.getItem("smartcharging:last-location") || "null");
+      if (stored?.latitude != null && stored?.longitude != null) setLocation(stored);
       try {
         let allowed = localStorage.getItem("smartcharging:location-denied") !== "1";
         if (navigator.permissions?.query) {
           const permission = await navigator.permissions.query({ name: "geolocation" });
-          allowed = permission.state === "granted";
+          allowed = permission.state !== "denied";
         }
         if (permissionCheckCancelled || !allowed) {
           if (!permissionCheckCancelled) setLocation(null);
           return;
         }
-        const stored = JSON.parse(localStorage.getItem("smartcharging:last-location") || "null");
-        if (stored?.latitude != null && stored?.longitude != null) setLocation(stored);
       } catch {
-        if (!permissionCheckCancelled) setLocation(null);
+        // Permissions API failure must not discard the last valid position.
       }
     }
     restoreRealLocation();
@@ -100,6 +106,8 @@ export default function ResidentMapPage() {
     const stationHandler = (event) => {
       setProposal(null);
       setAgentStationIds(event.detail?.stationIds || []);
+      setVerifiedOffers(event.detail?.verifiedOffers || []);
+      setOfferConversationId(event.detail?.conversationId || null);
       setSheetExpanded(false);
       setNearbyOpen(false);
       if (event.detail?.focusId) {
@@ -164,6 +172,7 @@ export default function ResidentMapPage() {
     ...(nearbyOpen ? nearbyStations.map((item) => item.id) : []),
   ])];
   const selectedRecommendation = recommendations.find((item) => item.station_id === selectedId);
+  const selectedVerifiedOffer = verifiedOffers.find((item) => item.station_id === selectedId);
   const connectors = selected?.chargers?.flatMap((charger) => charger.connectors || []) || [];
   const available = connectors.filter((connector) => connector.status === "available").length;
   const maxPower = Math.max(0, ...connectors.map((connector) => Number(connector.max_power_kw || 0)));
@@ -177,18 +186,26 @@ export default function ResidentMapPage() {
   }
 
   async function confirmProposal() {
-    if (!proposal || !selectedId) return;
+    if ((!proposal && !selectedVerifiedOffer) || !selectedId) return;
     setBusy(true); setError("");
     try {
-      await api.confirmSchedule(proposal.id, selectedId);
+      const result = selectedVerifiedOffer
+        ? await api.acceptVerifiedOffer(selectedVerifiedOffer.id, offerConversationId)
+        : await api.confirmSchedule(proposal.id, selectedId);
       const stationName = mergedStations.find((item) => item.id === selectedId)?.name || "trạm đã chọn";
       setProposal(null);
       setAgentStationIds([]);
+      setVerifiedOffers([]);
+      setOfferConversationId(null);
       setSelectedId(null);
       localStorage.removeItem("smartcharging:selected-schedule");
       localStorage.removeItem("smartcharging:agent-stations");
-      window.dispatchEvent(new CustomEvent("smartcharging:station-confirmed", { detail: { stationName } }));
+      window.dispatchEvent(new CustomEvent("smartcharging:station-confirmed", {
+        detail: { stationName, scheduleId: result?.schedule?.id || result?.id },
+      }));
+      window.dispatchEvent(new Event("smartcharging:notifications-refresh"));
       await load();
+      if (selectedVerifiedOffer) router.push("/dashboard/charging");
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -216,6 +233,8 @@ export default function ResidentMapPage() {
   function closeRecommendationMode() {
     setProposal(null);
     setAgentStationIds([]);
+    setVerifiedOffers([]);
+    setOfferConversationId(null);
     setSelectedId(null);
     setSheetExpanded(false);
     localStorage.removeItem("smartcharging:selected-schedule");
@@ -260,7 +279,7 @@ export default function ResidentMapPage() {
             routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
           />
           <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
-          {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedRecommendation || selected} canConfirm={Boolean(proposal && selectedRecommendation)} busy={busy} onConfirm={confirmProposal} onClose={() => setSelectedId(null)} />}
+          {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selectedRecommendation || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer || (proposal && selectedRecommendation))} busy={busy} onConfirm={confirmProposal} onClose={() => setSelectedId(null)} />}
           <div className={`map-overlay-stack${sheetExpanded ? " sheet-expanded" : ""}`}>
             {proposal && <section className="proposal-panel map-corner-popup recommendation-sheet"><button type="button" className="sheet-drag-handle" aria-label={sheetExpanded ? "Thu gọn danh sách" : "Mở rộng danh sách"} onTouchStart={startSheetDrag} onTouchEnd={finishSheetDrag} onClick={() => setSheetExpanded((value) => !value)} /><div className="recommendation-sticky-header"><div className="proposal-heading"><span>Đề xuất của trợ lý</span><button type="button" aria-label="Đóng đề xuất" onClick={closeRecommendationMode}>×</button></div><p>Hiệu lực 3 phút · Chọn trạm để xem và xác nhận.</p></div><div className="recommendation-scroll-body">{recommendations.map((item, index) => <button type="button" className={`proposal-station${item.station_id === selectedId ? " active" : ""}`} key={item.station_id} onClick={() => setSelectedId(item.station_id)}><span><strong>{index + 1}. {item.station_name}</strong><small>{publicEquipmentName(item.charger_name || item.charger_code)} · {formatNumber(item.connector_max_power_kw || item.max_planned_power_kw, " kW")}</small><small>{item.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(item.route_distance_km, " km")} · ${formatNumber(item.route_duration_minutes, " phút")}`}</small></span><strong>{formatNumber(item.user_energy_fee, " đ")}</strong></button>)}<button className="button button-danger button-full cancel-proposal" type="button" disabled={busy} onClick={cancelProposal}>{busy ? "Đang hủy…" : "Hủy đề xuất"}</button></div></section>}
 
@@ -274,7 +293,8 @@ export default function ResidentMapPage() {
   );
 }
 
-function StationDetail({ station, available, total, maxPower, preferred, route, canConfirm, busy, onConfirm, onClose }) {
+function StationDetail({ station, available, total, maxPower, preferred, route, offer, canConfirm, busy, onConfirm, onClose }) {
   const statusLabel = station.status === "active" ? "Đang hoạt động" : station.status;
-  return <section className="station-detail-card station-detail-popup"><button type="button" className="station-popup-close" aria-label="Đóng chi tiết trạm" onClick={onClose}>×</button><div className="station-detail-top"><div><span className="page-kicker">{preferred ? "Trạm ưu tiên" : "Chi tiết trạm"}</span><h2>{station.name}</h2><p>{station.address || "Chưa cập nhật địa chỉ"}</p></div><StatusBadge status={station.status} /></div><div className="station-live-grid"><div><small>Cổng trống</small><strong className={available ? "good" : "bad"}>{available}/{total}</strong></div><div><small>Công suất tối đa</small><strong>{formatNumber(maxPower, " kW")}</strong></div><div><small>Khoảng cách</small><strong>{route?.route_distance_km == null ? "—" : formatNumber(route.route_distance_km, " km")}</strong></div><div><small>Thời gian đi</small><strong>{route?.route_duration_minutes == null ? "—" : formatNumber(route.route_duration_minutes, " phút")}</strong></div></div><div className="station-status-line"><span className={`live-dot${available ? "" : " busy"}`} />{statusLabel} · Cập nhật {formatDateTime(station.updated_at)}</div>{canConfirm && <button className="button button-primary button-full confirm-station" type="button" disabled={busy} onClick={onConfirm}>{busy ? "Đang xác nhận…" : "Xác nhận sạc tại trạm này"}</button>}</section>;
+  const travelMinutes = route?.route_duration_minutes ?? route?.travel_minutes;
+  return <section className="station-detail-card station-detail-popup"><button type="button" className="station-popup-close" aria-label="Đóng chi tiết trạm" onClick={onClose}>×</button><div className="station-detail-top"><div><span className="page-kicker">{offer ? "Trạm Agent đề xuất" : preferred ? "Trạm ưu tiên" : "Chi tiết trạm"}</span><h2>{station.name}</h2><p>{station.address || "Chưa cập nhật địa chỉ"}</p></div><StatusBadge status={station.status} /></div><div className="station-live-grid"><div><small>Cổng trống</small><strong className={available ? "good" : "bad"}>{available}/{total}</strong></div><div><small>Công suất tối đa</small><strong>{formatNumber(maxPower, " kW")}</strong></div><div><small>Khoảng cách</small><strong>{route?.route_distance_km == null ? "—" : formatNumber(route.route_distance_km, " km")}</strong></div><div><small>Thời gian đi</small><strong>{travelMinutes == null ? "—" : formatNumber(travelMinutes, " phút")}</strong></div>{offer && <div><small>Chi phí dự kiến</small><strong>{offer.user_energy_fee == null ? "—" : formatNumber(offer.user_energy_fee, " đ")}</strong></div>}</div>{offer && <div className="station-status-line">Sạc dự kiến {formatDateTime(offer.charging_start_at)} – {formatDateTime(offer.completion_at)} · {offer.charger_code}, cổng {offer.connector_number}</div>}<div className="station-status-line"><span className={`live-dot${available ? "" : " busy"}`} />{statusLabel} · Cập nhật {formatDateTime(station.updated_at)}</div>{canConfirm && <button className="button button-primary button-full confirm-station" type="button" disabled={busy} onClick={onConfirm}>{busy ? "Đang tái kiểm tra…" : "Chốt trạm sạc"}</button>}</section>;
 }

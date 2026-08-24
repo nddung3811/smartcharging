@@ -19,7 +19,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 
-
 if TYPE_CHECKING:
     from src.db.models.charging_schedule import ChargingSchedule
 

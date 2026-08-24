@@ -1,0 +1,82 @@
+name: Deploy frontend through mirror
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-frontend
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: self-hosted
+
+    steps:
+      - name: Resolve source commit
+        id: source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout main repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Checkout Amplify deployment repository
+        uses: actions/checkout@v6
+        with:
+          repository: photienanh/P-036-deploy
+          ref: main
+          token: ${{ secrets.DEPLOY_REPO_TOKEN }}
+          path: deployment
+
+      - name: Synchronize frontend
+        run: |
+          rsync -a --delete \
+            --exclude='node_modules/' \
+            --exclude='.next/' \
+            --exclude='playwright-report/' \
+            --exclude='test-results/' \
+            source/frontend/ deployment/frontend/
+
+          cp source/amplify.yml deployment/amplify.yml
+
+      - name: Push deployment snapshot
+        working-directory: deployment
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          git config user.name "smartcharging-deploy"
+          git config user.email "actions@users.noreply.github.com"
+
+          git add frontend amplify.yml
+
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Frontend deployment repository is already up to date."
+            exit 0
+          fi
+
+          git commit -m "deploy frontend from ${SOURCE_SHA}"
+          git push origin main

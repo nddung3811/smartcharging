@@ -34,6 +34,20 @@ data/
 *.sqlite3
 SKILLS.md
 
+# Small, versioned P-036 reference inputs (not generated runtime output).
+!data/
+data/*
+!data/reference/
+!data/reference/**
+!data/manifests/
+!data/manifests/**
+!data/runtime/
+data/runtime/*
+!data/runtime/vgreen_station_registry.jsonl
+
+# Legacy/local OSRM extracts are not used by the Mapbox-based final branch.
+osrm-data/
+
 # Logs
 logs/
 *.log
@@ -42,6 +56,9 @@ logs/
 htmlcov/
 .coverage
 coverage.xml
+artifacts/
+frontend/test-results/
+frontend/playwright-report/
 
 # Docker
 docker-compose.override.yml

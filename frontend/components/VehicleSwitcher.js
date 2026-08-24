@@ -80,7 +80,14 @@ export function VehicleSwitcher({ enabled }) {
           onClick={() => setOpen(true)}
           aria-label={`Xe đang chọn: ${modelName}`}
         >
-          <span><Image src={vehicleImage(selected)} alt="" /></span>
+          <span>
+            <Image
+              src={vehicleImage(selected)}
+              alt=""
+              width={96}
+              height={54}
+            />
+          </span>
           <small>{session ? `${Math.round(soc)}%` : modelName}</small>
         </button>
       )}

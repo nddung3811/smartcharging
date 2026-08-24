@@ -51,6 +51,7 @@ class AgentState(TypedDict, total=False):
     optimization_result: Optional[dict[str, Any]]
     map_station_ids: list[str]
     map_station_focus_id: Optional[str]
+    verified_offers: list[dict[str, Any]]
 
     # Human-in-the-loop
     approval_required: bool

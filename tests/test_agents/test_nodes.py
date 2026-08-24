@@ -48,6 +48,31 @@ async def test_explicit_schedule_intent_clears_pending_request_state(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_charge_with_soc_range_forces_create_when_llm_says_update(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        nodes,
+        "_structured",
+        AsyncMock(
+            return_value=nodes.IntentClassification(
+                intent="update_charging_request"
+            )
+        ),
+    )
+
+    result = await nodes.classify_intent_node(
+        {
+            "messages": [
+                nodes.HumanMessage(content="sạc xe từ 10 lên 100%")
+            ],
+        }
+    )
+
+    assert result["intent"] == "create_charging_request"
+
+
+@pytest.mark.asyncio
 async def test_explicit_new_charge_clears_pending_charge_vehicle_and_soc(
     monkeypatch,
 ) -> None:
@@ -1212,6 +1237,43 @@ async def test_explain_recommendation_displays_per_connector_power(monkeypatch) 
 
 
 @pytest.mark.asyncio
+async def test_verified_offer_explanation_is_natural_and_hides_internal_id() -> None:
+    result = await nodes.explain_schedule_node(
+        {
+            "messages": [nodes.HumanMessage(content="sạc ngay")],
+            "optimization_result": {
+                "ok": True,
+                "data": {
+                    "decision_engine": "verified_m3_m4",
+                    "offers": [
+                        {
+                            "id": "internal-offer-id",
+                            "station_name": "Thời Đại 8",
+                            "route_distance_km": "0.25",
+                            "travel_minutes": 2,
+                            "charging_start_at": "2026-08-24T00:30:00+07:00",
+                            "completion_at": "2026-08-24T01:15:00+07:00",
+                            "charger_code": "DC 150 kW",
+                            "connector_number": 1,
+                            "connector_max_power_kw": "150",
+                        }
+                    ],
+                },
+            },
+        }
+    )
+
+    answer = result["messages"][0].content
+    assert "Các trạm sạc phù hợp:" in answer
+    assert "1. Thời Đại 8" in answer
+    assert "\n   - Khoảng cách: 0.25 km, khoảng 2 phút" in answer
+    assert "Công suất trụ: 150 kW" in answer
+    assert "cổng" not in answer.casefold()
+    assert "DC 150 kW" not in answer
+    assert "internal-offer-id" not in answer
+
+
+@pytest.mark.asyncio
 async def test_list_user_vehicles_uses_authenticated_tool_data(monkeypatch) -> None:
     tool = AsyncMock(
         return_value={
@@ -1676,7 +1738,7 @@ async def test_update_confirmed_request_routes_through_approval(monkeypatch) -> 
 @pytest.mark.asyncio
 async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> None:
     request_id = uuid.uuid4()
-    schedule_id = uuid.uuid4()
+    offer_id = uuid.uuid4()
     monkeypatch.setattr(
         nodes,
         "list_updatable_charging_requests",
@@ -1689,11 +1751,12 @@ async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> Non
             )
         ),
     )
-    optimize_tool = AsyncMock(
-        return_value={"ok": True, "data": {"id": str(schedule_id)}}
-    )
+    optimize_tool = AsyncMock(return_value={
+        "ok": True,
+        "data": {"offers": [{"id": str(offer_id), "station_id": str(uuid.uuid4())}]},
+    })
     monkeypatch.setattr(
-        nodes, "optimize_charging_request", SimpleNamespace(ainvoke=optimize_tool)
+        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
     )
 
     result = await nodes.optimize_charging_request_node(
@@ -1705,7 +1768,7 @@ async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> Non
     )
 
     assert result["charging_request_id"] == request_id
-    assert result["charging_schedule_id"] == schedule_id
+    assert result["verified_offers"][0]["id"] == str(offer_id)
 
 
 @pytest.mark.asyncio
@@ -1714,7 +1777,6 @@ async def test_direct_optimize_deduplicates_requests_for_same_vehicle(
 ) -> None:
     newest_id = uuid.uuid4()
     vehicle_id = uuid.uuid4()
-    schedule_id = uuid.uuid4()
     candidates = [
         {
             "id": str(newest_id),
@@ -1740,11 +1802,9 @@ async def test_direct_optimize_deduplicates_requests_for_same_vehicle(
             ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})
         ),
     )
-    optimize_tool = AsyncMock(
-        return_value={"ok": True, "data": {"id": str(schedule_id)}}
-    )
+    optimize_tool = AsyncMock(return_value={"ok": True, "data": {"offers": []}})
     monkeypatch.setattr(
-        nodes, "optimize_charging_request", SimpleNamespace(ainvoke=optimize_tool)
+        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
     )
 
     result = await nodes.optimize_charging_request_node(
@@ -1765,7 +1825,6 @@ async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
 ) -> None:
     first_request_id = uuid.uuid4()
     selected_request_id = uuid.uuid4()
-    schedule_id = uuid.uuid4()
     candidates = [
         {
             "id": str(first_request_id),
@@ -1789,11 +1848,9 @@ async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
             ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})
         ),
     )
-    optimize_tool = AsyncMock(
-        return_value={"ok": True, "data": {"id": str(schedule_id)}}
-    )
+    optimize_tool = AsyncMock(return_value={"ok": True, "data": {"offers": []}})
     monkeypatch.setattr(
-        nodes, "optimize_charging_request", SimpleNamespace(ainvoke=optimize_tool)
+        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
     )
 
     result = await nodes.optimize_charging_request_node(
@@ -1824,6 +1881,18 @@ async def test_error_handler_never_exposes_optimizer_english(
     )
 
     assert expected in result["messages"][0].content
+    assert detail not in result["messages"][0].content
+
+
+@pytest.mark.asyncio
+async def test_error_handler_describes_unresolved_verification_as_retryable() -> None:
+    detail = "No solver-verified charging offer: NO_VERIFIED_FEASIBLE_OFFER"
+
+    result = await nodes.handle_error_node(
+        {"error_code": "verification_unresolved", "error_message": detail}
+    )
+
+    assert "chưa kịp xác minh" in result["messages"][0].content
     assert detail not in result["messages"][0].content
 
 

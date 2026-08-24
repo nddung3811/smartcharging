@@ -24,6 +24,7 @@ class NotificationResponse(NotificationCreate, ORMModel):
     id: uuid.UUID
     is_read: bool
     read_at: datetime | None
+    popup_shown_at: datetime | None
     created_at: datetime
 
 

@@ -1,0 +1,18 @@
+{
+  "schema_version": "phase4.0",
+  "sources": [
+    {
+      "source_id": "public-reliability-evidence",
+      "source_name": "Public EV charging reliability evidence",
+      "source_type": "LITERATURE_METADATA",
+      "source_date": "2026-08",
+      "source_version": "research-summary-v1",
+      "source_reference": "docs/product/reference/deep-research-report (2).md",
+      "dataset_snapshot_id": "reliability-evidence-summary-2026-08",
+      "provenance_type": "CALIBRATED_SYNTHETIC",
+      "evidence_scope": "public DC fast-charging reliability categories and service effects",
+      "applicability_notes": "Not a VinUni-specific event distribution; does not establish hazard probability or local failure rate.",
+      "quality_flags": ["NO_EVENT_LEVEL_LOCAL_DATA", "NO_HAZARD_RATE", "PUBLIC_DCFC_SCOPE"]
+    }
+  ]
+}

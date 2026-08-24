@@ -1,0 +1,19 @@
+{
+  "schema_version": "phase4.0",
+  "profiles": [
+    {
+      "fault_profile_id": "single_charger_failure_sensitivity",
+      "fault_count": 1,
+      "fault_mode": "POWER_DELIVERY_FAILURE",
+      "severity": "SERVICE_BLOCKING",
+      "timing_minute_min": 500,
+      "timing_minute_max": 540,
+      "recovery_duration_minutes": 60,
+      "category_provenance": "CALIBRATED_SYNTHETIC",
+      "timing_provenance": "PURE_SYNTHETIC",
+      "recovery_provenance": "PURE_SYNTHETIC",
+      "source_id": "public-reliability-evidence",
+      "collision_policy": "FORBID_OVERLAP"
+    }
+  ]
+}
