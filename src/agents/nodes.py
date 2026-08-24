@@ -1713,7 +1713,21 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
                     "operator_energy_cost": item.get("operator_energy_cost"),
                     "user_energy_fee": item.get("user_energy_fee"),
                     "economic_rank": item.get("economic_rank"),
+                    "canonical_rank": item.get("canonical_rank"),
                     "currency": item.get("currency"),
+                    "optimization_status": item.get("optimization_status"),
+                    "verification_status": item.get("verification_status"),
+                    "highest_proven_stage": item.get("highest_proven_stage"),
+                    "evidence_refs": item.get("evidence_refs") or [],
+                    "diagnostic_reasons": item.get("diagnostic_reasons") or [],
+                    "routing_source": item.get("routing_source"),
+                    "requested_target_soc": item.get("requested_target_soc"),
+                    "expected_final_soc": item.get("expected_final_soc"),
+                    "verified_energy_kwh": item.get("verified_energy_kwh"),
+                    "is_partial_fulfillment": item.get(
+                        "is_partial_fulfillment", False
+                    ),
+                    "source_version": item.get("source_version"),
                     "expires_at": item.get("expires_at"),
                 }
                 for item in offers
@@ -2313,6 +2327,65 @@ async def general_response_node(state: AgentState, config: Optional[RunnableConf
     """Answer a general EV-charging question without invoking mutation tools."""
 
     try:
+        user_request = _latest_user_content(state).casefold()
+        offers = state.get("verified_offers") or []
+        explanation_markers = (
+            "tại sao",
+            "vì sao",
+            "lý do",
+            "giải thích",
+            "không chọn",
+            "why",
+        )
+        if offers and any(marker in user_request for marker in explanation_markers):
+            offer = offers[0]
+            reasons = [
+                "solver đã tìm được lịch đáp ứng các ràng buộc cứng",
+                "verifier đã kiểm tra lại phân bổ",
+            ]
+            if offer.get("travel_minutes") is not None:
+                reasons.append(
+                    f"thời gian đi theo {offer.get('routing_source') or 'nguồn tuyến đường đã xác minh'} "
+                    f"là {offer['travel_minutes']} phút"
+                )
+            if offer.get("canonical_rank") == 1:
+                reasons.append("phương án đứng đầu theo xếp hạng cân bằng của M3")
+            if offer.get("economic_rank") == 1:
+                reasons.append("phương án đứng đầu theo chi phí trong cùng snapshot")
+            diagnostics = offer.get("diagnostic_reasons") or []
+            diagnostic_labels = {
+                "ARRIVAL_NOT_BEFORE_DEADLINE": "không thể đến trạm trước giờ lấy xe",
+                "CANDIDATE_PROVEN_INFEASIBLE": "không đủ thời gian hoặc công suất để đáp ứng yêu cầu",
+                "EXISTING_OBLIGATIONS_INFEASIBLE": "phải bảo vệ các lịch sạc đã cam kết",
+                "TIME_LIMIT_UNRESOLVED": "chưa đủ thời gian tính toán để kết luận",
+                "SOLVER_ERROR": "chưa thể kiểm tra an toàn tại thời điểm này",
+                "INVALID_SOLVER_RESULT": "kết quả không vượt qua bước kiểm tra an toàn",
+                "NO_ELIGIBLE_TARGET_STATION": "không có trạm đích phù hợp",
+            }
+            diagnostic_text = (
+                " Các phương án khác không được ưu tiên vì "
+                + ", ".join(
+                    diagnostic_labels.get(item, "chưa đủ bằng chứng để đề xuất")
+                    for item in diagnostics
+                )
+                + "."
+                if diagnostics
+                else " Các phương án còn lại xếp sau theo thời gian đi, hoàn thành hoặc chi phí."
+            )
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            f"Mình đề xuất {offer.get('station_name') or 'trạm này'} vì "
+                            + "; ".join(reasons)
+                            + "."
+                            + diagnostic_text
+                            + " Đây vẫn là offer chưa ràng buộc; hệ thống sẽ tái kiểm tra trước khi tạo lịch."
+                        )
+                    )
+                ],
+                "next_action": "end",
+            }
         response = await _llm(config).ainvoke(
             _messages(
                 state,
@@ -2425,6 +2498,21 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                 )
                 for index, lines in enumerate(descriptions, start=1)
             )
+            partial = next(
+                (
+                    offer
+                    for offer in offers
+                    if offer.get("is_partial_fulfillment")
+                ),
+                None,
+            )
+            if partial is not None:
+                message = (
+                    f"Không thể đạt {partial.get('requested_target_soc')}% trước thời điểm lấy xe. "
+                    f"Mình đã tìm phương án sạc một phần cao nhất được solver xác minh, "
+                    f"dự kiến đạt khoảng {partial.get('expected_final_soc')}%.\n\n"
+                    + message
+                )
             message += (
                 "\n\nCác phương án trên đã được kiểm tra theo tuyến đường và trạng thái trạm hiện tại. "
                 "Chọn “Xem trên bản đồ” để xem chi tiết và chốt trạm."
@@ -2736,6 +2824,18 @@ async def handle_error_node(state: AgentState, config: Optional[RunnableConfig] 
         "verification_unresolved": (
             "Bộ tối ưu chưa kịp xác minh phương án sạc an toàn. "
             "Vui lòng thử lại sau ít phút."
+        ),
+        "proven_infeasible": (
+            "Solver đã xác minh rằng các ràng buộc hiện tại không thể được đáp ứng. "
+            "Bạn có thể nới deadline, giảm mức pin mục tiêu hoặc chọn trạm khác."
+        ),
+        "stale_decision": (
+            "Phương án này đã hết hiệu lực vì trạng thái mạng có thể đã thay đổi. "
+            "Hãy yêu cầu Agent tạo recommendation mới."
+        ),
+        "revalidation_required": (
+            "Phương án cũ không còn vượt qua bước tái kiểm tra nên chưa có lịch nào được tạo. "
+            "Hãy chọn một offer mới đã được xác minh."
         ),
         "optimizer_constraint_violation": ("Optimizer gặp lỗi ràng buộc nội bộ. Vui lòng thử lại sau."),
         "optimization_error": "Không thể tối ưu lịch sạc lúc này.",

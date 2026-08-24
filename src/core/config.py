@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
     verified_top_k: int = Field(default=3, ge=1, le=10)
     verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)
-    verified_candidate_station_limit: int = Field(default=3, ge=1, le=24)
+    verified_candidate_station_limit: int = Field(default=5, ge=1, le=24)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")

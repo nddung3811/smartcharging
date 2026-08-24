@@ -3,6 +3,7 @@ import { formatDateTime, localDateTimeToIso, STATUS_LABELS } from "@/lib/format"
 import { normalizeApiError } from "@/lib/api/client";
 import { validCoordinate } from "@/lib/map";
 import { resolveSessionEquipment, VISIBLE_SESSION_STATUSES } from "@/lib/charging-session";
+import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
 
 describe("frontend contract helpers",()=>{
   it("converts datetime-local to an ISO timestamp with timezone",()=>{
@@ -12,6 +13,11 @@ describe("frontend contract helpers",()=>{
   it("maps backend statuses without changing their values",()=>{
     expect(STATUS_LABELS.charging).toBe("Đang sạc");
     expect(STATUS_LABELS.pending).toBe("Đang chờ");
+  });
+  it("turns internal decision codes into natural Vietnamese labels",()=>{
+    expect(publicEquipmentName("OCP3-1-VF_DC_300_1-001")).toBe("Trụ sạc nhanh DC 300 kW");
+    expect(routingSourceLabel("mapbox_driving")).toBe("dữ liệu giao thông Mapbox");
+    expect(verificationLabel("PASS")).toBe("Đã kiểm tra và đạt yêu cầu");
   });
   it("normalizes FastAPI validation errors",()=>{
     const error=normalizeApiError(422,{detail:[{msg:"Field required"}],code:"validation"});

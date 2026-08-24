@@ -123,24 +123,56 @@ class TelemetryService:
         if actor is None:
             return
 
-        offer_payload: list[dict[str, str]] = []
+        offer_payload: list[dict[str, object]] = []
+        decision_verdict = "UNRESOLVED"
+        decision_reason = "NO_VERIFIED_ALTERNATIVE"
         try:
             from src.services.verified_decision import VerifiedDecisionService
 
-            _, _, offers = await VerifiedDecisionService(self.session).recommend(
+            verdict, _, offers = await VerifiedDecisionService(self.session).recommend(
                 request.id, actor
             )
+            decision_verdict = verdict
+            decision_reason = "FRESH_VERIFIED_ALTERNATIVES"
             offer_payload = [
                 {
                     "id": str(item.id),
                     "station_id": str(item.station_id),
                     "station_name": item.station_name,
+                    "source_version": item.source_version,
+                    "travel_minutes": item.travel_minutes,
+                    "charging_start_at": item.charging_start_at.isoformat(),
+                    "completion_at": item.completion_at.isoformat(),
+                    "user_energy_fee": (
+                        str(item.user_energy_fee)
+                        if item.user_energy_fee is not None
+                        else None
+                    ),
+                    "verification_status": item.verification_status,
+                    "evidence_refs": item.evidence_refs,
+                    "requested_target_soc": (
+                        str(item.requested_target_soc)
+                        if item.requested_target_soc is not None
+                        else None
+                    ),
+                    "expected_final_soc": (
+                        str(item.expected_final_soc)
+                        if item.expected_final_soc is not None
+                        else None
+                    ),
+                    "verified_energy_kwh": (
+                        str(item.verified_energy_kwh)
+                        if item.verified_energy_kwh is not None
+                        else None
+                    ),
+                    "is_partial_fulfillment": item.is_partial_fulfillment,
                 }
                 for item in offers
             ]
-        except Exception:
+        except Exception as exc:
             # The fault transition remains authoritative even when Mapbox or the
             # solver cannot prove a reroute at this instant.
+            decision_reason = getattr(exc, "code", "REROUTE_EVALUATION_ERROR").upper()
             logger.exception(
                 "Verified reroute could not be produced for faulted session %s",
                 active.id,
@@ -163,6 +195,12 @@ class TelemetryService:
                     "event": "verified_charger_fault_reroute",
                     "charging_session_id": str(active.id),
                     "charging_request_id": str(request.id),
+                    "faulted_charger_id": str(charger_id),
+                    "occurred_at": occurred_at.isoformat(),
+                    "decision_verdict": decision_verdict,
+                    "decision_reason": decision_reason,
+                    "requires_fresh_acceptance": True,
+                    "authority": "telemetry_and_verified_m3_m4",
                     "verified_offers": offer_payload,
                 },
             ),

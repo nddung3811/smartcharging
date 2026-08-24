@@ -1897,6 +1897,49 @@ async def test_error_handler_describes_unresolved_verification_as_retryable() ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("proven_infeasible", "Solver đã xác minh"),
+        ("stale_decision", "đã hết hiệu lực"),
+        ("revalidation_required", "không còn vượt qua bước tái kiểm tra"),
+    ],
+)
+async def test_error_handler_preserves_decision_verdict_semantics(
+    code: str, expected: str
+) -> None:
+    result = await nodes.handle_error_node({"error_code": code})
+
+    assert expected in result["messages"][0].content
+
+
+@pytest.mark.asyncio
+async def test_general_why_question_uses_persisted_verified_offer_without_llm() -> None:
+    result = await nodes.general_response_node(
+        {
+            "messages": [nodes.HumanMessage(content="Tại sao lại chọn trạm này?")],
+            "verified_offers": [
+                {
+                    "station_name": "Trạm C",
+                    "travel_minutes": 12,
+                    "routing_source": "mapbox_driving",
+                    "canonical_rank": 1,
+                    "economic_rank": 2,
+                    "diagnostic_reasons": ["TIME_LIMIT_UNRESOLVED"],
+                }
+            ],
+        }
+    )
+
+    message = result["messages"][0].content
+    assert "Trạm C" in message
+    assert "solver" in message
+    assert "verifier" in message
+    assert "12 phút" in message
+    assert "chưa ràng buộc" in message
+
+
+@pytest.mark.asyncio
 async def test_sensitive_unplug_marks_physical_release(monkeypatch) -> None:
     session_id = uuid.uuid4()
     monkeypatch.setattr(
