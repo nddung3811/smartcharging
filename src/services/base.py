@@ -34,6 +34,12 @@ class BusinessRuleError(ServiceError):
     code = "business_rule_violation"
 
 
+class VerificationUnresolvedError(ServiceError):
+    """The optimizer stopped before it could produce a safe verdict."""
+
+    code = "verification_unresolved"
+
+
 ItemT = TypeVar("ItemT")
 
 

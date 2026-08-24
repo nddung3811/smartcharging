@@ -10,6 +10,7 @@ from src.db.models.charging_session import (
     ChargingSession,
     ChargingSessionStatus,
 )
+from src.db.models.vehicle import Vehicle
 from src.repositories.base import BaseRepository
 
 ACTIVE_SESSION_STATUSES = (
@@ -98,6 +99,41 @@ class ChargingSessionRepository(BaseRepository[ChargingSession]):
                 selectinload(ChargingSession.vehicle),
             )
             .order_by(ChargingSession.started_at)
+        )
+        result = await self.session.scalars(statement)
+        return list(result.all())
+
+    async def list_history_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[ChargingSession]:
+        """List completed physical sessions owned by one resident, newest first."""
+
+        statement = (
+            select(ChargingSession)
+            .join(Vehicle, Vehicle.id == ChargingSession.vehicle_id)
+            .where(
+                Vehicle.user_id == user_id,
+                ChargingSession.status.in_(
+                    (
+                        ChargingSessionStatus.UNPLUGGED,
+                        ChargingSessionStatus.COMPLETED,
+                    )
+                ),
+            )
+            .options(
+                selectinload(ChargingSession.charger),
+                selectinload(ChargingSession.vehicle),
+            )
+            .order_by(
+                ChargingSession.ended_at.desc().nulls_last(),
+                ChargingSession.created_at.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
         )
         result = await self.session.scalars(statement)
         return list(result.all())

@@ -40,8 +40,6 @@ def validate_optimization_request(request: OptimizationRequest) -> None:
         raise InvalidOptimizationInputError("reserved power leaves no grid capacity")
     if request.departure_time <= request.earliest_start_time:
         raise InvalidOptimizationInputError("departure_time must be after earliest_start_time")
-    if request.slot_minutes <= 0:
-        raise InvalidOptimizationInputError("slot_minutes must be positive")
     if not request.chargers:
         raise InvalidOptimizationInputError("at least one charger is required")
     _validate_timezone(request.earliest_start_time, "earliest_start_time")
@@ -188,8 +186,13 @@ def validate_optimization_result(
     ordered_slots = sorted(result.slots, key=lambda item: item.start)
     if result.planned_start_time != ordered_slots[0].start:
         raise ConstraintViolationError("planned_start_time is inconsistent")
-    if result.planned_end_time != ordered_slots[-1].end:
-        raise ConstraintViolationError("planned_end_time is inconsistent")
+    if request.charge_immediately:
+        if result.planned_end_time != ordered_slots[-1].end:
+            raise ConstraintViolationError("planned_end_time is inconsistent")
+    elif result.planned_end_time != request.departure_time:
+        raise ConstraintViolationError("deadline schedule must end at departure_time")
+    if ordered_slots[-1].end > result.planned_end_time:
+        raise ConstraintViolationError("slot ends after the schedule")
 
     maximum_power = effective_charging_power_kw(request, charger)
     total_energy = Decimal("0")
@@ -230,7 +233,8 @@ def validate_optimization_result(
         ),
         request.charging_efficiency,
     )
-    if total_energy + ENERGY_TOLERANCE_KWH < required:
+    is_partial = total_energy + ENERGY_TOLERANCE_KWH < required
+    if is_partial and not request.allow_partial_fulfillment:
         raise ConstraintViolationError("schedule does not deliver enough energy")
     if total_energy - ENERGY_TOLERANCE_KWH > required:
         raise ConstraintViolationError("schedule allocates more energy than requested")
@@ -244,8 +248,13 @@ def validate_optimization_result(
         total_energy,
         request.charging_efficiency,
     )
-    if calculated_soc + ENERGY_TOLERANCE_KWH < request.target_soc:
+    if (
+        calculated_soc + ENERGY_TOLERANCE_KWH < request.target_soc
+        and not request.allow_partial_fulfillment
+    ):
         raise ConstraintViolationError("schedule does not reach target SOC")
+    if result.is_partial_fulfillment != is_partial:
+        raise ConstraintViolationError("partial fulfillment flag is inconsistent")
     if abs(calculated_soc - result.expected_final_soc) > ENERGY_TOLERANCE_KWH:
         raise ConstraintViolationError("result final SOC is inconsistent")
     if abs(total_cost - result.expected_cost) > MONEY_TOLERANCE:

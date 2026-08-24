@@ -7,6 +7,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { LogoMark, NavIcon } from "@/components/Icons";
+import { VehicleSwitcher } from "@/components/VehicleSwitcher";
 
 const residentNav = [
   { href: "/dashboard", label: "Bản đồ", icon: "map" },
@@ -35,9 +36,15 @@ export function AppShell({ children, operator = false, admin = false }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatConversationId, setChatConversationId] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const operatorView = operator === true || (
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
+  const mapMode = !operatorView && pathname === "/dashboard";
+
+  useEffect(() => {
+    setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
+  }, []);
 
   useEffect(() => {
     if (loading) return;
@@ -66,22 +73,64 @@ export function AppShell({ children, operator = false, admin = false }) {
   }, [openChat, operatorView, pathname]);
 
   useEffect(() => {
-    if (operatorView || !user?.id || !navigator.geolocation) return undefined;
-    navigator.geolocation.getCurrentPosition(
-      ({ coords, timestamp }) => {
-        const location = {
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracy_m: coords.accuracy,
-          observed_at: new Date(timestamp).toISOString(),
-        };
-        localStorage.setItem("smartcharging:last-location", JSON.stringify(location));
-        window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: location }));
-      },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 12_000 },
-    );
-    return undefined;
+    if (operatorView) return undefined;
+    const handler = () => setChatOpen(true);
+    window.addEventListener("smartcharging:station-confirmed", handler);
+    return () => window.removeEventListener("smartcharging:station-confirmed", handler);
+  }, [operatorView]);
+
+  useEffect(() => {
+    if (operatorView || !user?.id) return undefined;
+    let cancelled = false;
+    const markLocationUnavailable = () => {
+      localStorage.removeItem("smartcharging:last-location");
+      localStorage.setItem("smartcharging:location-denied", "1");
+      window.dispatchEvent(new Event("smartcharging:location-denied"));
+    };
+    if (!navigator.geolocation) {
+      markLocationUnavailable();
+      return undefined;
+    }
+
+    async function locateResident() {
+      const stored = JSON.parse(localStorage.getItem("smartcharging:last-location") || "null");
+      if (stored?.latitude != null && stored?.longitude != null) {
+        window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: stored }));
+      }
+      try {
+        if (navigator.permissions?.query) {
+          const permission = await navigator.permissions.query({ name: "geolocation" });
+          if (cancelled) return;
+          if (permission.state === "denied") {
+            markLocationUnavailable();
+            return;
+          }
+        }
+      } catch {
+        // Fall back to getCurrentPosition when Permissions API is unavailable.
+      }
+      navigator.geolocation.getCurrentPosition(
+        ({ coords, timestamp }) => {
+          if (cancelled) return;
+          const location = {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracy_m: coords.accuracy,
+            observed_at: new Date(timestamp).toISOString(),
+          };
+          localStorage.setItem("smartcharging:last-location", JSON.stringify(location));
+          localStorage.removeItem("smartcharging:location-denied");
+          window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: location }));
+        },
+        (error) => {
+          if (!cancelled && error.code === error.PERMISSION_DENIED) markLocationUnavailable();
+        },
+        { enableHighAccuracy: true, maximumAge: 30_000, timeout: 12_000 },
+      );
+    }
+
+    locateResident();
+    return () => { cancelled = true; };
   }, [operatorView, user?.id]);
 
   const nav = useMemo(
@@ -96,11 +145,26 @@ export function AppShell({ children, operator = false, admin = false }) {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}`}>
       <aside className="sidebar">
-        <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
-          <LogoMark /><span>SmartCharging</span>
-        </Link>
+        <div className="sidebar-head">
+          <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
+            <LogoMark /><span>SmartCharging</span>
+          </Link>
+          <button
+            type="button"
+            className={`sidebar-collapse-button${sidebarCollapsed ? " is-logo" : ""}`}
+            aria-label={sidebarCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            title={sidebarCollapsed ? "Mở rộng" : "Thu gọn"}
+            onClick={() => setSidebarCollapsed((current) => {
+              const next = !current;
+              localStorage.setItem("smartcharging:sidebar-collapsed", next ? "1" : "0");
+              return next;
+            })}
+          >
+            {sidebarCollapsed ? <LogoMark /> : <NavIcon name="panelCollapse" />}
+          </button>
+        </div>
         <div className="side-label">{operatorView ? "VẬN HÀNH HỆ THỐNG" : "DÀNH CHO CƯ DÂN"}</div>
         <nav aria-label="Điều hướng chính">
           {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} />)}
@@ -130,6 +194,7 @@ export function AppShell({ children, operator = false, admin = false }) {
 
       {!operatorView && (
         <>
+          <VehicleSwitcher enabled={Boolean(user?.id)} />
           <button type="button" className={`chat-fab${chatOpen ? " is-open" : ""}`} onClick={() => {
             if (chatOpen) {
               localStorage.removeItem("smartcharging:agent-stations");

@@ -20,6 +20,7 @@ async def list_my_schedules(
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> list[ChargingScheduleResponse]:
+    await ChargingScheduleService(db).expire_proposals()
     schedules = await ChargingScheduleRepository(db).list_for_user(current_user.id)
     return [ChargingScheduleResponse.model_validate(item) for item in schedules]
 

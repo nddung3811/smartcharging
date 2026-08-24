@@ -1,6 +1,6 @@
 # SmartCharging
 
-SmartCharging là MVP điều phối sạc xe điện cho mạng lưới nhiều trạm. Hệ thống kết hợp bản đồ Mapbox, Agent hội thoại LangGraph, thuật toán lập lịch theo deadline/SoC/giá điện theo khung giờ và trình giả lập phiên sạc realtime.
+SmartCharging là hệ thống điều phối sạc xe điện cho mạng lưới nhiều trạm. Branch `final` dùng nền tảng web/auth/PostgreSQL của `develop` và cơ chế quyết định có bằng chứng M3/M4 của `developer1`: Mapbox road matrix → snapshot bất biến → solver HiGHS → verifier → offer → tái kiểm tra khi user chấp nhận.
 
 ## Demo
 
@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 - Thêm xe từ catalog VinFast; thông số pin, công suất và chuẩn sạc được khóa theo mẫu xe. Người dùng chỉ nhập biển số, ghi chú và SoC mặc định.
 - Xem trạm trên bản đồ, dùng vị trí trình duyệt, khoảng cách và thời gian đi thực tế từ Mapbox.
 - Tìm trạm, hỏi trạng thái trạm, tạo/cập nhật/hủy yêu cầu và xem lịch qua Agent.
-- Chọn và xác nhận proposal tại popup chi tiết trạm.
+- Chọn offer đã được solver xác minh; hệ thống tái đọc trạng thái và giải lại trước khi tạo lịch.
 - Quản lý nhiều xe/phiên, giả lập cắm/rút sạc và theo dõi SoC, công suất, tổng tiền realtime.
 - Nhận notification khi đạt SoC mục tiêu, đầy pin, lịch sắp bắt đầu hoặc có hành động cần phê duyệt.
 
@@ -28,7 +28,9 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 
 - Hội thoại nhiều lượt, nhận diện xe bằng mẫu xe, biển số hoặc số thứ tự.
 - Tìm trạm gần vị trí xe; ghi nhớ trạm người dùng chỉ định và chỉ fallback sang trạm khác khi trạm đó không thể đáp ứng.
-- Lập lịch theo SoC, deadline, ETA, độ tương thích xe–cổng, công suất và lịch đã cam kết.
+- LangGraph điều phối hội thoại; M4 chỉ ground intent và gọi tool trong policy cho phép, M3/HiGHS mới quyết định tính khả thi.
+- Lập lịch theo SoC, deadline, ETA Mapbox, độ tương thích xe–cổng, giới hạn công suất trạm và các lịch đã cam kết.
+- Mọi offer lưu source version, solver payload và evidence trong PostgreSQL; offer không phải reservation.
 - Tối ưu chi phí đầu vào cho operator theo ba khung giá điện trong khi resident luôn trả 3.858 VNĐ/kWh.
 - Human-in-the-loop cho hành động nhạy cảm; lỗi backend được chuyển thành câu trả lời tiếng Việt tự nhiên.
 
@@ -39,7 +41,7 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 | Web | Next.js 15, React 18, Mapbox GL JS |
 | API | FastAPI, Pydantic, JWT, SSE |
 | Agent | LangGraph, LangChain, OpenAI-compatible chat model |
-| Nghiệp vụ | Service/Repository pattern, Smart Charging Optimizer |
+| Nghiệp vụ | Service/Repository pattern, P-036 M3/M4 verified optimizer (CVXPY + HiGHS) |
 | Dữ liệu | PostgreSQL 17, SQLAlchemy, Alembic, LangGraph Postgres checkpointer |
 | Kiểm thử | pytest, pytest-asyncio, Vitest, ESLint |
 | Triển khai | Docker Compose, multi-stage Docker build |
@@ -77,9 +79,13 @@ cp .env.example .env
 | `CORS_ORIGINS` | Không | Origin frontend, phân tách bằng dấu phẩy | `http://localhost:3000` |
 | `APP_ENV`, `APP_DEBUG` | Không | Chế độ ứng dụng | `development`, `false` |
 | `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
-| `NEXT_PUBLIC_API_BASE_URL` | Không | API URL đóng vào frontend build | `http://localhost:8000/api/v1` |
+| `NEXT_PUBLIC_API_BASE_URL` | Không | API URL cùng origin qua Next.js proxy | `/api/v1` |
+| `BACKEND_INTERNAL_URL` | Không | Backend đích trong mạng Docker | `http://backend:8000` |
 | `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
+| `VERIFIED_TOP_K` | Không | Số offer verified tối đa | `3` |
+| `VERIFIED_SOLVE_LIMIT_SECONDS` | Không | Ngân sách solver cho trạm gần nhất | `8` |
+| `VERIFIED_CANDIDATE_STATION_LIMIT` | Không | Số trạm gần nhất được đưa vào solver | `1` |
 
 `docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
 
@@ -101,6 +107,19 @@ Migration được chạy tự động bằng `alembic upgrade head` trước kh
 docker compose logs -f backend frontend
 docker compose down
 ```
+
+### Chế độ live reload
+
+Chạy backend và frontend trực tiếp từ source đang sửa trên branch hiện tại:
+
+```bash
+docker compose up --build
+```
+
+- Python trong `src/` tự reload qua Uvicorn.
+- Next.js tự cập nhật khi sửa `frontend/`.
+- PostgreSQL vẫn dùng volume `postgres_data`; migration vẫn tự chạy lúc backend khởi động.
+- Sau khi đổi `requirements.txt` hoặc `package-lock.json`, chạy lại lệnh với `--build`.
 
 Xóa volume chỉ khi chủ động muốn tạo database mới hoàn toàn:
 
@@ -186,6 +205,16 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại nhiều lượt, gửi lại `conversation_id` nhận được ở lượt trước.
 
+API quyết định verified (đều yêu cầu Bearer token):
+
+```text
+POST /api/v1/verified-decisions/requests/{request_id}/recommend
+GET  /api/v1/verified-decisions/requests/{request_id}/offers
+POST /api/v1/verified-decisions/offers/{offer_id}/accept
+```
+
+Endpoint `accept` không tin lại offer cũ: nó khóa network state, lấy snapshot PostgreSQL mới, gọi Mapbox, chạy lại M3/M4 và chỉ commit lịch khi allocation mới vẫn verified.
+
 ## Sample queries cho Agent
 
 - `Cho tôi xem danh sách xe.`
@@ -212,8 +241,8 @@ Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại 
 
 - Trạm và phiên sạc đang được mô phỏng; chưa kết nối OCPP/MQTT với phần cứng.
 - Realtime dùng worker định kỳ, polling và SSE, chưa dùng message broker riêng.
-- Optimizer hiện là rolling heuristic, bảo đảm tính khả thi nhưng không tuyên bố tối ưu toàn cục.
-- Routing phụ thuộc Mapbox và fallback về khoảng cách đường chim bay khi dịch vụ không khả dụng.
+- Solver chứng minh tính khả thi trong horizon và ngân sách đã cấu hình; kết quả `UNRESOLVED` không được diễn giải thành `INFEASIBLE`.
+- Chức năng xem bản đồ có thể hiển thị fallback đường chim bay, nhưng workflow verified sẽ fail closed nếu Mapbox Matrix không trả road evidence đầy đủ.
 
 ## Tài liệu liên quan
 

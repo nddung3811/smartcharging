@@ -35,6 +35,11 @@ Các intent được hỗ trợ:
   Người dùng hỏi trạng thái hoặc thông tin hiện tại của một trạm cụ thể, ví dụ
   trạm còn bao nhiêu cổng trống, công suất, đang hoạt động hay địa chỉ ở đâu.
 
+- get_directions:
+  Người dùng muốn chỉ đường, hỏi đường đi hoặc cách di chuyển tới một trạm sạc
+  cụ thể. Intent này khác get_station_realtime vì cần vị trí xuất phát để tính
+  quãng đường và thời gian di chuyển thực tế.
+
 - cancel_charging_request:
   Người dùng muốn hủy một yêu cầu sạc đã tồn tại.
 
@@ -72,9 +77,15 @@ Quy tắc:
 7. Các câu "tôi cần sạc xe", "tìm trạm/trụ sạc tối ưu" hoặc "đặt sạc cho xe"
    là create_charging_request nếu không nói rõ đang tối ưu lại một yêu cầu/lịch
    đã tồn tại.
+   Câu bắt đầu một tác vụ sạc mới và cung cấp luôn mức pin, ví dụ
+   "sạc xe từ 10 lên 100%", vẫn là create_charging_request. Chỉ phân loại
+   update_charging_request khi người dùng nói rõ "đổi", "sửa", "cập nhật"
+   hoặc tham chiếu đến yêu cầu/lịch đang tồn tại.
 8. “Tìm trạm quanh đây/gần tôi” mà không yêu cầu sạc xe là
    find_nearby_stations. Nếu nói rõ một trạm và hỏi tình trạng của trạm đó thì
    dùng get_station_realtime.
+9. Câu có “chỉ đường”, “đường đến”, “đi tới trạm” hoặc “đi đến trạm” phải dùng
+   get_directions khi đích đến là một trạm cụ thể.
 """
 
 
@@ -136,16 +147,19 @@ Các trường có thể trích xuất:
 
 Quy tắc:
 
-1. Không tự tạo hoặc suy đoán các giá trị còn thiếu.
-2. Nếu một giá trị không được cung cấp hoặc không thể xác định chắc chắn,
+1. Chỉ xét tin nhắn người dùng mới nhất được cung cấp cho lần trích xuất này.
+   Không lấy xe hoặc SoC từ yêu cầu sạc trước đó trong cùng conversation.
+2. Không tự tạo hoặc suy đoán các giá trị còn thiếu.
+3. Nếu một giá trị không được cung cấp hoặc không thể xác định chắc chắn,
    hãy trả về null cho trường đó.
-3. current_soc và target_soc là phần trăm pin và phải nằm trong khoảng
+4. current_soc và target_soc là phần trăm pin và phải nằm trong khoảng
    từ 0 đến 100.
-4. departure_time là thời điểm người dùng cần xe sẵn sàng,
+5. departure_time là thời điểm người dùng cần xe sẵn sàng,
    không nhất thiết là thời điểm quá trình sạc phải bắt đầu.
    Nếu người dùng cung cấp deadline thì charge_immediately=false. Nếu người
-   dùng nói rõ "sạc ngay" thì charge_immediately=true và departure_time có thể null.
-5. Với các biểu thức thời gian tương đối như:
+   dùng nói rõ "sạc ngay" thì charge_immediately=true và departure_time có thể
+   null. Không được suy ra charge_immediately=true chỉ vì câu có động từ "sạc".
+6. Với các biểu thức thời gian tương đối như:
    - "sáng mai"
    - "7 giờ sáng mai"
    - "tối nay"
@@ -155,13 +169,13 @@ Quy tắc:
    Các cụm "trong vòng", "nhiều nhất N tiếng nữa", "chậm nhất N tiếng nữa"
    đều có nghĩa departure_time là thời điểm hiện tại cộng N giờ. Cụm "ít nhất
    N tiếng nữa" nghĩa là xe không cần sẵn sàng trước thời điểm hiện tại cộng N giờ.
-6. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
+7. Không suy ra vehicle_id chỉ từ tên xe, biển số hoặc mô tả xe
    nếu không có ngữ cảnh backend đáng tin cậy ánh xạ thông tin đó
    sang vehicle_id.
-7. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
-8. Không tự lập lịch sạc.
-9. Không tự tối ưu công suất sạc.
-10. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
+8. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
+9. Không tự lập lịch sạc.
+10. Không tự tối ưu công suất sạc.
+11. Chỉ trả về thông tin được yêu cầu bởi structured output schema.
 """
 
 
@@ -182,7 +196,7 @@ Quy tắc:
 2. Không trích xuất current_soc, không tạo request mới và không tự tạo ID.
 3. Tên xe, biển số hoặc số thứ tự không phải UUID; để backend ánh xạ chúng.
 4. target_soc là phần trăm mới trong khoảng 1..100.
-5. departure_time là deadline mới. Dùng mốc thời gian và GMT+7 được cung cấp
+5. departure_time là deadline mới. Dùng mốc thời gian địa phương được cung cấp
    để diễn giải "tối nay", "7 giờ sáng mai" và các biểu thức tương đối.
 6. Nếu người dùng chỉ chọn request/xe ở một lượt follow-up, để target_soc và
    departure_time là null; workflow sẽ giữ các thay đổi đã trích xuất trước đó.
@@ -386,7 +400,7 @@ có thể hỏi:
 5. Câu hỏi phải ngắn gọn, rõ ràng và dễ trả lời.
 
    Nếu thiếu charging_preference, hỏi chính xác: "Bạn muốn sạc ngay hay có thể
-   cho biết thời điểm lấy xe muộn nhất để hệ thống chọn giờ điện tối ưu?"
+   cho biết thời điểm lấy xe muộn nhất để hệ thống sắp xếp lịch sạc?"
 
 6. Không hỏi người dùng về các thông tin mà backend có thể tự lấy,
    chẳng hạn quyền truy cập hoặc dữ liệu nội bộ của hệ thống.

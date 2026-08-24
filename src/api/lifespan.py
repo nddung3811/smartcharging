@@ -13,9 +13,11 @@ from src.core.database import AsyncSessionLocal, engine
 from src.db.models.charging_session import ChargingSessionStatus
 from src.models.schemas.charging_session import SessionTickRequest
 from src.services.base import utc_now
+from src.services.charging_schedule import ChargingScheduleService
 from src.services.charging_session import ChargingSessionService
 from src.services.overload import StationOverloadService
 from src.services.proactive_notifications import ProactiveNotificationService
+from src.services.telemetry import TelemetryService
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,9 @@ async def _scheduled_session_worker(graph, llm) -> None:
             async with AsyncSessionLocal() as session:
                 service = ChargingSessionService(session)
                 moment = utc_now()
+                schedule_service = ChargingScheduleService(session)
+                await schedule_service.expire_proposals(moment)
+                await schedule_service.expire_orphaned_requests(moment)
                 await service.expire_missed_confirmed_schedules(moment)
                 await service.activate_due_scheduled_sessions(moment)
                 sessions = await service.sessions.list_by_statuses(
@@ -58,6 +63,9 @@ async def _scheduled_session_worker(graph, llm) -> None:
                 for station_id in station_ids:
                     try:
                         async with session.begin_nested():
+                            await TelemetryService(
+                                session
+                            ).capture_simulated_station_load(station_id, moment)
                             await overload.process_station(station_id)
                     except Exception:
                         logger.exception(

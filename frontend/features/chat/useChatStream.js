@@ -17,6 +17,9 @@ const progressLabels = {
   reject_action: "Đang ghi nhận quyết định…",
 };
 
+const CONNECTION_TIMEOUT_MS = 15_000;
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
+
 export function useChatStream({ onCompleted } = {}) {
   const [conversationId, setConversationId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -27,7 +30,21 @@ export function useChatStream({ onCompleted } = {}) {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [preferredStationId, setPreferredStationId] = useState("");
   const [maxSearchRadiusKm, setMaxSearchRadiusKm] = useState(10);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [locationPermissionDenied, setLocationPermissionDenied] = useState(false);
   const controllerRef = useRef(null);
+
+  const appendAssistantMessage = useCallback((content) => {
+    setMessages((current) => [
+      ...current,
+      {
+        id: `local-assistant-${crypto.randomUUID()}`,
+        role: "assistant",
+        content,
+        status: "completed",
+      },
+    ]);
+  }, []);
 
   const abort = useCallback(() => {
     controllerRef.current?.abort();
@@ -44,7 +61,7 @@ export function useChatStream({ onCompleted } = {}) {
       apiRequest(`/chat/${id}/pending-approval`),
     ]);
     setConversationId(id);
-    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null})));
+    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null,verifiedOffers:message.message_metadata?.verified_offers||[]})));
     setPendingApproval(pending.approval);
   }, [abort]);
 
@@ -53,6 +70,11 @@ export function useChatStream({ onCompleted } = {}) {
     if (!content || isStreaming) return;
     controllerRef.current?.abort();
     const controller = new AbortController(); controllerRef.current = controller;
+    let connectionTimedOut = false;
+    const connectionTimer = setTimeout(() => {
+      connectionTimedOut = true;
+      controller.abort();
+    }, CONNECTION_TIMEOUT_MS);
     const localId = crypto.randomUUID();
     setMessages((current) => [...current,{id:`user-${localId}`,role:"user",content,status:"completed"},{id:`assistant-${localId}`,role:"assistant",content:"",status:"streaming"}]);
     setIsStreaming(true); setStreamError(""); setProgress("Đang kết nối Agent…"); setPendingApproval(null);
@@ -60,13 +82,15 @@ export function useChatStream({ onCompleted } = {}) {
       const response = await fetch(`${API_BASE_URL}/chat/stream`, {
         method:"POST", signal:controller.signal,
         headers:{"Authorization":`Bearer ${getAccessToken()}`,"Content-Type":"application/json"},
-        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{}),...(currentLocation?{current_location:currentLocation}:{}),...(preferredStationId?{preferred_station_id:preferredStationId}:{}),max_search_radius_km:Number(maxSearchRadiusKm)}),
+        body:JSON.stringify({message:content,...(conversationId?{conversation_id:conversationId}:{}),...(currentLocation?{current_location:currentLocation}:{}),...(preferredStationId?{preferred_station_id:preferredStationId}:{}),...(selectedVehicleId?{selected_vehicle_id:selectedVehicleId}:{}),location_permission_denied:locationPermissionDenied,max_search_radius_km:Number(maxSearchRadiusKm)}),
       });
+      clearTimeout(connectionTimer);
       if (!response.ok) {
         const data = await response.json().catch(()=>null);
         throw normalizeApiError(response.status,data);
       }
       if (!response.body) throw new Error("Trình duyệt không hỗ trợ streaming response");
+      setProgress("Agent đang xử lý…");
       let terminal = false;
       const parser=createSSEParser(({event,data})=>{
         if(event==="stream_start"){setConversationId(data.conversation_id);setProgress("Agent đang xử lý…");}
@@ -77,22 +101,26 @@ export function useChatStream({ onCompleted } = {}) {
           setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||"Hành động cần bạn xác nhận.",status:"completed"}:message));
         }
         if(event==="message_end"){
-          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null}:message));
+          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null,verifiedOffers:data.verified_offers||[]}:message));
           setProgress(""); onCompleted?.(data);
         }
         if(event==="error"){terminal=true;throw new Error(data.message||"Luồng phản hồi gặp lỗi");}
       });
       const reader=response.body.getReader(),decoder=new TextDecoder();
-      while(true){const {done,value}=await reader.read();if(done)break;parser.feed(decoder.decode(value,{stream:true}));}
+      while(true){const {done,value}=await readStreamChunk(reader);if(done)break;parser.feed(decoder.decode(value,{stream:true}));}
       parser.feed(decoder.decode()); parser.end();
       if(!terminal) throw new Error("Kết nối đã đóng trước khi Agent hoàn tất");
     } catch(error) {
-      if(error.name!=="AbortError"){
+      if(connectionTimedOut){
+        setStreamError("Không thể kết nối Agent trong 15 giây. Vui lòng thử lại.");
+        setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,content:"Agent chưa thể kết nối. Vui lòng thử lại.",status:"failed"}:message));
+      } else if(error.name!=="AbortError"){
+        controller.abort();
         setStreamError(error.message||"Không thể nhận phản hồi");
         setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,content:message.content||"Không thể hoàn tất phản hồi.",status:"failed"}:message));
       }
-    } finally { setIsStreaming(false); setProgress(""); controllerRef.current=null; }
-  },[conversationId,currentLocation,isStreaming,maxSearchRadiusKm,onCompleted,preferredStationId]);
+    } finally { clearTimeout(connectionTimer); setIsStreaming(false); setProgress(""); controllerRef.current=null; }
+  },[conversationId,currentLocation,isStreaming,locationPermissionDenied,maxSearchRadiusKm,onCompleted,preferredStationId,selectedVehicleId]);
 
   const decide = useCallback(async (decision) => {
     if(!pendingApproval||isStreaming)return;
@@ -109,8 +137,25 @@ export function useChatStream({ onCompleted } = {}) {
     if (!navigator.geolocation) { reject(new Error("Trình duyệt không hỗ trợ định vị")); return; }
     navigator.geolocation.getCurrentPosition(({coords,timestamp}) => {
       const location={latitude:coords.latitude,longitude:coords.longitude,accuracy_m:coords.accuracy,observed_at:new Date(timestamp).toISOString()};
-      setCurrentLocation(location); resolve(location);
+      setCurrentLocation(location); setLocationPermissionDenied(false); resolve(location);
     }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
   }),[]);
-  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,requestLocation,send,decide,abort,selectConversation};
+  return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,locationPermissionDenied,setLocationPermissionDenied,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,selectedVehicleId,setSelectedVehicleId,requestLocation,send,decide,abort,selectConversation,appendAssistantMessage};
+}
+
+async function readStreamChunk(reader) {
+  let timer;
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Agent không gửi dữ liệu trong 60 giây. Vui lòng thử lại.")),
+          STREAM_IDLE_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

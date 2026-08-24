@@ -31,7 +31,7 @@ async def create_charging_request(
     location_accuracy_m: Optional[Decimal] = None,
     location_observed_at: Optional[datetime] = None,
     preferred_station_id: Optional[UUID] = None,
-    max_search_radius_km: Decimal = Decimal("20"),
+    max_search_radius_km: Decimal = Decimal("10"),
     *,
     user_id: Annotated[UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],

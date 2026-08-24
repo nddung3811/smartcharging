@@ -80,6 +80,10 @@ class ChargingRequest(Base):
             "priority >= 0",
             name="priority_non_negative",
         ),
+        CheckConstraint(
+            "max_search_radius_km > 0 AND max_search_radius_km <= 10",
+            name="charging_request_max_search_radius_range",
+        ),
         Index(
             "ix_charging_requests_user_status",
             "user_id",
@@ -191,7 +195,7 @@ class ChargingRequest(Base):
         UUID(as_uuid=True), ForeignKey("charging_stations.id", ondelete="SET NULL"), nullable=True
     )
     max_search_radius_km: Mapped[Decimal] = mapped_column(
-        Numeric(7, 2), nullable=False, default=Decimal("20"), server_default="20"
+        Numeric(7, 2), nullable=False, default=Decimal("10"), server_default="10"
     )
     charge_immediately: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -217,7 +221,7 @@ class ChargingRequest(Base):
     vehicle: Mapped["Vehicle"] = relationship(
         back_populates="charging_requests",
     )
-    
+
     schedules: Mapped[list["ChargingSchedule"]] = relationship(
         back_populates="charging_request",
     )

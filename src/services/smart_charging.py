@@ -1,7 +1,10 @@
 import uuid
+from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import settings
+from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.notification import NotificationType
 from src.db.models.user import User, UserRole
@@ -17,6 +20,7 @@ from src.services.base import (
     InvalidStateError,
     ResourceNotFoundError,
     transaction,
+    utc_now,
 )
 from src.services.notification import NotificationService
 
@@ -99,6 +103,28 @@ class SmartChargingService:
                 actor.role == UserRole.RESIDENT and request.user_id != actor.id
             ):
                 raise ResourceNotFoundError("Charging schedule not found")
+
+            if (
+                proposal.status == ChargingScheduleStatus.PROPOSED
+                and proposal.created_at
+                + timedelta(seconds=settings.proposal_ttl_seconds)
+                <= utc_now()
+            ):
+                await self.schedules.update_status(
+                    proposal, ChargingScheduleStatus.CANCELLED
+                )
+                await self.requests.update_status(
+                    request, ChargingRequestStatus.CANCELLED,
+                )
+                # The API dependency already opened a transaction while
+                # authenticating the resident. Persist this release before
+                # raising the expected 409; otherwise its rollback would keep
+                # the vehicle locked by the stale AWS proposal.
+                await self.session.commit()
+                raise InvalidStateError(
+                    "Đề xuất đã quá 3 phút và được hủy tự động. "
+                    "Bạn có thể tạo một lịch sạc mới."
+                )
 
             selected_station_id = station_id or proposal.station_id
             recommended_ids = {

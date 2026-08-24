@@ -1,7 +1,8 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
-from sqlalchemy import case, select
+from sqlalchemy import case, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -9,6 +10,7 @@ from src.db.models.charging_request import (
     ChargingRequest,
     ChargingRequestStatus,
 )
+from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.vehicle import Vehicle
 from src.repositories.base import BaseRepository
 
@@ -92,6 +94,43 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
         result = await self.session.scalars(statement)
         return list(result.all())
 
+    async def list_expired_without_live_schedule(
+        self,
+        moment: datetime,
+        *,
+        limit: int = 500,
+    ) -> list[ChargingRequest]:
+        """Return stale queue rows that can no longer produce a valid session."""
+
+        active_schedule_statuses = (
+            ChargingScheduleStatus.PROPOSED,
+            ChargingScheduleStatus.CONFIRMED,
+            ChargingScheduleStatus.ACTIVE,
+        )
+        result = await self.session.scalars(
+            select(ChargingRequest)
+            .where(
+                ChargingRequest.status.in_(
+                    (
+                        ChargingRequestStatus.PENDING,
+                        ChargingRequestStatus.SCHEDULED,
+                        ChargingRequestStatus.WAITING,
+                    )
+                ),
+                ChargingRequest.departure_time <= moment,
+                ~exists(
+                    select(ChargingSchedule.id).where(
+                        ChargingSchedule.request_id == ChargingRequest.id,
+                        ChargingSchedule.status.in_(active_schedule_statuses),
+                    )
+                ),
+            )
+            .order_by(ChargingRequest.departure_time)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list(result.all())
+
     async def get_current_for_vehicle(self, vehicle_id: uuid.UUID) -> ChargingRequest | None:
         return await self.session.scalar(
             select(ChargingRequest)
@@ -115,6 +154,27 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
             )
             .limit(1)
         )
+
+    async def list_unavailable_vehicle_ids_for_new_request(
+        self, user_id: uuid.UUID
+    ) -> set[uuid.UUID]:
+        """Return vehicles that already have a schedule or charging session."""
+
+        result = await self.session.scalars(
+            select(ChargingRequest.vehicle_id)
+            .where(
+                ChargingRequest.user_id == user_id,
+                ChargingRequest.status.in_(
+                    [
+                        ChargingRequestStatus.SCHEDULED,
+                        ChargingRequestStatus.WAITING,
+                        ChargingRequestStatus.CHARGING,
+                    ]
+                ),
+            )
+            .distinct()
+        )
+        return set(result.all())
 
     async def update_status(
         self,

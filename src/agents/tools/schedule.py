@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any
 from uuid import UUID
 
 from langchain_core.tools import InjectedToolArg, tool
@@ -12,6 +12,7 @@ from src.db.models.station import ChargingStation
 from src.db.models.vehicle import Vehicle
 from src.models.schemas.charging_schedule import ChargingScheduleResponse
 from src.models.schemas.charging_session import ChargingSessionResponse
+from src.models.schemas.verified_decision import VerifiedOfferResponse
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.user import UserRepository
@@ -19,12 +20,13 @@ from src.services.base import ResourceNotFoundError, utc_now
 from src.services.billing import BillingService
 from src.services.charging_request import ChargingRequestService
 from src.services.smart_charging import SmartChargingService
+from src.services.verified_decision import VerifiedDecisionService
 
 
 @tool
 async def optimize_charging_request(
     charging_request_id: UUID,
-    idempotency_key: Optional[str] = None,
+    idempotency_key: str | None = None,
     *,
     user_id: Annotated[UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],
@@ -54,9 +56,39 @@ async def optimize_charging_request(
 
 
 @tool
+async def recommend_verified_charging_request(
+    charging_request_id: UUID,
+    *,
+    user_id: Annotated[UUID, InjectedToolArg],
+    db: Annotated[AsyncSession, InjectedToolArg],
+) -> dict[str, Any]:
+    """Tạo các offer đã được Mapbox + solver M3/M4 xác minh, chưa tự đặt chỗ."""
+
+    async def operation() -> dict[str, Any]:
+        current_user = await UserRepository(db).get_active_by_id(user_id)
+        if current_user is None:
+            raise ResourceNotFoundError("Active user not found")
+        verdict, grounded_message, offers = await VerifiedDecisionService(db).recommend(
+            charging_request_id, current_user
+        )
+        return success(
+            {
+                "request_id": str(charging_request_id),
+                "verdict": verdict,
+                "grounded_message": grounded_message,
+                "offers": [VerifiedOfferResponse.model_validate(item).model_dump(mode="json") for item in offers],
+                "decision_engine": "verified_m3_m4",
+                "non_binding": True,
+            }
+        )
+
+    return await run_tool(operation)
+
+
+@tool
 async def get_charging_schedule(
-    charging_request_id: Optional[UUID] = None,
-    charging_schedule_id: Optional[UUID] = None,
+    charging_request_id: UUID | None = None,
+    charging_schedule_id: UUID | None = None,
     include_history: bool = False,
     *,
     user_id: Annotated[UUID, InjectedToolArg],
@@ -136,9 +168,7 @@ async def _serialize_active_session(active_session, db: AsyncSession) -> dict[st
         energy_fee=str(energy_fee),
         idle_fee=str(idle_fee),
         energy_rate_vnd_per_kwh=str(pricing.get("energy_rate_vnd_per_kwh", "3858")),
-        estimated_completion_at=(
-            estimated_completion_at.isoformat() if estimated_completion_at else None
-        ),
+        estimated_completion_at=(estimated_completion_at.isoformat() if estimated_completion_at else None),
         station_name=station.name if station else None,
         station_address=station.address if station else None,
         charger_name=(charger.name or charger.code) if charger else None,

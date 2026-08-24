@@ -16,6 +16,7 @@ from src.services.base import (
     InvalidStateError,
     ResourceNotFoundError,
     ServiceError,
+    VerificationUnresolvedError,
 )
 
 STATUS_BY_EXCEPTION: dict[type[ServiceError], int] = {
@@ -25,6 +26,7 @@ STATUS_BY_EXCEPTION: dict[type[ServiceError], int] = {
     ConflictError: status.HTTP_409_CONFLICT,
     InvalidStateError: status.HTTP_409_CONFLICT,
     BusinessRuleError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    VerificationUnresolvedError: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
 

@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "dataset_version": "p036-demo-v1",
+  "effective_from": "2026-08-23",
+  "market": "VN",
+  "provenance": "P036_SIMULATED",
+  "default_tariff_profile_id": "vn-demo-tou-standard",
+  "station_overrides": {
+    "station-a": "vn-demo-tou-premium",
+    "station-b": "vn-demo-tou-economy"
+  }
+}

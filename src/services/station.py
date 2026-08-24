@@ -59,7 +59,13 @@ class StationService:
                         name=f"{charger_type.display_name} #{sequence}",
                         status=ChargerStatus.AVAILABLE,
                         connector_type=ConnectorType(charger_type.connector_type),
-                        max_power_kw=charger_type.rated_power_kw,
+                        # Catalog power is per connector. The parent charger
+                        # stores the aggregate ceiling used by allocation and
+                        # telemetry across all of its independent ports.
+                        max_power_kw=(
+                            charger_type.connector_max_power_kw
+                            * charger_type.connector_count
+                        ),
                         current_power_kw=Decimal("0"),
                         is_enabled=True,
                     )

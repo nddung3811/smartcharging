@@ -33,6 +33,10 @@ class ProactiveNotificationService:
         now = utc_now()
         created = 0
         for charging_session in await self.sessions.list_full_occupied():
+            if not (charging_session.pricing_snapshot or {}).get(
+                "idle_fee_enabled", True
+            ):
+                continue
             if not charging_session.charging_completed_at:
                 continue
             if now < charging_session.charging_completed_at + timedelta(minutes=10):

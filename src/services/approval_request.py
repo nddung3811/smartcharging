@@ -402,9 +402,8 @@ class ApprovalRequestService:
         if charging_request is None:
             raise ResourceNotFoundError("Charging request not found")
         if "target_soc" in update_values:
-            live_soc = charging_session.current_soc or charging_request.current_soc
-            if update_values["target_soc"] <= live_soc:
-                raise BusinessRuleError("target_soc must exceed the current live SoC")
+            if update_values["target_soc"] <= charging_request.current_soc:
+                raise BusinessRuleError("target_soc must exceed current_soc")
 
         # Keep a plugged-in car on its current connector. Creating a new
         # simulator session after an in-place edit would duplicate the vehicle.

@@ -17,6 +17,7 @@ from src.agents.nodes import (
     find_nearby_stations_node,
     general_response_node,
     get_charging_schedule_node,
+    get_directions_node,
     get_station_realtime_node,
     handle_error_node,
     list_user_vehicles_node,
@@ -82,6 +83,7 @@ def build_graph() -> StateGraph:
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
     graph.add_node("find_nearby_stations", find_nearby_stations_node)
     graph.add_node("get_station_realtime", get_station_realtime_node)
+    graph.add_node("get_directions", get_directions_node)
     graph.add_node("list_user_vehicles", list_user_vehicles_node)
     graph.add_node("explain_schedule", explain_schedule_node)
     graph.add_node("cancel_charging_request", cancel_charging_request_node)
@@ -116,6 +118,7 @@ def build_graph() -> StateGraph:
             "get_charging_schedule": "get_charging_schedule",
             "find_nearby_stations": "find_nearby_stations",
             "get_station_realtime": "get_station_realtime",
+            "get_directions": "get_directions",
             "list_user_vehicles": "list_user_vehicles",
             "resolve_cancel_charging_request": "resolve_cancel_charging_request",
             "approve_action": "approve_action",
@@ -170,6 +173,7 @@ def build_graph() -> StateGraph:
         route_after_extraction,
         {
             "resolve_vehicle": "resolve_vehicle",
+            "ask_missing_information": "ask_missing_information",
             "handle_error": "handle_error",
         },
     )
@@ -270,6 +274,7 @@ def build_graph() -> StateGraph:
     graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
     graph.add_conditional_edges("find_nearby_stations", route_after_response, response_routes)
     graph.add_conditional_edges("get_station_realtime", route_after_response, response_routes)
+    graph.add_conditional_edges("get_directions", route_after_response, response_routes)
     graph.add_conditional_edges("general_response", route_after_response, response_routes)
     graph.add_conditional_edges("list_user_vehicles", route_after_response, response_routes)
     graph.add_edge("unknown_response", END)

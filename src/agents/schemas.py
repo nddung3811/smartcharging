@@ -14,6 +14,7 @@ AgentIntent = Literal[
     "view_charging_schedule",
     "find_nearby_stations",
     "get_station_realtime",
+    "get_directions",
     "list_user_vehicles",
     "cancel_charging_request",
     "approve_action",
@@ -109,6 +110,20 @@ class ScheduleQueryExtraction(BaseModel):
     charging_schedule_id: Optional[UUID] = None
     vehicle_id: Optional[UUID] = None
     scope: Literal["current", "history"] = "current"
+
+    @field_validator(
+        "charging_request_id", "charging_schedule_id", "vehicle_id", mode="before"
+    )
+    @classmethod
+    def ignore_human_labels_as_uuid(cls, value: object) -> object:
+        """Names, plates and ordinals are resolved by trusted backend context."""
+
+        if value is None or isinstance(value, UUID):
+            return value
+        try:
+            return UUID(str(value))
+        except (TypeError, ValueError, AttributeError):
+            return None
 
 
 class NearbyStationQueryExtraction(BaseModel):

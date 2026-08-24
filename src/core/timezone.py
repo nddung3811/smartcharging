@@ -1,7 +1,6 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-
 APP_TIMEZONE_NAME = "Asia/Ho_Chi_Minh"
 APP_TIMEZONE = ZoneInfo(APP_TIMEZONE_NAME)
 

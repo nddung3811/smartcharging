@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatDateTime, localDateTimeToIso, STATUS_LABELS } from "@/lib/format";
 import { normalizeApiError } from "@/lib/api/client";
 import { validCoordinate } from "@/lib/map";
+import { resolveSessionEquipment, VISIBLE_SESSION_STATUSES } from "@/lib/charging-session";
 
 describe("frontend contract helpers",()=>{
   it("converts datetime-local to an ISO timestamp with timezone",()=>{
@@ -20,5 +21,15 @@ describe("frontend contract helpers",()=>{
     expect(validCoordinate(null, null)).toBeNull();
     expect(validCoordinate(undefined, undefined)).toBeNull();
     expect(validCoordinate(0, 0)).toEqual({lat:0, lon:0});
+  });
+  it("resolves station and charger details for every visible session",()=>{
+    const equipment=resolveSessionEquipment(
+      {station_id:"station-1",charger_id:"charger-1"},
+      [{id:"station-1",name:"Trạm A",chargers:[{id:"charger-1",name:"DC 150",max_power_kw:"150"}]}],
+    );
+    expect(equipment.stationName).toBe("Trạm A");
+    expect(equipment.chargerName).toBe("DC 150");
+    expect(equipment.chargerPowerKw).toBe("150");
+    expect(VISIBLE_SESSION_STATUSES.has("charging")).toBe(true);
   });
 });
