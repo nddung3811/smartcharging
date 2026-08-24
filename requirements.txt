@@ -26,7 +26,11 @@ alembic>=1.14.0
 # chromadb>=0.5.0
 
 # Dev tools
-ruff>=0.8.0
+ruff==0.8.6
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0
+
+# Verified P-036 station/network optimization engine
+cvxpy==1.6.5
+highspy==1.9.0
