@@ -35,3 +35,17 @@ test("network errors remain distinct from server responses", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("timed requests return a recoverable timeout message", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  });
+  try {
+    await assert.rejects(productApi("/slow", { timeoutMs: 1 }), {
+      message: "Yêu cầu tới dịch vụ P-036 mất quá lâu. Hãy thử lại.",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

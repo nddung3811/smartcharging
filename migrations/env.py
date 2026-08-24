@@ -12,8 +12,12 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+configured_database_url = config.get_main_option("sqlalchemy.url")
 database_url = os.getenv("DATABASE_URL")
-if database_url:
+# A caller may provide a disposable database through Alembic's Config (for
+# example, migrations tests). That explicit URL must not be overwritten by the
+# process environment loaded for the application runtime.
+if database_url and configured_database_url == "sqlite:///./data/app.db":
     config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata

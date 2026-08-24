@@ -25,6 +25,7 @@ function DriverLoginForm() {
       const legacySession = mode === "register" ? getDriverSession() : null;
       const session = await productApi(mode === "register" ? "/api/product/v2/driver/accounts" : "/api/product/v2/driver/session", {
         method: "POST",
+        timeoutMs: 15_000,
         body: JSON.stringify({
           email,
           password,
@@ -40,10 +41,11 @@ function DriverLoginForm() {
       setDriverSession(session);
       const requested = searchParams.get("next") || "/driver";
       router.replace(requested.startsWith("/driver") && !requested.startsWith("/driver/login") ? requested : "/driver");
-    } catch {
-      setError(mode === "register"
+    } catch (submitError) {
+      const fallback = mode === "register"
         ? "Chưa thể tạo tài khoản. Email có thể đã được dùng hoặc mật khẩu chưa đủ 10 ký tự."
-        : "Email hoặc mật khẩu chưa đúng.");
+        : "Email hoặc mật khẩu chưa đúng.";
+      setError(submitError instanceof Error ? submitError.message : fallback);
     } finally {
       setBusy(false);
     }

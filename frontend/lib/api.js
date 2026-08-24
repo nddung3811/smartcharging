@@ -1,5 +1,6 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const OPERATOR_TOKEN_KEY = "p036_operator_token";
+const REQUEST_TIMEOUT_MESSAGE = "Yêu cầu tới dịch vụ P-036 mất quá lâu. Hãy thử lại.";
 
 export function setOperatorToken(token) {
   if (typeof window !== "undefined") window.sessionStorage.setItem(OPERATOR_TOKEN_KEY, token);
@@ -22,17 +23,22 @@ function responseErrorMessage(status) {
 }
 
 export async function productApi(path, options = {}) {
+  const { timeoutMs, ...fetchOptions } = options;
+  const controller = new AbortController();
+  const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+  const timeoutId = hasTimeout ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const operatorRequest = path.includes("/operator/") && !path.endsWith("/operator/session");
     const operatorToken = operatorRequest ? getOperatorToken() : "";
     const response = await fetch(`${API_BASE}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers: {
         "Content-Type": "application/json",
         ...(operatorToken ? { Authorization: `Bearer ${operatorToken}` } : {}),
-        ...(options.headers || {}),
+        ...(fetchOptions.headers || {}),
       },
       cache: "no-store",
+      signal: controller.signal,
     });
     if (!response.ok) {
       if (response.status === 401 && operatorRequest) {
@@ -44,6 +50,7 @@ export async function productApi(path, options = {}) {
     }
     return response.json();
   } catch (error) {
+    if (controller.signal.aborted) throw new Error(REQUEST_TIMEOUT_MESSAGE);
     if (error instanceof Error && [
       "Không tìm thấy dữ liệu được yêu cầu.",
       "Dữ liệu vừa thay đổi. Hãy làm mới rồi thử lại.",
@@ -53,5 +60,7 @@ export async function productApi(path, options = {}) {
       "Phiên đăng nhập vận hành đã hết hạn.",
     ].includes(error.message)) throw error;
     throw new Error("Không thể kết nối tới dịch vụ P-036.");
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }
