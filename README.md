@@ -172,6 +172,17 @@ npm run dev
 `pk...` thật thì bản đồ mới hiển thị. Thiếu token thì các màn hình khác vẫn
 chạy bình thường, riêng bản đồ không vẽ được.
 
+Token được nhúng vào bundle **lúc build**, nên sau khi đổi token phải build
+lại frontend:
+
+```bash
+docker compose up -d --build frontend
+```
+
+Backend đọc `MAPBOX_API_KEY` lúc chạy cho Directions Matrix. Thiếu hoặc sai
+token thì `RoutingService` tự lùi về khoảng cách đường chim bay
+(`straight_line_estimate`) thay vì báo lỗi.
+
 ## Tài khoản và phân quyền
 
 `POST /api/v1/auth/register` chỉ tạo role `resident`. Trên database local mới, bootstrap admin một lần bằng cách đăng ký tài khoản rồi nâng role của đúng email:
