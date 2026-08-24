@@ -4,6 +4,8 @@ uvicorn[standard]>=0.34.0
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
+# Required on Windows/minimal containers for ZoneInfo("Asia/Ho_Chi_Minh").
+tzdata>=2025.2
 
 # AI / LangChain
 langchain>=0.3.0

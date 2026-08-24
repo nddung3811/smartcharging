@@ -1,3 +1,10 @@
+from dotenv import load_dotenv
+
+# Product routes construct the singleton ProductDemoService while importing.
+# Read local configuration first so its routing and live-LLM dependencies are
+# present during that construction. Existing process environment wins.
+load_dotenv()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
