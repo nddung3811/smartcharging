@@ -14,9 +14,31 @@ const CAR_IMAGE_URL =
 const SLIDE_COUNT = 5;
 const ACTIVE_SLIDE = 4;
 
+/* Nội dung trước đây nằm ở mục #capabilities bên dưới trang. Nay hiển thị
+   ngay trong khối mô tả của hero khi bấm Explore System, nên trang giữ đúng
+   một màn hình duy nhất như thiết kế gốc. */
+const CAPABILITIES = [
+  {
+    index: "01",
+    title: "Lập lịch thông minh",
+    body: "Tự động chọn khung giờ và công suất phù hợp với mục tiêu của bạn.",
+  },
+  {
+    index: "02",
+    title: "Trợ lý sạc",
+    body: "Gửi nhu cầu bằng ngôn ngữ tự nhiên và nhận phương án dễ hiểu.",
+  },
+  {
+    index: "03",
+    title: "Bạn giữ quyền quyết định",
+    body: "Mọi thay đổi nhạy cảm đều dừng lại để chờ phê duyệt rõ ràng.",
+  },
+];
+
 export function Hero() {
   const [videoEnded, setVideoEnded] = useState(false);
   const [contentVisible, setContentVisible] = useState(false);
+  const [showCapabilities, setShowCapabilities] = useState(false);
   const timerRef = useRef(null);
   const videoRef = useRef(null);
 
@@ -165,28 +187,47 @@ export function Hero() {
           )}
           style={{ transitionDelay: contentVisible ? "700ms" : "0ms" }}
         >
-          {/* Khối mô tả bên trái */}
-          <div className="flex max-w-[420px] gap-3 pr-10 sm:pr-0">
-            <div className="w-[3px] shrink-0 rounded-full bg-neutral-800" />
-            <div>
-              <h2 className="mb-2 text-xs sm:text-sm font-bold uppercase leading-tight tracking-wide text-neutral-900">
-                Feature
-              </h2>
-              <p className="sv-desc text-[10px] sm:text-[11px] md:text-xs leading-[1.6] sm:leading-[1.7] text-neutral-600">
-                Xem trạm còn cổng trống theo thời gian thực và thời gian lái xe
-                thật từ vị trí của bạn. Lập lịch sạc bám theo ba khung giá điện
-                trong ngày, không vượt trần công suất của trạm. Theo dõi phiên
-                sạc tới từng kWh, và mọi thay đổi nhạy cảm đều dừng lại chờ bạn
-                xác nhận.
-              </p>
+          {/* Khối FEATURE — ẩn cho tới khi bấm Explore System */}
+          {showCapabilities && (
+            <div className="sv-swap flex max-w-[420px] gap-3 pr-10 sm:pr-0">
+              <div className="w-[3px] shrink-0 rounded-full bg-neutral-800" />
+              <div>
+                <h2 className="mb-2 text-xs sm:text-sm font-bold uppercase leading-tight tracking-wide text-neutral-900">
+                  Feature
+                </h2>
+                <ul
+                  id="capabilities"
+                  className="sv-caps m-0 list-none p-0 text-[10px] sm:text-[11px] md:text-xs leading-[1.6] sm:leading-[1.7] text-neutral-600"
+                >
+                  {CAPABILITIES.map((item) => (
+                    <li key={item.index} className="flex gap-2.5">
+                      <span className="shrink-0 font-bold text-neutral-900">
+                        {item.index}
+                      </span>
+                      <span>
+                        <strong className="block font-semibold text-neutral-900">
+                          {item.title}
+                        </strong>
+                        {item.body}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Nút CTA bên phải — giữ nguyên luồng điều hướng hiện có */}
-          <div className="flex flex-wrap gap-2 sm:gap-2.5">
-            <a href="#capabilities" className="hero-btn hero-btn-outline">
+          <div className="flex flex-wrap gap-2 sm:gap-2.5 md:ml-auto">
+            <button
+              type="button"
+              className="hero-btn hero-btn-outline"
+              aria-expanded={showCapabilities}
+              aria-controls="capabilities"
+              onClick={() => setShowCapabilities((open) => !open)}
+            >
               Explore System
-            </a>
+            </button>
             <Link href="/login" className="hero-btn hero-btn-outline">
               Get Started
             </Link>
