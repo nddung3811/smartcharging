@@ -44,6 +44,7 @@ from src.optimization.optimizer import SchedulingAlgorithm
 from src.optimization.station_optimizer import optimize_station
 
 __all__ = [
+    "DEFAULT_HORIZON_CAP_MINUTES",
     "DEFAULT_MAX_MODEL_CELLS",
     "DEFAULT_TOTAL_BUDGET_SECONDS",
     "MILP_METHOD",
@@ -87,6 +88,17 @@ DEFAULT_MAX_MODEL_CELLS = 32
 # các trạm còn lại được coi là "chưa kết luận" và giữ lại cho heuristic.
 DEFAULT_TOTAL_BUDGET_SECONDS = 10.0
 
+# Chân trời tối đa mà MILP mô hình hoá, tính từ thời điểm bắt đầu sớm nhất.
+#
+# Câu hỏi cửa kiểm nhận là "trạm này còn công suất nhận thêm xe SỚM không",
+# không phải "có nhận được vào bất kỳ lúc nào trong 24 giờ tới không". Dùng
+# nguyên hạn chót của người dùng làm chân trời khiến một yêu cầu "sạc ngay"
+# sinh ra mô hình 96 segment, tức 768 ô cho trạm 8 cổng — không giải nổi.
+#
+# Chân trời luôn được nới đủ để giao hết năng lượng ở công suất tối đa, nếu
+# không mọi trạm đều vô nghiệm một cách giả tạo.
+DEFAULT_HORIZON_CAP_MINUTES = 120
+
 
 @dataclass(frozen=True, slots=True)
 class StationAdmission:
@@ -98,10 +110,18 @@ class StationAdmission:
     completion_minute: int | None
     assigned_connector_id: uuid.UUID | None
     reason: str
+    horizon_truncated: bool = False
 
     @property
     def proven_infeasible(self) -> bool:
-        return self.status is OptimizationStatus.INFEASIBLE
+        """Chỉ đúng khi mô hình phủ trọn hạn chót của người dùng.
+
+        Với chân trời bị cắt ngắn, kết luận vô nghiệm chỉ có nghĩa "không phục
+        vụ được trong khoảng thời gian đã mô hình hoá" — vẫn đủ để ưu tiên
+        trạm khác, nhưng KHÔNG phải bằng chứng để từ chối hẳn yêu cầu.
+        """
+
+        return self.status is OptimizationStatus.INFEASIBLE and not self.horizon_truncated
 
 
 def _slot_minutes_for(request: OptimizationRequest) -> int:
@@ -136,6 +156,7 @@ def build_station_input(
     station_id: uuid.UUID,
     *,
     required_energy_kwh: Decimal | None = None,
+    horizon_cap_minutes: int = DEFAULT_HORIZON_CAP_MINUTES,
 ) -> StationOptimizationInput | None:
     """Dựng input MILP cho một trạm, hoặc ``None`` nếu trạm không mô hình hoá được.
 
@@ -162,12 +183,34 @@ def build_station_input(
     if not candidates:
         return None
 
+    energy = (
+        required_energy_kwh
+        if required_energy_kwh is not None
+        else _required_energy_kwh(request)
+    )
+    if energy <= 0:
+        return None
+
     origin = request.earliest_start_time
     slot_minutes = _slot_minutes_for(request)
-    horizon_end = _ceil_minutes(origin, request.departure_time)
+    deadline_end = _ceil_minutes(origin, request.departure_time)
+    if deadline_end <= 0:
+        return None
+
+    # Nới chân trời đủ để giao hết năng lượng ở công suất khả dụng cao nhất,
+    # cộng biên an toàn, rồi cắt theo trần và theo hạn chót thật.
+    best_power = max(
+        (min(candidate.max_power_kw, request.vehicle_max_power_kw) for candidate in candidates),
+        default=Decimal("0"),
+    )
+    if best_power <= 0:
+        return None
+    minimal_minutes = int(energy / best_power * 60) + 1
+    horizon_end = min(deadline_end, max(horizon_cap_minutes, minimal_minutes * 2))
+    horizon_end = ((horizon_end + slot_minutes - 1) // slot_minutes) * slot_minutes
+    horizon_end = min(horizon_end, ((deadline_end + slot_minutes - 1) // slot_minutes) * slot_minutes)
     if horizon_end <= 0:
         return None
-    horizon_end = ((horizon_end + slot_minutes - 1) // slot_minutes) * slot_minutes
 
     connector_types: dict[uuid.UUID, ConnectorType] = {}
     chargers: list[Charger] = []
@@ -226,14 +269,6 @@ def build_station_input(
             )
         )
 
-    energy = (
-        required_energy_kwh
-        if required_energy_kwh is not None
-        else _required_energy_kwh(request)
-    )
-    if energy <= 0:
-        return None
-
     earliest = 0
     arrival = min(
         (
@@ -278,6 +313,13 @@ def build_station_input(
         return None
 
 
+def _horizon_was_truncated(
+    request: OptimizationRequest, station_input: StationOptimizationInput
+) -> bool:
+    deadline_end = _ceil_minutes(request.earliest_start_time, request.departure_time)
+    return station_input.horizon_end_minute < deadline_end
+
+
 def _undecided(station_id: uuid.UUID, reason: str) -> StationAdmission:
     """Không kết luận được: giữ trạm lại cho heuristic, tuyệt đối không loại."""
 
@@ -305,11 +347,15 @@ def evaluate_station(
     time_limit_seconds: float,
     required_energy_kwh: Decimal | None = None,
     max_model_cells: int = DEFAULT_MAX_MODEL_CELLS,
+    horizon_cap_minutes: int = DEFAULT_HORIZON_CAP_MINUTES,
 ) -> StationAdmission:
     """Chạy MILP cho một trạm và tóm tắt kết luận."""
 
     station_input = build_station_input(
-        request, station_id, required_energy_kwh=required_energy_kwh
+        request,
+        station_id,
+        required_energy_kwh=required_energy_kwh,
+        horizon_cap_minutes=horizon_cap_minutes,
     )
     if station_input is not None and model_cells(station_input) > max_model_cells:
         return _undecided(
@@ -319,6 +365,7 @@ def evaluate_station(
     if station_input is None:
         return _undecided(station_id, "không mô hình hoá được, giữ trạm lại cho heuristic")
 
+    truncated = _horizon_was_truncated(request, station_input)
     result: StationOptimizationResult = optimize_station(
         station_input, time_limit_seconds=time_limit_seconds
     )
@@ -332,6 +379,7 @@ def evaluate_station(
             completion_minute=None,
             assigned_connector_id=None,
             reason=result.solver_metadata.termination_reason,
+            horizon_truncated=truncated,
         )
     if not result.candidate_served:
         return StationAdmission(
@@ -340,7 +388,12 @@ def evaluate_station(
             status=OptimizationStatus.INFEASIBLE,
             completion_minute=None,
             assigned_connector_id=None,
-            reason="trần công suất trạm không đủ cho yêu cầu này",
+            reason=(
+                f"không phục vụ được trong {station_input.horizon_end_minute} phút tới"
+                if truncated
+                else "trần công suất trạm không đủ cho yêu cầu này"
+            ),
+            horizon_truncated=truncated,
         )
 
     assigned = next(
@@ -358,6 +411,7 @@ def evaluate_station(
         completion_minute=result.candidate_completion_minute,
         assigned_connector_id=assigned,
         reason=result.solver_metadata.termination_reason,
+        horizon_truncated=truncated,
     )
 
 
@@ -388,12 +442,14 @@ class MilpAdmissionScheduler:
         strict: bool = False,
         total_budget_seconds: float = DEFAULT_TOTAL_BUDGET_SECONDS,
         max_model_cells: int = DEFAULT_MAX_MODEL_CELLS,
+        horizon_cap_minutes: int = DEFAULT_HORIZON_CAP_MINUTES,
     ) -> None:
         self.fallback: SchedulingAlgorithm = fallback or HeuristicScheduler()
         self.time_limit_seconds = time_limit_seconds
         self.strict = strict
         self.total_budget_seconds = total_budget_seconds
         self.max_model_cells = max_model_cells
+        self.horizon_cap_minutes = horizon_cap_minutes
         self.last_admissions: tuple[StationAdmission, ...] = ()
 
     def optimize(self, request: OptimizationRequest) -> OptimizationResult:
@@ -418,6 +474,7 @@ class MilpAdmissionScheduler:
                     time_limit_seconds=self.time_limit_seconds,
                     required_energy_kwh=energy,
                     max_model_cells=self.max_model_cells,
+                    horizon_cap_minutes=self.horizon_cap_minutes,
                 )
             )
         self.last_admissions = tuple(admissions)
@@ -430,7 +487,10 @@ class MilpAdmissionScheduler:
             if candidate.station_id in admitted
         )
         if not narrowed:
-            if self.strict:
+            # Chỉ được từ chối hẳn khi mọi trạm đều vô nghiệm trên mô hình phủ
+            # TRỌN hạn chót. Chân trời bị cắt ngắn không chứng minh được điều
+            # gì về phần thời gian còn lại, nên phải rơi về heuristic.
+            if self.strict and all(item.proven_infeasible for item in admissions_tuple):
                 raise InfeasibleScheduleError(
                     "Trần công suất của mọi trạm ứng viên không đủ cho yêu cầu này"
                 )

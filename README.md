@@ -84,6 +84,7 @@ cp .env.example .env
 | `OPTIMIZER_MILP_TIME_LIMIT_SECONDS` | Không | Trần thời gian solver cho một lần giải | `5.0` |
 | `OPTIMIZER_MILP_TOTAL_BUDGET_SECONDS` | Không | Trần tổng thời gian một lượt xếp lịch nhiều trạm | `10.0` |
 | `OPTIMIZER_MILP_MAX_MODEL_CELLS` | Không | Trần kích thước mô hình một trạm (số trụ × số segment) | `32` |
+| `OPTIMIZER_MILP_HORIZON_CAP_MINUTES` | Không | Trần chân trời MILP mô hình hoá | `120` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
 
 `docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.

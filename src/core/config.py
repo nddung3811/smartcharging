@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # tăng siêu tuyến tính nên phải chặn cả hai, xem src/optimization/milp_bridge.py.
     optimizer_milp_total_budget_seconds: float = Field(default=10.0, gt=0, le=300)
     optimizer_milp_max_model_cells: int = Field(default=32, ge=1, le=4096)
+    optimizer_milp_horizon_cap_minutes: int = Field(default=120, ge=15, le=1440)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")
