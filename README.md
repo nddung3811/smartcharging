@@ -79,6 +79,11 @@ cp .env.example .env
 | `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
 | `NEXT_PUBLIC_API_BASE_URL` | Không | API URL đóng vào frontend build | `http://localhost:8000/api/v1` |
 | `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
+| `OPTIMIZER_ENGINE` | Không | `heuristic` hoặc `milp` (thêm cửa kiểm nhận cấp trạm) | `heuristic` |
+| `OPTIMIZER_MILP_STRICT` | Không | Từ chối yêu cầu khi MILP chứng minh mọi trạm thiếu công suất | `false` |
+| `OPTIMIZER_MILP_TIME_LIMIT_SECONDS` | Không | Trần thời gian solver cho một lần giải | `5.0` |
+| `OPTIMIZER_MILP_TOTAL_BUDGET_SECONDS` | Không | Trần tổng thời gian một lượt xếp lịch nhiều trạm | `10.0` |
+| `OPTIMIZER_MILP_MAX_MODEL_CELLS` | Không | Trần kích thước mô hình một trạm (số trụ × số segment) | `32` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
 
 `docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
@@ -108,6 +113,36 @@ Xóa volume chỉ khi chủ động muốn tạo database mới hoàn toàn:
 docker compose down --volumes
 ```
 
+## Nạp dữ liệu phát triển
+
+Database mới chỉ có đúng một trạm do migration tạo ra, nên bản đồ trống và
+không bấm thử được gì. Nạp mạng lưới demo tại Hà Nội:
+
+```bash
+docker compose exec backend python -m src.db.seeds.development
+```
+
+Chạy local không qua Docker:
+
+```bash
+python -m src.db.seeds.development
+```
+
+Seed tạo 8 trạm ở Hà Nội (29 trụ, 53 cổng), hai xe VinFast và ba tài khoản:
+
+| Email | Vai trò |
+|---|---|
+| `admin@example.com` | admin |
+| `operator@example.com` | operator |
+| `resident@example.com` | resident |
+
+Mật khẩu chung: `Password123!`. Script idempotent, chạy lại không tạo trùng.
+
+Toạ độ là các địa điểm có thật ở Hà Nội; số lượng và loại trụ là giả định hợp
+lý cho môi trường phát triển, **không phải** cấu hình thật của VinFast. Trạm
+`GLXA1` được đặt trần lưới 90 kW thấp hơn tổng công suất danh định của trụ
+(2 × 60 kW) để thử cửa kiểm nhận MILP.
+
 ## Chạy local cho phát triển
 
 Backend:
@@ -120,6 +155,9 @@ alembic upgrade head
 uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+Trên Windows phải giữ cờ `--reload`: không có nó, uvicorn dùng
+`ProactorEventLoop` và psycopg không chạy được async trên loop này.
+
 Frontend, trong terminal khác:
 
 ```bash
@@ -128,6 +166,10 @@ cp .env.local.example .env.local
 npm ci
 npm run dev
 ```
+
+`frontend/.env.local` cần `NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN` là public token
+`pk...` thật thì bản đồ mới hiển thị. Thiếu token thì các màn hình khác vẫn
+chạy bình thường, riêng bản đồ không vẽ được.
 
 ## Tài khoản và phân quyền
 
