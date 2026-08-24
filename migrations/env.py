@@ -7,6 +7,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from src.core.config import settings
+from src.core.event_loop import ensure_psycopg_event_loop_policy
 from src.db.base import Base
 from src.db import models
 
@@ -93,6 +94,7 @@ async def run_async_migrations() -> None:
 def run_migrations_online() -> None:
     """Khởi động quá trình migration online."""
 
+    ensure_psycopg_event_loop_policy()
     asyncio.run(run_async_migrations())
 
 

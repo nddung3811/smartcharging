@@ -4,6 +4,11 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from src.core.event_loop import ensure_psycopg_event_loop_policy
+
+# Phải chạy trước khi pytest-asyncio tạo event loop đầu tiên.
+ensure_psycopg_event_loop_policy()
+
 
 @pytest_asyncio.fixture
 async def client():
