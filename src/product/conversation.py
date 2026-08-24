@@ -26,6 +26,13 @@ EVENT_TEXT = {
     "OPTIMIZATION_COMPLETED": "đã hoàn tất tính toán",
     "CONVERSATION_TURN_RECORDED": "đã lưu lượt hội thoại tài xế",
     "OPERATOR_ASSISTANT_TURN_RECORDED": "đã lưu lượt trao đổi vận hành",
+    "RESERVATION_CREATED": "tài xế đã giữ chỗ",
+    "RESERVATION_CHECKED_IN": "tài xế đã đến trạm",
+    "RESERVATION_NO_SHOW": "đã giải phóng chỗ do quá hạn",
+    "RESERVATION_CANCELLED": "tài xế đã hủy giữ chỗ",
+    "CHARGING_SESSION_CREATED": "đã tạo phiên sạc",
+    "CHARGING_CHARGING": "phiên sạc đang hoạt động",
+    "CHARGING_COMPLETED": "phiên sạc đã hoàn tất",
 }
 SOURCE_TEXT = {
     "DRIVER": "tài xế",
@@ -87,6 +94,56 @@ def _minute_clock(value: Any) -> str | None:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
+def _display_datetime(value: Any) -> str | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(VIETNAM_TIMEZONE)
+    except (TypeError, ValueError):
+        return None
+    return parsed.strftime("%H:%M ngày %d/%m/%Y")
+
+
+def _runtime_reply(projection: dict[str, Any], utterance: str) -> str | None:
+    folded = _fold(utterance)
+    if not any(marker in folded for marker in ("trang thai", "dang sac", "giu cho", "check-in", "check in", "khi nao", "tiep theo", "con bao lau", "eta")):
+        return None
+    charging = projection.get("charging_session") or {}
+    reservation = projection.get("reservation") or {}
+    if charging:
+        status_copy = {
+            "WAITING_FOR_CONNECTION": "đang chờ kết nối xe với bộ sạc",
+            "CONNECTED": "đã kết nối và đang chờ bắt đầu sạc",
+            "CHARGING": "đang sạc",
+            "PAUSED": "đang tạm dừng",
+            "COMPLETED": "đã sạc xong",
+            "FAULTED": "đang cần người vận hành hỗ trợ",
+            "CANCELLED": "đã hủy",
+        }.get(charging.get("status"), "đang được cập nhật")
+        parts = [f"Phiên sạc hiện {status_copy}"]
+        eta = _display_datetime(charging.get("estimated_completion_at"))
+        if eta:
+            parts.append(f"dự kiến hoàn tất lúc {eta}")
+        remaining = charging.get("remaining_energy_kwh")
+        if isinstance(remaining, int | float):
+            parts.append(f"còn {remaining:g} kWh")
+        if charging.get("eta_reason_code") in {"ESTIMATE_DELAYED", "ESTIMATE_IMPROVED"}:
+            parts.append("thời gian vừa được tính lại từ công suất quan sát mới nhất")
+        return ". ".join(parts) + "."
+    if reservation:
+        status = reservation.get("status")
+        if status == "RESERVED":
+            hold = _display_datetime(reservation.get("hold_until"))
+            return f"Chỗ sạc đang được giữ tại {reservation.get('station_id')}. Bạn cần đến và check-in trước {hold or 'thời hạn hiển thị'}; quá hạn hệ thống sẽ tự giải phóng chỗ."
+        if status == "CHECKED_IN":
+            return f"Bạn đã check-in tại {reservation.get('station_id')}. Bước tiếp theo là kết nối xe và bắt đầu phiên sạc."
+        if status == "NO_SHOW":
+            return "Chỗ sạc đã được giải phóng vì quá hạn check-in. Yêu cầu vẫn được lưu và hệ thống có thể đánh giá lại phương án mới."
+        if status == "CANCELLED":
+            return "Giữ chỗ đã được hủy; lịch sử yêu cầu vẫn được lưu."
+    return None
+
+
 def conversation_facts(turns: list[dict[str, str]]) -> dict[str, Any]:
     driver_text = "\n".join(turn["content"] for turn in turns if turn.get("role") == "driver")
     folded = _fold(driver_text)
@@ -119,9 +176,18 @@ def build_conversation_response(
     turns: list[dict[str, str]],
 ) -> dict[str, Any]:
     facts = conversation_facts(turns)
-    offers = list((request.get("projection") or {}).get("offers") or [])
+    projection = request.get("projection") or {}
+    offers = list(projection.get("offers") or [])
     latest = turns[-1]["content"] if turns else ""
     folded_latest = _fold(latest)
+    runtime_reply = _runtime_reply(projection, latest)
+    if runtime_reply:
+        return {
+            "reply": runtime_reply,
+            "missing_fields": [],
+            "facts": facts,
+            "mode": "GROUNDED_RUNTIME_CONTEXT",
+        }
     if offers and any(marker in folded_latest for marker in ("phuong an", "trang thai", "tai sao", "vi sao")):
         first = offers[0]
         station_name = (first.get("station") or {}).get("name") or first.get("station_id")
@@ -195,6 +261,13 @@ def build_operator_response(
     offers = list(projection.get("offers") or [])
     folded = _fold(utterance)
     evidence_refs = [f"request:{request['request_id']}:v{request['version']}"]
+    runtime_reply = _runtime_reply(projection, utterance)
+    if runtime_reply:
+        if projection.get("reservation"):
+            evidence_refs.append(f"reservation:{projection['reservation'].get('reservation_id')}")
+        if projection.get("charging_session"):
+            evidence_refs.append(f"charging-session:{projection['charging_session'].get('charging_session_id')}")
+        return {"reply": runtime_reply, "evidence_refs": evidence_refs, "mode": "GROUNDED_READ_ONLY"}
     ordinal = 0
     if re.search(r"(?:thu|so)\s*(?:2|hai)\b", folded):
         ordinal = 1

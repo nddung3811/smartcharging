@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const API_BASE = process.env.P036_E2E_API_URL || "http://127.0.0.1:8000";
+const API_BASE = process.env.P036_E2E_API_URL || `http://127.0.0.1:${process.env.P036_E2E_API_PORT || 8100}`;
 const PRIMARY_ROUTES = ["/driver", "/operator/requests", "/operator/stations"];
 const VIEWPORTS = [
   { width: 1440, height: 1000 },

@@ -9,14 +9,22 @@ import {
 } from "../../components/driver/DriverCore";
 import { VehicleLocationSetup } from "../../components/driver/DriverIntegration";
 import { RecommendationOverlay } from "../../components/driver/RecommendationOverlay";
+import { DriverJourney } from "../../components/driver/DriverJourney";
 import styles from "../../components/driver/DriverCore.module.css";
 import {
   createDurableDriverRequest,
+  createDriverReservation,
+  checkInDriverReservation,
+  cancelDriverReservation,
   continueDurableConversation,
   driverSessionApi,
   explainDurableOffer,
   listDurableDriverRequests,
+  getDriverRuntimeState,
+  markDriverNotificationRead,
+  observeDriverChargingSession,
   setDurableDriverLocation,
+  startDriverChargingSession,
   waitForDurableOptimization,
 } from "../../lib/driver-session";
 import {
@@ -60,6 +68,9 @@ export default function DriverPage() {
   const [durableRequest, setDurableRequest] = useState(null);
   const [requestHistory, setRequestHistory] = useState([]);
   const [setupExpanded, setSetupExpanded] = useState(true);
+  const [reservation, setReservation] = useState(null);
+  const [chargingSession, setChargingSession] = useState(null);
+  const [notifications, setNotifications] = useState([]);
   const messageSequence = useRef(0);
   const requestSequence = useRef(0);
 
@@ -76,12 +87,18 @@ export default function DriverPage() {
     setInitializing(true);
     setError("");
     try {
-      const requestHistory = await listDurableDriverRequests();
+      const [requestHistory, runtime] = await Promise.all([
+        listDurableDriverRequests(),
+        getDriverRuntimeState(),
+      ]);
       if (sequence !== requestSequence.current) return;
       const latestDurable = requestHistory.at(-1) || null;
       const persistedOffers = latestDurable?.projection?.offers || [];
       const persistedLocation = latestDurable?.projection?.location_result || null;
       setRequestHistory(requestHistory);
+      setReservation(runtime.reservation);
+      setChargingSession(runtime.chargingSession);
+      setNotifications(runtime.notifications);
       const currentRequest = latestDurable;
       setActiveRequestId(currentRequest?.request_id || null);
       setDurableRequest(latestDurable);
@@ -133,6 +150,24 @@ export default function DriverPage() {
       if (sequence === requestSequence.current) setInitializing(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!reservation?.reservation_id && !chargingSession?.charging_session_id) return undefined;
+    let cancelled = false;
+    const syncRuntime = async () => {
+      try {
+        const runtime = await getDriverRuntimeState();
+        if (cancelled) return;
+        setReservation(runtime.reservation);
+        setChargingSession(runtime.chargingSession);
+        setNotifications(runtime.notifications);
+      } catch {
+        // Manual refresh owns user-facing transport errors.
+      }
+    };
+    const timer = globalThis.setInterval(syncRuntime, 5_000);
+    return () => { cancelled = true; globalThis.clearInterval(timer); };
+  }, [reservation?.reservation_id, chargingSession?.charging_session_id]);
 
   useEffect(() => {
     refresh();
@@ -237,19 +272,27 @@ export default function DriverPage() {
       const requestId = request?.request_id || activeRequestId;
       if (!requestId) throw new Error("Chưa có yêu cầu sạc hiện hành để chọn trạm.");
       if (durableRequest?.request_id !== requestId) throw new Error("Yêu cầu hiện tại chưa được đồng bộ.");
-      const persistedSelection = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}/selection`, {
+      await driverSessionApi(`/api/product/v2/driver/requests/${requestId}/selection`, {
         method: "POST",
         headers: { "Idempotency-Key": `selection-${requestId}-${stationId}-${durableRequest.version}` },
         body: JSON.stringify({ station_id: stationId, expected_version: durableRequest.version }),
       });
       if (sequence !== requestSequence.current) return;
+      const revalidated = await waitForDurableOptimization(requestId);
+      const selectedOffer = (revalidated.projection?.offers || []).find(
+        (offer) => offer.station_id === stationId && offer.status === "VERIFIED_FEASIBLE",
+      );
+      if (!selectedOffer?.offer_id) throw new Error("Phương án vừa chọn chưa vượt qua bước kiểm tra giữ chỗ.");
+      const reserved = await createDriverReservation(requestId, selectedOffer.offer_id, revalidated.version);
+      const persistedSelection = await driverSessionApi(`/api/product/v2/driver/requests/${requestId}`);
       const persistedOffers = persistedSelection.projection?.offers || [];
+      setReservation(reserved.reservation);
       setDurableRequest(persistedSelection);
       setRequestHistory((current) => current.map((item) => (
         item.request_id === persistedSelection.request_id ? persistedSelection : item
       )));
       setData({ request: persistedSelection, offers: persistedOffers });
-      appendMessage("agent", `Đã ghi nhận lựa chọn ${stationName(stationId)}. Hệ thống sẽ kiểm tra lại nếu dữ liệu vận hành thay đổi.`, "acceptance");
+      appendMessage("agent", `Đã giữ chỗ tại ${stationName(stationId)}. Bạn cần check-in trước thời hạn hiển thị để chỗ sạc không được giải phóng.`, "acceptance");
     } catch (requestError) {
       if (sequence !== requestSequence.current) return;
       setData((previous) => clearedBusinessState(previous));
@@ -365,6 +408,77 @@ export default function DriverPage() {
     return explainDurableOffer(requestId, stationId);
   }
 
+  async function handleCheckIn() {
+    if (!reservation || busy) return;
+    setBusy(true);
+    try {
+      const result = await checkInDriverReservation(reservation.reservation_id, reservation.version);
+      setReservation(result.reservation);
+      appendMessage("agent", "Đã xác nhận bạn có mặt tại trạm. Phiên sạc có thể được bắt đầu.", "response");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể check-in.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleCancelReservation() {
+    if (!reservation || busy) return;
+    setBusy(true);
+    try {
+      await cancelDriverReservation(reservation.reservation_id, reservation.version);
+      setReservation(null);
+      appendMessage("agent", "Đã hủy giữ chỗ. Trạm được giải phóng và yêu cầu sẽ được đánh giá lại khi cần.", "response");
+      const runtime = await getDriverRuntimeState();
+      setNotifications(runtime.notifications);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể hủy giữ chỗ.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleStartCharging() {
+    if (!reservation || busy) return;
+    setBusy(true);
+    try {
+      const result = await startDriverChargingSession(reservation.reservation_id);
+      setChargingSession(result.charging_session);
+      setReservation(null);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể bắt đầu phiên sạc.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleSimulate(action) {
+    if (!chargingSession || busy) return;
+    setBusy(true);
+    try {
+      let status = action;
+      let delivered = Number(chargingSession.delivered_energy_kwh || 0);
+      let power = 30;
+      if (action === "CONNECTED") power = null;
+      if (action === "PROGRESS") {
+        status = "CHARGING";
+        delivered = Math.min(Number(chargingSession.required_energy_kwh), delivered + Number(chargingSession.required_energy_kwh) * .25);
+      }
+      if (action === "COMPLETE") {
+        status = "CHARGING";
+        delivered = Number(chargingSession.required_energy_kwh);
+        power = 0;
+      }
+      const result = await observeDriverChargingSession(chargingSession, status, delivered, power);
+      setChargingSession(result.charging_session);
+      const runtime = await getDriverRuntimeState();
+      setNotifications(runtime.notifications);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể cập nhật mô phỏng.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleReadNotification(notificationId) {
+    await markDriverNotificationRead(notificationId);
+    setNotifications((current) => current.map((item) => (
+      item.notification_id === notificationId ? { ...item, status: "READ" } : item
+    )));
+  }
+
   function selectHistoricalRequest(requestId) {
     const selected = requestHistory.find((item) => item.request_id === requestId);
     if (!selected) return;
@@ -468,6 +582,18 @@ export default function DriverPage() {
             </select>
           </div>
         )}
+
+        <DriverJourney
+          reservation={reservation}
+          chargingSession={chargingSession}
+          notifications={notifications}
+          busy={interactionDisabled}
+          onCheckIn={handleCheckIn}
+          onCancel={handleCancelReservation}
+          onStartCharging={handleStartCharging}
+          onSimulate={handleSimulate}
+          onReadNotification={handleReadNotification}
+        />
 
         <div className={`${styles.driverLayout} ${offers.length ? styles.resultReadyLayout : ""} ${!hasDecisionContent ? styles.draftLayout : ""}`}>
           <div className={styles.conversationArea}>

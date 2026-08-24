@@ -115,6 +115,12 @@ def test_expired_worker_lease_is_reclaimed_without_losing_the_job(tmp_path: Path
     request = create_request(DurableRequestService(database), "request-key-one")
     claimed_at = datetime(2026, 8, 24, 1, 0, tzinfo=UTC)
     with database.transaction() as session:
+        job = session.get(OptimizationJobRow, request["optimization"]["job_id"])
+        assert job is not None
+        # Keep this recovery test independent from the machine clock. The job's
+        # creation path intentionally uses utc_now(), while the lease scenario
+        # itself is simulated at the explicit timestamp below.
+        job.available_at = claimed_at
         repository = OptimizationRepository(session)
         first = repository.claim_next(worker_id="worker-one", now=claimed_at)
         assert first is not None

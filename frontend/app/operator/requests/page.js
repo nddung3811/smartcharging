@@ -25,6 +25,16 @@ const EVENT_LABELS = {
   SELECTION_REQUIRES_REVIEW: "Lựa chọn cần người vận hành xem lại",
   CONVERSATION_TURN_RECORDED: "Trợ lý đã ghi nhớ lượt hội thoại",
   OPERATOR_ASSISTANT_TURN_RECORDED: "Trợ lý đã trả lời người vận hành",
+  RESERVATION_CREATED: "Tài xế đã giữ chỗ",
+  RESERVATION_CHECKED_IN: "Tài xế đã đến trạm",
+  RESERVATION_CANCELLED: "Tài xế đã hủy giữ chỗ",
+  RESERVATION_NO_SHOW: "Đã giải phóng chỗ do quá hạn",
+  CHARGING_SESSION_CREATED: "Đã tạo phiên sạc",
+  CHARGING_CONNECTED: "Xe đã kết nối bộ sạc",
+  CHARGING_CHARGING: "Phiên sạc đang hoạt động",
+  CHARGING_COMPLETED: "Phiên sạc đã hoàn tất",
+  CHARGING_PAUSED: "Phiên sạc tạm dừng",
+  CHARGING_FAULTED: "Phiên sạc cần xử lý",
 };
 
 function formatDateTime(value) {
@@ -109,6 +119,31 @@ function ActivityFeed({ events }) {
   );
 }
 
+function RuntimeCard({ projection, busy, onAction }) {
+  const reservation = projection?.reservation;
+  const charging = projection?.charging_session;
+  if (!reservation && !charging) return null;
+  const reservationLabels = {
+    RESERVED: "Đang giữ chỗ", CHECKED_IN: "Đã đến trạm", CONSUMED: "Đã chuyển sang phiên sạc",
+    CANCELLED: "Đã hủy", NO_SHOW: "Quá hạn có mặt", INVALIDATED: "Không còn hiệu lực",
+  };
+  const chargingLabels = {
+    WAITING_FOR_CONNECTION: "Chờ kết nối", CONNECTED: "Đã kết nối", CHARGING: "Đang sạc",
+    PAUSED: "Tạm dừng", COMPLETED: "Đã hoàn tất", FAULTED: "Cần xử lý", CANCELLED: "Đã hủy",
+  };
+  return (
+    <section className={styles.runtimeCard} aria-labelledby="operator-runtime-title">
+      <header><div><span>TRẠNG THÁI THỰC TẾ</span><h2 id="operator-runtime-title">Giữ chỗ và phiên sạc</h2></div><small>{charging?.source_kind === "SIMULATION" ? "Mô phỏng có lưu dữ liệu" : "Dữ liệu vận hành"}</small></header>
+      <div className={styles.runtimeGrid}>
+        {reservation && <article><span>GIỮ CHỖ</span><strong>{reservationLabels[reservation.status] || "Đang cập nhật"}</strong><dl><div><dt>Trạm</dt><dd>{reservation.station_id}</dd></div><div><dt>Dự kiến đến</dt><dd>{formatDateTime(reservation.arrival_due_at)}</dd></div><div><dt>Giữ đến</dt><dd>{formatDateTime(reservation.hold_until)}</dd></div></dl></article>}
+        {charging && <article><span>PHIÊN SẠC</span><strong>{chargingLabels[charging.status] || "Đang cập nhật"}</strong><dl><div><dt>Đã nạp</dt><dd>{formatNumber(charging.delivered_energy_kwh)} kWh</dd></div><div><dt>Công suất</dt><dd>{formatNumber(charging.current_power_kw)} kW</dd></div><div><dt>Dự kiến xong</dt><dd>{formatDateTime(charging.estimated_completion_at)}</dd></div></dl></article>}
+      </div>
+      {reservation && ["RESERVED", "CHECKED_IN"].includes(reservation.status) && <div className={styles.runtimeActions}><button type="button" disabled={busy} onClick={() => onAction("EXTEND")}>Gia hạn 10 phút</button><button type="button" disabled={busy} onClick={() => onAction("RELEASE")}>Giải phóng và tối ưu lại</button></div>}
+      <details className={styles.technicalDisclosure}><summary>Nguồn và phiên bản kỹ thuật</summary><div><code>{charging?.source_kind || "PERSISTED_RESERVATION"}</code><code>reservation v{reservation?.version || "—"} · charging v{charging?.version || "—"}</code></div></details>
+    </section>
+  );
+}
+
 function PolicyComparison({ projection }) {
   const rows = policyRows(projection);
   const offers = projection?.offers || [];
@@ -177,6 +212,7 @@ export default function OperatorRequestsPage() {
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
 
   const loadQueue = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -239,6 +275,27 @@ export default function OperatorRequestsPage() {
   const selectedStationId = projection.selection_intent?.station_id;
   const selectedStationName = offers.find((offer) => offer.station_id === selectedStationId)?.station?.name;
 
+  const interveneReservation = async (action) => {
+    const reservation = projection.reservation;
+    if (!reservation || runtimeBusy) return;
+    const reason = globalThis.prompt(
+      action === "EXTEND" ? "Lý do gia hạn giữ chỗ:" : "Lý do giải phóng giữ chỗ:",
+      action === "EXTEND" ? "Tài xế đã xác nhận đang đến" : "Điều phối lại theo trạng thái hiện tại",
+    );
+    if (!reason?.trim()) return;
+    if (action === "RELEASE" && !globalThis.confirm("Giải phóng giữ chỗ và đưa yêu cầu vào luồng tối ưu lại?")) return;
+    setRuntimeBusy(true);
+    try {
+      await productApi(`/api/product/v2/operator/reservations/${reservation.reservation_id}/commands`, {
+        method: "POST",
+        body: JSON.stringify({ action, expected_version: reservation.version, reason: reason.trim(), extension_minutes: 10 }),
+      });
+      await Promise.all([loadQueue({ silent: true }), loadDetail(selectedId, { silent: true })]);
+    } catch (runtimeError) {
+      setError(runtimeError instanceof Error ? runtimeError.message : "Không thể cập nhật giữ chỗ.");
+    } finally { setRuntimeBusy(false); }
+  };
+
   return (
     <Shell role="operator" onRefresh={() => { loadQueue(); loadDetail(selectedId); }} refreshDisabled={loading}>
       <div className={styles.operatorPage}>
@@ -265,6 +322,7 @@ export default function OperatorRequestsPage() {
                 <dl className={styles.requestFacts}><div><dt>Năng lượng cần</dt><dd>{formatNumber(canonical.required_energy_kwh)} kWh</dd></div><div><dt>Đầu nối</dt><dd>{canonical.connector_type || "Chưa có"}</dd></div><div><dt>Hạn hoàn tất</dt><dd>{formatDateTime(canonical.energy_deadline_at)}</dd></div><div><dt>Lựa chọn tài xế</dt><dd>{selectedStationName || (selectedStationId ? "Trạm đã chọn" : "Chưa chọn")}</dd></div></dl>
                 <div className={styles.optimizationStrip}><div><span>Lần tối ưu hiện tại</span><strong>{optimization.status === "COMPLETED" ? "Đã hoàn tất" : operatorStatusLabel(selected.status)}</strong></div><div><span>Thời gian xử lý</span><strong>{formatDuration(optimization.duration_ms)}</strong></div><div><span>Phương án xác minh</span><strong>{offers.length}</strong></div><details><summary>Xem chi tiết kỹ thuật</summary><code>{optimization.network_snapshot_version || "Chưa có phiên bản dữ liệu"}</code></details></div>
               </section>
+              <RuntimeCard projection={projection} busy={runtimeBusy} onAction={interveneReservation} />
               <ContextAssistant request={selected} onRequestUpdate={setSelected} />
             </> : <section className={styles.requestHero}><p className={styles.emptyState}>{selectedId && detailLoading ? "Đang tải chi tiết yêu cầu…" : "Chọn một yêu cầu trong hàng chờ để xem chi tiết."}</p></section>}
           </main>

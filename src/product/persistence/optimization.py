@@ -357,6 +357,8 @@ class OptimizationRepository:
             station_id = str(payload["station_id"])
             source_version = str(payload.get("source_version") or run.network_snapshot_version)
             offer_id = str(payload.get("offer_id") or f"{run_id}:{station_id}")
+            payload["offer_id"] = offer_id
+            normalized_offers[-1] = payload
             self.session.add(
                 RecommendationOfferRow(
                     offer_id=offer_id,

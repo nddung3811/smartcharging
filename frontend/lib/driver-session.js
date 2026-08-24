@@ -104,6 +104,64 @@ export async function continueDurableConversation(requestId, utterance) {
   });
 }
 
+export async function createDriverReservation(requestId, offerId, expectedRequestVersion) {
+  return driverSessionApi(`/api/product/v2/driver/requests/${requestId}/reservations`, {
+    method: "POST",
+    body: JSON.stringify({ offer_id: offerId, expected_request_version: expectedRequestVersion }),
+  });
+}
+
+export async function checkInDriverReservation(reservationId, expectedVersion) {
+  return driverSessionApi(`/api/product/v2/driver/reservations/${reservationId}/check-in`, {
+    method: "POST",
+    body: JSON.stringify({ expected_version: expectedVersion }),
+  });
+}
+
+export async function cancelDriverReservation(reservationId, expectedVersion) {
+  return driverSessionApi(`/api/product/v2/driver/reservations/${reservationId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ expected_version: expectedVersion, reason: "DRIVER_CANCELLED" }),
+  });
+}
+
+export async function startDriverChargingSession(reservationId) {
+  return driverSessionApi(`/api/product/v2/driver/reservations/${reservationId}/charging`, {
+    method: "POST",
+    body: JSON.stringify({ source_kind: "SIMULATION" }),
+  });
+}
+
+export async function observeDriverChargingSession(chargingSession, status, deliveredEnergyKwh, powerKw) {
+  return driverSessionApi(`/api/product/v2/driver/charging-sessions/${chargingSession.charging_session_id}/observations`, {
+    method: "POST",
+    body: JSON.stringify({
+      source_event_id: `driver-demo-${status}-${Date.now()}`,
+      status,
+      delivered_energy_kwh: deliveredEnergyKwh,
+      power_kw: powerKw,
+      expected_version: chargingSession.version,
+    }),
+  });
+}
+
+export async function getDriverRuntimeState() {
+  const [reservations, charging, notifications] = await Promise.all([
+    driverSessionApi("/api/product/v2/driver/reservations/active"),
+    driverSessionApi("/api/product/v2/driver/charging-sessions/active"),
+    driverSessionApi("/api/product/v2/driver/notifications"),
+  ]);
+  return {
+    reservation: reservations?.reservations?.[0] || null,
+    chargingSession: charging?.charging_session || null,
+    notifications: notifications?.notifications || [],
+  };
+}
+
+export async function markDriverNotificationRead(notificationId) {
+  return driverSessionApi(`/api/product/v2/driver/notifications/${notificationId}/read`, { method: "POST" });
+}
+
 export async function resetDurableDriverDemo() {
   return driverSessionApi("/api/product/v2/driver/demo/reset", {
     method: "POST",

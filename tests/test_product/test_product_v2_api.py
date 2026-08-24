@@ -245,8 +245,13 @@ def test_operator_compact_queue_and_request_scoped_events(client: TestClient) ->
             "energy_deadline_at": None,
             "required_energy_kwh": None,
             "connector_type": None,
-            "optimization_status": "QUEUED",
-        }
+                "optimization_status": "QUEUED",
+                "reservation_status": None,
+                "hold_until": None,
+                "charging_status": None,
+                "charging_eta": None,
+                "charging_source": None,
+            }
     ]
     events = client.get(
         "/api/product/v2/operator/events",

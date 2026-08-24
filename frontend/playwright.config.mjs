@@ -7,6 +7,10 @@ const frontendRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(frontendRoot, "..");
 const venvPython = process.platform === "win32" ? path.join(repoRoot, ".venv", "Scripts", "python.exe") : path.join(repoRoot, ".venv", "bin", "python");
 const python = fs.existsSync(venvPython) ? venvPython : "python";
+const apiPort = Number(process.env.P036_E2E_API_PORT || 8100);
+const webPort = Number(process.env.P036_E2E_WEB_PORT || 3100);
+const apiUrl = process.env.P036_E2E_API_URL || `http://127.0.0.1:${apiPort}`;
+const webUrl = process.env.P036_E2E_WEB_URL || `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -23,7 +27,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   outputDir: "test-results",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: webUrl,
     channel: process.env.P036_PLAYWRIGHT_CHANNEL || "chrome",
     viewport: { width: 1440, height: 1000 },
     trace: "retain-on-failure",
@@ -32,9 +36,9 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `${python} -m uvicorn src.product.main:app --host 127.0.0.1 --port 8000`,
+      command: `${python} -m scripts.run_product_e2e_server`,
       cwd: repoRoot,
-      url: "http://127.0.0.1:8000/health",
+      url: `${apiUrl}/health`,
       timeout: 180_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,
@@ -46,6 +50,9 @@ export default defineConfig({
         P036_OPERATOR_USERNAME: "e2e-operator@example.test",
         P036_OPERATOR_PASSWORD: "e2e-operator-password",
         P036_ALLOW_ANONYMOUS_DRIVER: "false",
+        P036_E2E_API_PORT: String(apiPort),
+        DATABASE_URL: "sqlite:///./frontend/test-results/p036-e2e.db",
+        CORS_ORIGINS: webUrl,
         OMP_NUM_THREADS: "1",
         OPENBLAS_NUM_THREADS: "1",
         MKL_NUM_THREADS: "1",
@@ -53,16 +60,16 @@ export default defineConfig({
     },
     {
       command: process.platform === "win32"
-        ? "node node_modules\\next\\dist\\bin\\next dev --hostname 127.0.0.1 --port 3000"
-        : "node_modules/.bin/next dev --hostname 127.0.0.1 --port 3000",
+        ? `node node_modules\\next\\dist\\bin\\next dev --hostname 127.0.0.1 --port ${webPort}`
+        : `node_modules/.bin/next dev --hostname 127.0.0.1 --port ${webPort}`,
       cwd: frontendRoot,
-      url: "http://127.0.0.1:3000/driver",
+      url: `${webUrl}/driver`,
       timeout: 180_000,
       gracefulShutdown: { signal: "SIGTERM", timeout: 1_000 },
       reuseExistingServer: !process.env.CI,
       env: {
         ...process.env,
-        NEXT_PUBLIC_API_URL: process.env.P036_E2E_API_URL || "http://127.0.0.1:8000",
+        NEXT_PUBLIC_API_URL: apiUrl,
       },
     },
   ],

@@ -151,6 +151,23 @@
 .technicalDisclosure code { color: var(--muted); font-size: 8px; overflow-wrap: anywhere; }
 
 .contextAssistant { overflow: hidden; }
+.runtimeCard { overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.95); box-shadow: 0 14px 38px rgba(26,48,35,.065); }
+.runtimeCard > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 15px 18px 12px; border-bottom: 1px solid var(--line); background: linear-gradient(120deg, #fff, #f3f9ee); }
+.runtimeCard h2 { margin: 4px 0 0; font-size: 16px; }
+.runtimeCard header span { color: var(--green-dark); font-size: 8px; font-weight: 850; letter-spacing: .1em; }
+.runtimeCard header small { border-radius: 999px; background: #eaf4e3; padding: 5px 8px; color: #4d732f; font-size: 8px; font-weight: 750; }
+.runtimeGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.runtimeGrid article { padding: 14px 17px; border-left: 1px solid var(--line); }
+.runtimeGrid article:first-child { border-left: 0; }
+.runtimeGrid article > span { color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .08em; }
+.runtimeGrid article > strong { display: block; margin: 4px 0 9px; font-size: 14px; }
+.runtimeGrid dl { display: grid; gap: 5px; margin: 0; }
+.runtimeGrid dl div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 5px; }
+.runtimeGrid dt { color: var(--muted); font-size: 8px; }
+.runtimeGrid dd { margin: 0; font-size: 9px; font-weight: 750; text-align: right; }
+.runtimeActions { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); padding: 10px 17px; }
+.runtimeActions button { min-height: 36px; border: 1px solid rgba(90,174,24,.4); border-radius: 9px; background: #f4faee; padding: 7px 10px; color: var(--green-dark); font-size: 9px; font-weight: 800; }
+.runtimeActions button:last-child { border-color: #bb554c; background: #fff4f2; color: #9d3932; }
 .contextAssistant summary { cursor: pointer; padding: 15px 18px; color: var(--ink); font-size: 11px; font-weight: 850; }
 .contextAssistant[open] summary { border-bottom: 1px solid var(--line); }
 .contextAssistant p { margin: 13px 18px 0; color: var(--secondary); font-size: 10px; }
@@ -218,4 +235,6 @@
   .policyRows { grid-template-columns: 1fr; }
   .policyRows > article { border-top: 1px solid var(--line); border-left: 0; }
   .contextAssistant > div { flex-direction: column; }
+  .runtimeGrid { grid-template-columns: 1fr; }
+  .runtimeGrid article { border-top: 1px solid var(--line); border-left: 0; }
 }

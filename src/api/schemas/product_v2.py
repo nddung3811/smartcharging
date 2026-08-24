@@ -39,6 +39,40 @@ class SubmitDriverSelection(ProductModel):
     expected_version: StrictInt = Field(ge=1)
 
 
+class CreateReservation(ProductModel):
+    offer_id: str = Field(pattern=r"[A-Za-z0-9][A-Za-z0-9._:-]*", max_length=100)
+    expected_request_version: StrictInt = Field(ge=1)
+
+
+class CheckInReservation(ProductModel):
+    expected_version: StrictInt = Field(ge=1)
+
+
+class CancelReservation(ProductModel):
+    expected_version: StrictInt = Field(ge=1)
+    reason: str = Field(default="DRIVER_CANCELLED", min_length=3, max_length=80)
+
+
+class OperatorReservationCommand(ProductModel):
+    action: Literal["EXTEND", "RELEASE"]
+    expected_version: StrictInt = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=200)
+    extension_minutes: StrictInt = Field(default=10, ge=1, le=30)
+
+
+class StartChargingSession(ProductModel):
+    source_kind: Literal["SIMULATION"] = "SIMULATION"
+
+
+class DurableChargingObservation(ProductModel):
+    source_event_id: str = Field(min_length=1, max_length=120)
+    status: Literal["CONNECTED", "CHARGING", "PAUSED", "COMPLETED", "FAULTED", "CANCELLED"]
+    delivered_energy_kwh: ApiFloat = Field(ge=0)
+    power_kw: ApiFloat | None = Field(default=None, ge=0)
+    observed_at: datetime | None = None
+    expected_version: StrictInt = Field(ge=1)
+
+
 class SetDriverLocation(ProductModel):
     latitude: ApiFloat = Field(ge=-90, le=90)
     longitude: ApiFloat = Field(ge=-180, le=180)

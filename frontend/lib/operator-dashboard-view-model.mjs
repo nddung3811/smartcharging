@@ -2,9 +2,11 @@ const ACTION_STATUSES = new Set([
   "SELECTION_REQUIRES_REVIEW",
   "NO_FEASIBLE_OPTION",
   "OPTIMIZATION_FAILED",
+  "NO_SHOW",
+  "FAULTED",
 ]);
 
-const PROCESSING_STATUSES = new Set(["OPTIMIZING", "REVALIDATING", "SELECTION_SUBMITTED"]);
+const PROCESSING_STATUSES = new Set(["OPTIMIZING", "REVALIDATING", "SELECTION_SUBMITTED", "ACTIVE_CHARGING"]);
 
 export const OPERATOR_STATUS_LABELS = {
   REQUESTED: "Đã tiếp nhận",
@@ -19,6 +21,13 @@ export const OPERATOR_STATUS_LABELS = {
   NO_FEASIBLE_OPTION: "Chưa có phương án",
   OPTIMIZATION_FAILED: "Tối ưu gặp lỗi",
   ACTION_PROPOSAL_READY: "Sẵn sàng thực hiện",
+  RESERVED: "Đang giữ chỗ",
+  CHECKED_IN: "Đã đến trạm",
+  NO_SHOW: "Quá hạn có mặt",
+  CANCELLED: "Đã hủy",
+  ACTIVE_CHARGING: "Đang sạc",
+  COMPLETED: "Đã hoàn tất",
+  FAULTED: "Phiên sạc cần xử lý",
 };
 
 export const POLICY_LABELS = {
@@ -77,4 +86,3 @@ export function policyRows(projection) {
     available: row.metrics?.comparison_status === "EVALUATED",
   }));
 }
-

@@ -666,6 +666,64 @@
   .requestHistory { grid-template-columns: 1fr; }
 }
 
+.journey {
+  width: min(980px, 100%);
+  margin: 0 auto 18px;
+  border: 1px solid rgba(82, 157, 29, .22);
+  border-radius: 20px;
+  background: linear-gradient(145deg, #fff, #f4faef);
+  padding: 18px;
+  box-shadow: 0 14px 36px rgba(25, 48, 30, .08);
+}
+.journeyHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.journeyHeader span { color: #598536; font-size: 10px; font-weight: 850; letter-spacing: .14em; }
+.journeyHeader h2 { margin: 4px 0 0; font-size: 23px; }
+.journeyHeader small { border-radius: 999px; background: #eaf5df; padding: 6px 9px; color: #487329; font-size: 10px; font-weight: 800; }
+.journeySteps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin: 18px 0; padding: 0; list-style: none; }
+.journeySteps li { position: relative; display: grid; gap: 6px; justify-items: center; color: #7a887d; font-size: 10px; font-weight: 750; text-align: center; }
+.journeySteps li::before { position: absolute; z-index: 0; top: 6px; right: 50%; left: -50%; height: 2px; background: #dce4d8; content: ""; }
+.journeySteps li:first-child::before { display: none; }
+.journeySteps i { z-index: 1; width: 14px; height: 14px; border: 3px solid #dce4d8; border-radius: 50%; background: white; }
+.journeySteps li[data-complete="true"] { color: #3d7118; }
+.journeySteps li[data-complete="true"]::before { background: #76c936; }
+.journeySteps li[data-complete="true"] i { border-color: #62b51f; background: #62b51f; box-shadow: 0 0 0 4px rgba(98,181,31,.12); }
+.reservationSummary,
+.chargingSummary { border-radius: 15px; background: white; padding: 14px; }
+.reservationSummary dl,
+.chargingSummary dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.reservationSummary dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.reservationSummary dl div,
+.chargingSummary dl div { display: grid; gap: 3px; }
+.reservationSummary dt,
+.chargingSummary dt { color: var(--driver-secondary); font-size: 10px; }
+.reservationSummary dd,
+.chargingSummary dd { margin: 0; color: var(--driver-ink); font-size: 13px; font-weight: 800; }
+.reservationSummary > button { width: 100%; min-height: 44px; margin-top: 13px; border: 0; border-radius: 11px; background: #59aa1d; color: white; font-weight: 800; }
+.reservationActions { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 9px; margin-top: 13px; }
+.reservationActions button { min-height: 44px; border: 1px solid #59aa1d; border-radius: 11px; background: white; color: #458b17; font-weight: 800; }
+.reservationActions button:last-child { border-color: transparent; background: #59aa1d; color: white; }
+.progressTrack { height: 9px; margin-bottom: 14px; overflow: hidden; border-radius: 999px; background: #e6ece3; }
+.progressTrack i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #80d400, #48a51d); transition: width .25s ease; }
+.simulationControls { margin-top: 14px; border-top: 1px solid #e5ebe2; padding-top: 11px; }
+.simulationControls summary { cursor: pointer; color: #607265; font-size: 11px; font-weight: 750; }
+.simulationControls div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.simulationControls button { min-height: 38px; border: 1px solid #b8d5a5; border-radius: 9px; background: #f6fbf2; padding: 7px 11px; color: #477526; font-size: 11px; font-weight: 800; }
+.notificationCenter { margin-top: 13px; border-top: 1px solid #dde6d8; padding-top: 12px; }
+.notificationCenter summary { cursor: pointer; color: var(--driver-ink); font-size: 12px; font-weight: 800; }
+.notificationCenter summary strong { display: inline-grid; min-width: 20px; height: 20px; place-items: center; margin-left: 5px; border-radius: 999px; background: #5aa91f; color: white; font-size: 10px; }
+.notificationCenter > div { display: grid; gap: 7px; margin-top: 10px; }
+.notificationCenter button { display: grid; gap: 3px; border: 0; border-left: 3px solid #68b82b; border-radius: 9px; background: white; padding: 10px 12px; color: var(--driver-ink); text-align: left; }
+.notificationCenter button[data-read="true"] { opacity: .65; border-left-color: #bac5b6; }
+.notificationCenter button strong { font-size: 12px; }
+.notificationCenter button span { color: var(--driver-secondary); font-size: 11px; line-height: 1.45; }
+
+@media (max-width: 767px) {
+  .journey { padding: 14px 11px; border-radius: 16px; }
+  .journeySteps { overflow-x: auto; grid-template-columns: repeat(5, minmax(78px, 1fr)); padding-bottom: 5px; }
+  .reservationSummary dl,
+  .chargingSummary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 767px) {
   .pageHeader { align-items: flex-start; flex-direction: column; margin-bottom: 22px; }
   .pageHeaderMeta { display: none; }

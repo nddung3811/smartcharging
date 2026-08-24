@@ -92,3 +92,29 @@ def test_live_conversation_can_rephrase_but_cannot_invent_numbers() -> None:
     request = build_openai_conversation_request({"context": {}}, model="test-model")
     assert request["store"] is False
     assert request["text"]["format"]["strict"] is True
+
+
+def test_driver_and_operator_assistants_share_grounded_charging_context() -> None:
+    request = {
+        "request_id": "request-runtime",
+        "version": 8,
+        "status": "ACTIVE_CHARGING",
+        "projection": {
+            "charging_session": {
+                "charging_session_id": "charging-one",
+                "status": "CHARGING",
+                "remaining_energy_kwh": 4.5,
+                "estimated_completion_at": "2026-08-24T03:30:00Z",
+                "eta_reason_code": "ESTIMATE_DELAYED",
+            }
+        },
+    }
+    driver = build_conversation_response(
+        request, [{"role": "driver", "content": "Xe đang sạc thế nào, khi nào xong?"}]
+    )
+    operator = build_operator_response(request, [], "Trạng thái sạc và ETA hiện tại?")
+
+    assert driver["mode"] == "GROUNDED_RUNTIME_CONTEXT"
+    assert "4.5 kWh" in driver["reply"]
+    assert driver["reply"] == operator["reply"]
+    assert "charging-session:charging-one" in operator["evidence_refs"]

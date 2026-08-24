@@ -11,16 +11,22 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from src.api.schemas.product_v2 import (
+    CancelReservation,
+    CheckInReservation,
     ContinueDriverConversation,
     ContinueOperatorConversation,
     CreateDriverRequest,
+    CreateReservation,
     DriverLogin,
     DriverRegistration,
+    DurableChargingObservation,
     ExplainDriverOffer,
     OperatorLogin,
+    OperatorReservationCommand,
     ResetDriverDemo,
     RuntimeReoptimizationTrigger,
     SetDriverLocation,
+    StartChargingSession,
     SubmitDriverSelection,
 )
 from src.product.conversation import (
@@ -36,8 +42,16 @@ from src.product.explanations import (
     parse_openai_response,
 )
 from src.product.operator_auth import InvalidOperatorTokenError, OperatorTokenSigner, operator_auth_enabled
-from src.product.persistence import DurableRequestService, database_from_url
+from src.product.persistence import (
+    ChargingSessionError,
+    ChargingSessionService,
+    DurableRequestService,
+    ReservationError,
+    ReservationService,
+    database_from_url,
+)
 from src.product.persistence.accounts import AccountConflictError, AccountService, InvalidCredentialsError
+from src.product.persistence.notifications import NotificationService
 from src.product.persistence.repositories import ConcurrentWriteError, IdempotencyConflictError
 from src.product.persistence.service import RequestAccessError
 from src.product.persistence.station_catalog import StationCatalogRepository
@@ -56,6 +70,8 @@ def _compact_operator_request(request: dict) -> dict:
     canonical = projection.get("canonical_request") or {}
     optimization = projection.get("optimization") or {}
     selection = projection.get("selection_intent") or {}
+    reservation = projection.get("reservation") or {}
+    charging = projection.get("charging_session") or {}
     return {
         "request_id": request["request_id"],
         "status": request["status"],
@@ -69,6 +85,11 @@ def _compact_operator_request(request: dict) -> dict:
         "required_energy_kwh": canonical.get("required_energy_kwh"),
         "connector_type": canonical.get("connector_type"),
         "optimization_status": optimization.get("status"),
+        "reservation_status": reservation.get("status"),
+        "hold_until": reservation.get("hold_until"),
+        "charging_status": charging.get("status"),
+        "charging_eta": charging.get("estimated_completion_at"),
+        "charging_source": charging.get("source_kind"),
     }
 
 
@@ -81,6 +102,18 @@ def durable_request_service() -> DurableRequestService:
 
 def account_service() -> AccountService:
     return AccountService(durable_request_service().database)
+
+
+def reservation_service() -> ReservationService:
+    return ReservationService(durable_request_service().database)
+
+
+def notification_service() -> NotificationService:
+    return NotificationService()
+
+
+def charging_session_service() -> ChargingSessionService:
+    return ChargingSessionService(durable_request_service().database)
 
 
 @lru_cache
@@ -325,6 +358,8 @@ def continue_driver_conversation(
                 }
                 for offer in (request.get("projection") or {}).get("offers", [])[:3]
             ],
+            "reservation": (request.get("projection") or {}).get("reservation"),
+            "charging_session": (request.get("projection") or {}).get("charging_session"),
         },
         live_completion=_live_conversation_completion(),
     )
@@ -425,6 +460,149 @@ def submit_driver_selection(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
 
+@router.post("/driver/requests/{request_id}/reservations", status_code=status.HTTP_201_CREATED)
+def create_driver_reservation(
+    request_id: str,
+    body: CreateReservation,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    try:
+        return {"reservation": reservation_service().create(
+            driver_session_id=driver_session_id(authorization),
+            request_id=request_id,
+            offer_id=body.offer_id,
+            expected_request_version=body.expected_request_version,
+        )}
+    except ReservationError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code == "REQUEST_NOT_FOUND" else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+    except ConcurrentWriteError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.get("/driver/reservations/active")
+def get_active_driver_reservation(authorization: str = Header(alias="Authorization")) -> dict:
+    # The request projection remains the compatibility read model until R6
+    # introduces a paginated reservation inbox and active-session home view.
+    session_id = driver_session_id(authorization)
+    active = [
+        item["projection"].get("reservation")
+        for item in durable_request_service().list_requests(driver_session_id=session_id)
+        if (item.get("projection") or {}).get("reservation", {}).get("status") in {"RESERVED", "CHECKED_IN"}
+    ]
+    return {"reservations": active}
+
+
+@router.get("/driver/notifications")
+def list_driver_notifications(
+    unread_only: bool = Query(default=False), authorization: str = Header(alias="Authorization")
+) -> dict:
+    return {"notifications": notification_service().list_for_driver(
+        durable_request_service().database, driver_session_id=driver_session_id(authorization), unread_only=unread_only
+    )}
+
+
+@router.post("/driver/notifications/{notification_id}/read")
+def mark_driver_notification_read(notification_id: str, authorization: str = Header(alias="Authorization")) -> dict:
+    notification = notification_service().mark_read(
+        durable_request_service().database, driver_session_id=driver_session_id(authorization), notification_id=notification_id
+    )
+    if notification is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="notification not found")
+    return {"notification": notification}
+
+
+@router.post("/driver/reservations/{reservation_id}/check-in")
+def check_in_driver_reservation(
+    reservation_id: str,
+    body: CheckInReservation,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    try:
+        return {"reservation": reservation_service().check_in(
+            driver_session_id=driver_session_id(authorization),
+            reservation_id=reservation_id,
+            expected_version=body.expected_version,
+        )}
+    except ReservationError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code == "RESERVATION_NOT_FOUND" else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+    except ConcurrentWriteError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/driver/reservations/{reservation_id}/cancel")
+def cancel_driver_reservation(
+    reservation_id: str,
+    body: CancelReservation,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    try:
+        return {"reservation": reservation_service().cancel(
+            driver_session_id=driver_session_id(authorization),
+            reservation_id=reservation_id,
+            expected_version=body.expected_version,
+            reason=body.reason,
+        )}
+    except ReservationError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code == "RESERVATION_NOT_FOUND" else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+    except ConcurrentWriteError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
+@router.post("/driver/reservations/{reservation_id}/charging", status_code=status.HTTP_201_CREATED)
+def start_driver_charging_session(
+    reservation_id: str,
+    body: StartChargingSession,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    if os.getenv("APP_ENV", "development").strip().lower() == "production":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="simulation controls are disabled")
+    try:
+        return {"charging_session": charging_session_service().start_from_reservation(
+            driver_session_id=driver_session_id(authorization), reservation_id=reservation_id,
+            source_kind=body.source_kind,
+        )}
+    except ChargingSessionError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code.endswith("NOT_FOUND") else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+
+
+@router.get("/driver/charging-sessions/active")
+def get_active_driver_charging_session(authorization: str = Header(alias="Authorization")) -> dict:
+    return {"charging_session": charging_session_service().active_for_driver(
+        driver_session_id=driver_session_id(authorization)
+    )}
+
+
+@router.post("/driver/charging-sessions/{charging_session_id}/observations")
+def observe_driver_charging_session(
+    charging_session_id: str,
+    body: DurableChargingObservation,
+    authorization: str = Header(alias="Authorization"),
+) -> dict:
+    if os.getenv("APP_ENV", "development").strip().lower() == "production":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="simulation controls are disabled")
+    try:
+        return {"charging_session": charging_session_service().observe(
+            driver_session_id=driver_session_id(authorization), charging_session_id=charging_session_id,
+            source_event_id=body.source_event_id, status=body.status,
+            delivered_energy_kwh=body.delivered_energy_kwh, power_kw=body.power_kw,
+            observed_at=body.observed_at, expected_version=body.expected_version,
+        )}
+    except ChargingSessionError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code == "CHARGING_SESSION_NOT_FOUND" else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+    except ConcurrentWriteError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
 @router.post("/driver/demo/reset")
 def reset_driver_demo(
     request: ResetDriverDemo,
@@ -455,6 +633,26 @@ def get_operator_request(request_id: str, _: None = Depends(require_operator)) -
     return request
 
 
+@router.post("/operator/reservations/{reservation_id}/commands")
+def intervene_operator_reservation(
+    reservation_id: str,
+    body: OperatorReservationCommand,
+    _: None = Depends(require_operator),
+) -> dict:
+    try:
+        return {"reservation": reservation_service().operator_intervene(
+            reservation_id=reservation_id, action=body.action,
+            expected_version=body.expected_version, reason=body.reason,
+            extension_minutes=body.extension_minutes,
+        )}
+    except ReservationError as error:
+        code = str(error)
+        http_status = status.HTTP_404_NOT_FOUND if code == "RESERVATION_NOT_FOUND" else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=http_status, detail=code) from error
+    except ConcurrentWriteError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+
+
 @router.post("/operator/requests/{request_id}/assistant")
 def continue_operator_conversation(
     request_id: str,
@@ -480,6 +678,8 @@ def continue_operator_conversation(
             "offers": (projection.get("offers") or [])[:3],
             "recent_events": events[-5:],
             "recent_turns": (projection.get("operator_conversation") or [])[-10:],
+            "reservation": projection.get("reservation"),
+            "charging_session": projection.get("charging_session"),
         },
         live_completion=_live_conversation_completion(),
     )
