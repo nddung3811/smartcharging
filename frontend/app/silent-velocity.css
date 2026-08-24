@@ -27,13 +27,13 @@
 .hero-heading {
   font-family: "Signate Grotesk Black", sans-serif;
   font-weight: 900;
-  /* "SMART CHARGE" rộng 7,96 lần cỡ chữ — đo sau document.fonts.ready với
-     Signate Grotesk Black + letter-spacing -0.02em. Đo trước khi font tải
-     xong sẽ trúng font dự phòng (8,73) và ra cỡ chữ sai.
-     Chỗ chật nhất là ngay tại breakpoint 640px, nơi padding nhảy từ 16px
-     lên 32px mỗi bên: cần font <= 11,3vw. Lấy 10vw để có khoảng an toàn.
+  /* "SMART CHARGE" rộng 8,73 lần cỡ chữ — đo trên trang đã render xong
+     (1257px ở font 144px, 559px ở font 64px, cùng ra 8,73).
+     Chỗ chật nhất là breakpoint 640px, nơi padding nhảy từ 16px lên 32px
+     mỗi bên: chỉ còn 576px cho chữ, tức font tối đa 11vw. Lấy 9,5vw để dư
+     khoảng 8% phòng khi font render lệch giữa các trình duyệt.
      Cận dưới 2rem cho màn 320px, cận trên 15rem cho màn siêu rộng. */
-  font-size: clamp(2rem, 10vw, 15rem);
+  font-size: clamp(2rem, 9.5vw, 15rem);
   line-height: 0.9;
   /* Ép một dòng: xuống dòng thì chữ thứ hai chìm sau ảnh xe. */
   white-space: nowrap;
