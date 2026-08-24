@@ -4,6 +4,7 @@ from src.db.models.approval_request import (
     ApprovalStatus,
 )
 from src.db.models.audit_log import AuditLog
+from src.db.models.catalog import CatalogStatus, ChargerType, ChargingMode, VehicleModel
 from src.db.models.charger import (
     Charger,
     ChargerConnector,
@@ -11,7 +12,6 @@ from src.db.models.charger import (
     ConnectorStatus,
     ConnectorType,
 )
-from src.db.models.catalog import CatalogStatus, ChargerType, ChargingMode, VehicleModel
 from src.db.models.charger_telemetry import ChargerTelemetry
 from src.db.models.charging_request import (
     ChargingRequest,
@@ -39,9 +39,10 @@ from src.db.models.notification import (
 )
 from src.db.models.pricing import PricingPolicy
 from src.db.models.schedule_slot import ScheduleSlot
+from src.db.models.station import ChargingStation, StationStatus
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
-from src.db.models.station import ChargingStation, StationStatus
+from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
 
 __all__ = [
     "ApprovalActionType",
@@ -79,5 +80,7 @@ __all__ = [
     "UserRole",
     "Vehicle",
     "VehicleModel",
+    "VerifiedActionProposal",
+    "VerifiedOffer",
     "StationStatus",
 ]

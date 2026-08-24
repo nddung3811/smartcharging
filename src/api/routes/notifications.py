@@ -54,3 +54,15 @@ async def mark_read(
         notification_id, current_user.id
     )
     return NotificationResponse.model_validate(notification)
+
+
+@router.post("/{notification_id}/popup-shown")
+async def claim_popup(
+    notification_id: uuid.UUID,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+) -> dict[str, bool]:
+    claimed = await NotificationService(db).claim_popup(
+        notification_id, current_user.id
+    )
+    return {"claimed": claimed}

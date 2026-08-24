@@ -34,6 +34,30 @@ class BusinessRuleError(ServiceError):
     code = "business_rule_violation"
 
 
+class VerificationUnresolvedError(ServiceError):
+    """The optimizer stopped before it could produce a safe verdict."""
+
+    code = "verification_unresolved"
+
+
+class ProvenInfeasibleError(ServiceError):
+    """The evaluated hard constraints were conclusively infeasible."""
+
+    code = "proven_infeasible"
+
+
+class StaleDecisionError(ServiceError):
+    """A previously verified decision is no longer valid for mutation."""
+
+    code = "stale_decision"
+
+
+class RevalidationRequiredError(ServiceError):
+    """Fresh authoritative state no longer supports an accepted offer."""
+
+    code = "revalidation_required"
+
+
 ItemT = TypeVar("ItemT")
 
 

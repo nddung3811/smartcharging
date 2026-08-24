@@ -21,6 +21,10 @@ export const api = {
     apiRequest(`/verified-decisions/requests/${id}/recommend`, { method: "POST" }),
   verifiedOffers: (id) =>
     apiRequest(`/verified-decisions/requests/${id}/offers`),
+  verifiedStrategyComparison: (id) =>
+    apiRequest(`/verified-decisions/requests/${id}/strategy-comparison`),
+  verifiedOfferExplanation: (id) =>
+    apiRequest(`/verified-decisions/offers/${id}/explanation`),
   acceptVerifiedOffer: (id, conversationId = null) =>
     apiRequest(`/verified-decisions/offers/${id}/accept`, {
       method: "POST",

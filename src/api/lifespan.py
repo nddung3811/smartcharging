@@ -17,6 +17,7 @@ from src.services.charging_schedule import ChargingScheduleService
 from src.services.charging_session import ChargingSessionService
 from src.services.overload import StationOverloadService
 from src.services.proactive_notifications import ProactiveNotificationService
+from src.services.telemetry import TelemetryService
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,9 @@ async def _scheduled_session_worker(graph, llm) -> None:
                 for station_id in station_ids:
                     try:
                         async with session.begin_nested():
+                            await TelemetryService(
+                                session
+                            ).capture_simulated_station_load(station_id, moment)
                             await overload.process_station(station_id)
                     except Exception:
                         logger.exception(

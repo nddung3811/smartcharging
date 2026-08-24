@@ -83,3 +83,13 @@ class NotificationService:
             return await self.notifications.mark_all_as_read(
                 user_id, utc_now()
             )
+
+    async def claim_popup(
+        self,
+        notification_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> bool:
+        async with transaction(self.session):
+            return await self.notifications.claim_popup(
+                notification_id, user_id, utc_now()
+            )

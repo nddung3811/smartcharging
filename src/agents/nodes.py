@@ -46,7 +46,7 @@ from src.agents.tools import (
     get_realtime_station_information,
     list_updatable_charging_requests,
     list_user_vehicles,
-    optimize_charging_request,
+    recommend_verified_charging_request,
     reject_action,
     update_charging_request,
 )
@@ -646,9 +646,10 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
             intent = "create_charging_request"
         elif _looks_like_station_status_question(latest_answer):
             intent = "get_station_realtime"
-        elif intent == "optimize_charging_request" and _looks_like_new_charging_request(
-            latest_answer
-        ):
+        elif intent in {
+            "optimize_charging_request",
+            "update_charging_request",
+        } and _looks_like_new_charging_request(latest_answer):
             intent = "create_charging_request"
         elif _continues_legacy_optimize_selection(state, latest_answer) and intent in {
             "unknown",
@@ -709,6 +710,7 @@ async def classify_intent_node(state: AgentState, config: Optional[RunnableConfi
                 awaiting_approval=False,
                 map_station_ids=[],
                 map_station_focus_id=None,
+                verified_offers=[],
                 selected_station_id=(
                     contextual_station_id if references_context_station else None
                 ),
@@ -1671,7 +1673,7 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
                     "next_action": "handle_error",
                 }
             request_id = uuid.UUID(str(candidates[0]["id"]))
-        result = await optimize_charging_request.ainvoke(
+        result = await recommend_verified_charging_request.ainvoke(
             {
                 "charging_request_id": request_id,
                 "user_id": user_id,
@@ -1681,27 +1683,55 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
         error = _tool_error(result, "Không thể tối ưu yêu cầu sạc")
         if error:
             return error
-        schedule_id = uuid.UUID(str(result["data"]["id"]))
-        recommendations = (
-            result.get("data", {})
-            .get("optimization_reason", {})
-            .get("station_recommendations", [])
-        )
+        offers = result.get("data", {}).get("offers", [])
         return {
             "charging_request_id": request_id,
-            "charging_schedule_id": schedule_id,
             "optimization_result": result,
             "tool_result": result,
             "map_station_ids": [
                 str(item["station_id"])
-                for item in recommendations
+                for item in offers
                 if item.get("station_id")
             ],
             "map_station_focus_id": (
-                str(recommendations[0]["station_id"])
-                if recommendations
+                str(offers[0]["station_id"])
+                if offers
                 else None
             ),
+            "verified_offers": [
+                {
+                    "id": item.get("id"),
+                    "station_id": item.get("station_id"),
+                    "station_name": item.get("station_name"),
+                    "charger_code": item.get("charger_code"),
+                    "connector_number": item.get("connector_number"),
+                    "route_distance_km": item.get("route_distance_km"),
+                    "travel_minutes": item.get("travel_minutes"),
+                    "charging_start_at": item.get("charging_start_at"),
+                    "completion_at": item.get("completion_at"),
+                    "connector_max_power_kw": item.get("connector_max_power_kw"),
+                    "operator_energy_cost": item.get("operator_energy_cost"),
+                    "user_energy_fee": item.get("user_energy_fee"),
+                    "economic_rank": item.get("economic_rank"),
+                    "canonical_rank": item.get("canonical_rank"),
+                    "currency": item.get("currency"),
+                    "optimization_status": item.get("optimization_status"),
+                    "verification_status": item.get("verification_status"),
+                    "highest_proven_stage": item.get("highest_proven_stage"),
+                    "evidence_refs": item.get("evidence_refs") or [],
+                    "diagnostic_reasons": item.get("diagnostic_reasons") or [],
+                    "routing_source": item.get("routing_source"),
+                    "requested_target_soc": item.get("requested_target_soc"),
+                    "expected_final_soc": item.get("expected_final_soc"),
+                    "verified_energy_kwh": item.get("verified_energy_kwh"),
+                    "is_partial_fulfillment": item.get(
+                        "is_partial_fulfillment", False
+                    ),
+                    "source_version": item.get("source_version"),
+                    "expires_at": item.get("expires_at"),
+                }
+                for item in offers
+            ],
             "next_action": "explain_schedule",
         }
     except Exception as exc:
@@ -2297,6 +2327,65 @@ async def general_response_node(state: AgentState, config: Optional[RunnableConf
     """Answer a general EV-charging question without invoking mutation tools."""
 
     try:
+        user_request = _latest_user_content(state).casefold()
+        offers = state.get("verified_offers") or []
+        explanation_markers = (
+            "tại sao",
+            "vì sao",
+            "lý do",
+            "giải thích",
+            "không chọn",
+            "why",
+        )
+        if offers and any(marker in user_request for marker in explanation_markers):
+            offer = offers[0]
+            reasons = [
+                "solver đã tìm được lịch đáp ứng các ràng buộc cứng",
+                "verifier đã kiểm tra lại phân bổ",
+            ]
+            if offer.get("travel_minutes") is not None:
+                reasons.append(
+                    f"thời gian đi theo {offer.get('routing_source') or 'nguồn tuyến đường đã xác minh'} "
+                    f"là {offer['travel_minutes']} phút"
+                )
+            if offer.get("canonical_rank") == 1:
+                reasons.append("phương án đứng đầu theo xếp hạng cân bằng của M3")
+            if offer.get("economic_rank") == 1:
+                reasons.append("phương án đứng đầu theo chi phí trong cùng snapshot")
+            diagnostics = offer.get("diagnostic_reasons") or []
+            diagnostic_labels = {
+                "ARRIVAL_NOT_BEFORE_DEADLINE": "không thể đến trạm trước giờ lấy xe",
+                "CANDIDATE_PROVEN_INFEASIBLE": "không đủ thời gian hoặc công suất để đáp ứng yêu cầu",
+                "EXISTING_OBLIGATIONS_INFEASIBLE": "phải bảo vệ các lịch sạc đã cam kết",
+                "TIME_LIMIT_UNRESOLVED": "chưa đủ thời gian tính toán để kết luận",
+                "SOLVER_ERROR": "chưa thể kiểm tra an toàn tại thời điểm này",
+                "INVALID_SOLVER_RESULT": "kết quả không vượt qua bước kiểm tra an toàn",
+                "NO_ELIGIBLE_TARGET_STATION": "không có trạm đích phù hợp",
+            }
+            diagnostic_text = (
+                " Các phương án khác không được ưu tiên vì "
+                + ", ".join(
+                    diagnostic_labels.get(item, "chưa đủ bằng chứng để đề xuất")
+                    for item in diagnostics
+                )
+                + "."
+                if diagnostics
+                else " Các phương án còn lại xếp sau theo thời gian đi, hoàn thành hoặc chi phí."
+            )
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            f"Mình đề xuất {offer.get('station_name') or 'trạm này'} vì "
+                            + "; ".join(reasons)
+                            + "."
+                            + diagnostic_text
+                            + " Đây vẫn là offer chưa ràng buộc; hệ thống sẽ tái kiểm tra trước khi tạo lịch."
+                        )
+                    )
+                ],
+                "next_action": "end",
+            }
         response = await _llm(config).ainvoke(
             _messages(
                 state,
@@ -2381,6 +2470,57 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
         localized_result = _localize_schedule_timestamps(backend_result)
         user_request = _latest_user_content(state)
         result_data = localized_result.get("data", {})
+        if (
+            isinstance(result_data, Mapping)
+            and result_data.get("decision_engine") == "verified_m3_m4"
+        ):
+            offers = result_data.get("offers", [])
+            descriptions = []
+            for offer in offers:
+                lines = [
+                    f"{offer.get('station_name') or 'Trạm sạc'}",
+                    f"Khoảng cách: {offer.get('route_distance_km')} km, khoảng {offer.get('travel_minutes')} phút",
+                    (
+                        f"Thời gian sạc: {_display_schedule_time(offer.get('charging_start_at'))} – "
+                        f"{_display_schedule_time(offer.get('completion_at'))}"
+                    ),
+                ]
+                if offer.get("connector_max_power_kw") is not None:
+                    lines.append(f"Công suất trụ: {offer.get('connector_max_power_kw')} kW")
+                if offer.get("user_energy_fee") is not None:
+                    lines.append(
+                        f"Chi phí dự kiến: {Decimal(str(offer['user_energy_fee'])):,.0f} đồng"
+                    )
+                descriptions.append(lines)
+            message = "Các trạm sạc phù hợp:\n\n" + "\n\n".join(
+                f"{index}. {lines[0]}\n" + "\n".join(
+                    f"   - {line}" for line in lines[1:]
+                )
+                for index, lines in enumerate(descriptions, start=1)
+            )
+            partial = next(
+                (
+                    offer
+                    for offer in offers
+                    if offer.get("is_partial_fulfillment")
+                ),
+                None,
+            )
+            if partial is not None:
+                message = (
+                    f"Không thể đạt {partial.get('requested_target_soc')}% trước thời điểm lấy xe. "
+                    f"Mình đã tìm phương án sạc một phần cao nhất được solver xác minh, "
+                    f"dự kiến đạt khoảng {partial.get('expected_final_soc')}%.\n\n"
+                    + message
+                )
+            message += (
+                "\n\nCác phương án trên đã được kiểm tra theo tuyến đường và trạng thái trạm hiện tại. "
+                "Chọn “Xem trên bản đồ” để xem chi tiết và chốt trạm."
+            )
+            return {
+                "messages": [AIMessage(content=message)],
+                "next_action": "end",
+            }
         if isinstance(result_data, list):
             if not result_data:
                 return {
@@ -2681,6 +2821,22 @@ async def handle_error_node(state: AgentState, config: Optional[RunnableConfig] 
         "validation_error": "Thông tin cung cấp chưa hợp lệ. Vui lòng kiểm tra lại.",
         "invalid_optimization_input": "Chưa có đủ dữ liệu hợp lệ để tối ưu lịch sạc.",
         "infeasible_schedule": "Hiện chưa thể tạo lịch đáp ứng đầy đủ yêu cầu của bạn. Hãy thử nới thời gian hoặc chọn trạm khác.",
+        "verification_unresolved": (
+            "Bộ tối ưu chưa kịp xác minh phương án sạc an toàn. "
+            "Vui lòng thử lại sau ít phút."
+        ),
+        "proven_infeasible": (
+            "Solver đã xác minh rằng các ràng buộc hiện tại không thể được đáp ứng. "
+            "Bạn có thể nới deadline, giảm mức pin mục tiêu hoặc chọn trạm khác."
+        ),
+        "stale_decision": (
+            "Phương án này đã hết hiệu lực vì trạng thái mạng có thể đã thay đổi. "
+            "Hãy yêu cầu Agent tạo recommendation mới."
+        ),
+        "revalidation_required": (
+            "Phương án cũ không còn vượt qua bước tái kiểm tra nên chưa có lịch nào được tạo. "
+            "Hãy chọn một offer mới đã được xác minh."
+        ),
         "optimizer_constraint_violation": ("Optimizer gặp lỗi ràng buộc nội bộ. Vui lòng thử lại sau."),
         "optimization_error": "Không thể tối ưu lịch sạc lúc này.",
         "internal_error": "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",

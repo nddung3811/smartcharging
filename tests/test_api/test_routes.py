@@ -33,6 +33,22 @@ async def test_agent_status(client):
     assert response.status_code == 200
 
 
+@pytest.mark.asyncio
+async def test_verified_explanation_requires_authentication(client):
+    response = await client.get(
+        f"/api/v1/verified-decisions/offers/{'0' * 8}-{'0' * 4}-{'0' * 4}-{'0' * 4}-{'0' * 12}/explanation"
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_strategy_comparison_requires_authentication(client):
+    response = await client.get(
+        f"/api/v1/verified-decisions/requests/{'0' * 8}-{'0' * 4}-{'0' * 4}-{'0' * 4}-{'0' * 12}/strategy-comparison"
+    )
+    assert response.status_code == 401
+
+
 def test_chat_location_accepts_map_point_without_accuracy():
     payload = ChatRequest.model_validate(
         {

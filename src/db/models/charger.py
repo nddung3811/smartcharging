@@ -23,9 +23,9 @@ from src.db.base import Base
 
 if TYPE_CHECKING:
     from src.db.models.catalog import ChargerType
+    from src.db.models.charger_telemetry import ChargerTelemetry
     from src.db.models.charging_schedule import ChargingSchedule
     from src.db.models.charging_session import ChargingSession
-    from src.db.models.charger_telemetry import ChargerTelemetry
     from src.db.models.station import ChargingStation
 
 class ChargerStatus(str, enum.Enum):

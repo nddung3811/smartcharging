@@ -74,7 +74,9 @@ class StationOverloadService:
             remaining -= candidate.reduction_kw
             if remaining <= 0:
                 break
-        if remaining > 0:
+        # Partial safe reductions still improve the overload. Expose any
+        # residual instead of suppressing every HITL request.
+        if not selected:
             return 0
 
         created = 0
@@ -99,6 +101,7 @@ class StationOverloadService:
                     "deadline_slack_minutes": str(
                         candidate.deadline_slack_minutes
                     ),
+                    "residual_overload_kw": str(max(Decimal("0"), remaining)),
                 },
             )
             created += 1

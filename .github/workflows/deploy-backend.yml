@@ -2,7 +2,7 @@ name: Deploy backend to EC2
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -20,69 +20,145 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
+
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: production
+
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
       EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+
     steps:
       - name: Resolve commit
         id: commit
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
           CURRENT_SHA: ${{ github.sha }}
         run: |
+          set -Eeuo pipefail
+
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             echo "sha=$WORKFLOW_SHA" >> "$GITHUB_OUTPUT"
           else
             echo "sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - name: Validate deployment variables
+        shell: bash
+        env:
+          AWS_GITHUB_ROLE_ARN: ${{ vars.AWS_GITHUB_ROLE_ARN }}
+        run: |
+          set -Eeuo pipefail
+
+          test -n "$AWS_REGION" || {
+            echo "::error::AWS_REGION is missing from production environment"
+            exit 1
+          }
+
+          test -n "$ECR_REPOSITORY" || {
+            echo "::error::ECR_REPOSITORY is missing from production environment"
+            exit 1
+          }
+
+          test -n "$EC2_INSTANCE_ID" || {
+            echo "::error::EC2_INSTANCE_ID is missing from production environment"
+            exit 1
+          }
+
+          test -n "$AWS_GITHUB_ROLE_ARN" || {
+            echo "::error::AWS_GITHUB_ROLE_ARN is missing from production environment"
+            exit 1
+          }
+
+      - name: Checkout deployment commit
+        uses: actions/checkout@v4
         with:
           ref: ${{ steps.commit.outputs.sha }}
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          role-session-name: smartcharging-github-deploy
 
-      - id: ecr
+      - name: Login to Amazon ECR
+        id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Build and push immutable image
+      - name: Build and push immutable backend image
         uses: docker/build-push-action@v6
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          IMAGE_TAG: ${{ steps.commit.outputs.sha }}
         with:
           context: .
           platforms: linux/arm64
           push: true
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.commit.outputs.sha }}
+          tags: >-
+            ${{ steps.ecr.outputs.registry }}/${{
+              env.ECR_REPOSITORY
+            }}:${{ steps.commit.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Deploy through Systems Manager
+        shell: bash
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ steps.commit.outputs.sha }}
         run: |
+          set -Eeuo pipefail
+
           command_id=$(aws ssm send-command \
+            --region "$AWS_REGION" \
             --instance-ids "$EC2_INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
+            --document-name "AWS-RunShellScript" \
             --comment "Deploy SmartCharging $IMAGE_TAG" \
-            --parameters "commands=/opt/smartcharging/deploy.sh $REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            --timeout-seconds 900 \
+            --parameters \
+              "commands=/opt/smartcharging/deploy.sh $REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
             --query 'Command.CommandId' \
             --output text)
-          aws ssm wait command-executed \
-            --command-id "$command_id" \
-            --instance-id "$EC2_INSTANCE_ID"
+
+          echo "SSM command: $command_id"
+
+          deadline=$((SECONDS + 1200))
+          status="Pending"
+
+          while (( SECONDS < deadline )); do
+            status=$(aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$command_id" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || true)
+
+            echo "SSM status: ${status:-NotReady}"
+
+            case "$status" in
+              Success|Failed|Cancelled|TimedOut|Cancelling)
+                break
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          echo "Final SSM command result:"
           aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
             --command-id "$command_id" \
             --instance-id "$EC2_INSTANCE_ID" \
-            --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}'
+            --query \
+              '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
+            --output json || true
+
+          if [ "$status" != "Success" ]; then
+            echo "::error::SSM deployment finished with status: $status"
+            exit 1
+          fi

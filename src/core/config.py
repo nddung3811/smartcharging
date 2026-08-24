@@ -14,6 +14,7 @@ class Settings(BaseSettings):
         default="development"
     )
     debug: bool = Field(default=False, validation_alias="APP_DEBUG")
+    sql_echo: bool = Field(default=False, validation_alias="SQL_ECHO")
 
     api_v1_prefix: str = "/api/v1"
     docs_url: str | None = "/docs"
@@ -44,6 +45,9 @@ class Settings(BaseSettings):
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
     proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
+    verified_top_k: int = Field(default=3, ge=1, le=10)
+    verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)
+    verified_candidate_station_limit: int = Field(default=5, ge=1, le=24)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")

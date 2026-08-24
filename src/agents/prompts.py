@@ -77,6 +77,10 @@ Quy tắc:
 7. Các câu "tôi cần sạc xe", "tìm trạm/trụ sạc tối ưu" hoặc "đặt sạc cho xe"
    là create_charging_request nếu không nói rõ đang tối ưu lại một yêu cầu/lịch
    đã tồn tại.
+   Câu bắt đầu một tác vụ sạc mới và cung cấp luôn mức pin, ví dụ
+   "sạc xe từ 10 lên 100%", vẫn là create_charging_request. Chỉ phân loại
+   update_charging_request khi người dùng nói rõ "đổi", "sửa", "cập nhật"
+   hoặc tham chiếu đến yêu cầu/lịch đang tồn tại.
 8. “Tìm trạm quanh đây/gần tôi” mà không yêu cầu sạc xe là
    find_nearby_stations. Nếu nói rõ một trạm và hỏi tình trạng của trạm đó thì
    dùng get_station_realtime.

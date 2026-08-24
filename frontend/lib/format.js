@@ -1,8 +1,11 @@
 export function formatDateTime(value) {
   if (!value) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(value));
 }

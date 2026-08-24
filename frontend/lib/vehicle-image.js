@@ -21,7 +21,30 @@ export function vehicleImage(modelOrVehicle) {
 }
 
 export function publicEquipmentName(value, fallback = "Trụ sạc") {
-  return String(value || fallback).replace(/\s*#\s*\d+\b/g, "").trim() || fallback;
+  const raw = String(value || "").trim();
+  const dcPower = raw.match(/(?:^|[_-])DC[_-](\d+(?:[.,]\d+)?)(?:[_-]|$)/i);
+  if (dcPower) return `Trụ sạc nhanh DC ${dcPower[1].replace(",", ".")} kW`;
+  const acPower = raw.match(/(?:^|[_-])AC[_-](\d+(?:[.,]\d+)?)(?:[_-]|$)/i);
+  if (acPower) return `Trụ sạc AC ${acPower[1].replace(",", ".")} kW`;
+  return raw.replace(/[_-]+/g, " ").replace(/\s*#\s*\d+\b/g, "").trim() || fallback;
+}
+
+export function routingSourceLabel(value) {
+  const labels = {
+    mapbox_driving: "dữ liệu giao thông Mapbox",
+    osrm: "dữ liệu đường bộ",
+  };
+  return labels[String(value || "").toLowerCase()] || "dữ liệu tuyến đường hiện tại";
+}
+
+export function verificationLabel(value) {
+  const labels = {
+    PASS: "Đã kiểm tra và đạt yêu cầu",
+    VERIFIED: "Đã kiểm tra và đạt yêu cầu",
+    NOT_RUN: "Chưa đủ dữ liệu để kiểm tra",
+    FAIL: "Không đạt yêu cầu",
+  };
+  return labels[String(value || "").toUpperCase()] || "Đã được hệ thống kiểm tra";
 }
 
 export function isProposalActive(schedule, now = new Date()) {
