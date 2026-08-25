@@ -36,6 +36,7 @@ export const api = {
   chargerTypes: () => apiRequest("/charger-types"),
   stations: (activeOnly = true) => apiRequest(`/stations?active_only=${activeOnly}`),
   nearbyStations: (lat, lon, radius = 20) => apiRequest(`/stations/nearby?latitude=${lat}&longitude=${lon}&radius_km=${radius}`),
+  stationForecast: (id, leadMinutes) => apiRequest(`/stations/${id}/forecast?lead_minutes=${Math.round(leadMinutes)}`),
   createStation: (body) => apiRequest("/stations", { method: "POST", body, idempotencyKey: body.idempotency_key }),
   updateStation: (id, body) => apiRequest(`/stations/${id}`, { method: "PATCH", body }),
   deleteStation: (id) => apiRequest(`/stations/${id}`, { method: "DELETE" }),
