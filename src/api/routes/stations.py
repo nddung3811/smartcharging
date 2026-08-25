@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
 from src.models.schemas.station import (
@@ -74,7 +74,18 @@ async def station_forecast(
     Chỉ đọc trạng thái cổng hiện tại, không thay đổi gì trong hệ thống.
     """
 
-    result, busy = await StationForecastService(db).forecast(station_id, lead_minutes)
+    try:
+        result, busy = await StationForecastService(db).forecast(
+            station_id, lead_minutes
+        )
+    except (FileNotFoundError, ModuleNotFoundError, ValueError) as exc:
+        # Thiếu bundle, thiếu thư viện, hoặc bundle sai phiên bản. Trả lỗi rõ
+        # ràng thay vì 500 trần: phần còn lại của popup trạm vẫn dùng được, và
+        # người vận hành đọc log biết ngay phải làm gì.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Chưa sẵn sàng dự báo: {exc}",
+        ) from exc
     return StationForecastResponse(
         station_id=station_id,
         capacity=result.capacity,
