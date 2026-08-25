@@ -10,14 +10,23 @@ import { api } from "@/lib/api/domain";
  * NÀY, còn tài xế thì mất vài chục phút mới tới nơi. Thành phần này trả lời
  * câu hỏi đúng hơn — lúc tới nơi thì thế nào.
  *
- * Chỉ hiện khi đã biết thời gian lái xe. Không có ETA thì không có gì để dự
- * báo, và đoán bừa một mốc thời gian sẽ cho con số vô nghĩa.
+ * Chưa biết thời gian lái xe (trình duyệt chặn định vị, hoặc chưa chọn vị
+ * trí) thì vẫn dự báo theo mốc mặc định 30 phút — nhưng luôn ghi rõ mốc đang
+ * dùng, để người đọc biết con số ứng với thời điểm nào.
  */
+
+// Mốc mặc định khi chưa có ETA: đủ xa để dự báo có ích, đủ gần để hợp lý với
+// một chuyến đi tới trạm trong thành phố.
+const DEFAULT_LEAD_MINUTES = 30;
+
 export function StationForecast({ stationId, leadMinutes }) {
   const [state, setState] = useState({ status: "idle", data: null });
 
+  const estimated = leadMinutes == null;
+  const lead = estimated ? DEFAULT_LEAD_MINUTES : leadMinutes;
+
   useEffect(() => {
-    if (!stationId || leadMinutes == null) {
+    if (!stationId) {
       setState({ status: "idle", data: null });
       return undefined;
     }
@@ -28,14 +37,14 @@ export function StationForecast({ stationId, leadMinutes }) {
     setState({ status: "loading", data: null });
 
     api
-      .stationForecast(stationId, leadMinutes)
+      .stationForecast(stationId, lead)
       .then((data) => active && setState({ status: "ready", data }))
       .catch(() => active && setState({ status: "error", data: null }));
 
     return () => {
       active = false;
     };
-  }, [stationId, leadMinutes]);
+  }, [stationId, lead]);
 
   if (state.status === "idle") return null;
 
@@ -64,7 +73,9 @@ export function StationForecast({ stationId, leadMinutes }) {
   return (
     <div className={`station-forecast level-${data.level}`}>
       <span className="forecast-eyebrow">
-        Dự báo khi tới nơi · {data.lead_minutes} phút
+        {estimated
+          ? `Dự báo sau ${data.lead_minutes} phút`
+          : `Dự báo khi tới nơi · ${data.lead_minutes} phút`}
       </span>
       <div className="forecast-headline">
         <strong>{percent}%</strong>
@@ -77,6 +88,12 @@ export function StationForecast({ stationId, leadMinutes }) {
           (khoảng {data.busy_low.toFixed(1)}–{data.busy_high.toFixed(1)})
         </span>
       </p>
+      {estimated && (
+        <p className="forecast-note">
+          Chưa có tuyến đường nên dùng mốc {data.lead_minutes} phút. Bật định vị
+          để dự báo theo đúng thời gian lái xe tới trạm.
+        </p>
+      )}
       {!data.trend_available && (
         <p className="forecast-note">
           Chưa đủ lịch sử để tính xu hướng — dự báo dựa trên trạng thái hiện tại
