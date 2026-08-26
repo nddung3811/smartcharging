@@ -13,8 +13,9 @@ Chạy::
 
     python -m src.db.seeds.development
 
-Idempotent: chạy nhiều lần không tạo trùng. Tài khoản có sẵn đã tồn tại thì
-giữ nguyên mật khẩu cũ.
+Idempotent: chạy nhiều lần không tạo trùng. Ba tài khoản demo luôn được đồng bộ
+về đúng vai trò và đặt lại mật khẩu chuẩn, kể cả khi deployment cũ đã có sẵn
+email đó với vai trò khác.
 
 Toạ độ lấy theo các địa điểm có thật ở Hà Nội. Số lượng và loại trụ là giả
 định hợp lý cho môi trường phát triển, KHÔNG phải cấu hình thật của VinFast.
@@ -128,8 +129,17 @@ async def _seed_accounts(session, service) -> dict[str, User]:
     for email, full_name, role in ACCOUNTS:
         existing = await session.scalar(select(User).where(User.email == email))
         if existing is not None:
+            # Đồng bộ tài khoản demo có sẵn về đúng vai trò và mật khẩu chuẩn.
+            # Một deployment cũ có thể đã có sẵn email này với vai trò khác và
+            # mật khẩu không rõ (ví dụ operator@example.com từng là resident),
+            # khiến phần demo đăng nhập theo vai trò không dùng được. Đặt lại để
+            # ba tài khoản demo luôn đăng nhập được bằng DEV_PASSWORD.
+            existing.role = role
+            existing.full_name = full_name
+            existing.is_active = True
+            existing.password_hash = service.password_hasher(DEV_PASSWORD)
             created[role.value] = existing
-            print(f"  [bỏ qua] tài khoản {email} đã tồn tại")
+            print(f"  [đồng bộ] {email} → {role.value}, đặt lại mật khẩu chuẩn")
             continue
         user = await service.create(
             UserCreate(
