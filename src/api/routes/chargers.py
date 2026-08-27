@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.charger import (
+from src.schemas.charger import (
     ChargerResponse,
     ChargerStatusUpdate,
     ChargerUpdate,

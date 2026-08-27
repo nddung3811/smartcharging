@@ -10,10 +10,10 @@ from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleSt
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS, PricingPolicy
 from src.db.models.station import ChargingStation, StationStatus
-from src.models.schemas.station import StationProvisionCreate, StationUpdate
 from src.repositories.catalog import ChargerTypeRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.station import StationRepository
+from src.schemas.station import StationProvisionCreate, StationUpdate
 from src.services.base import BusinessRuleError, ConflictError, ResourceNotFoundError, transaction, utc_now
 from src.services.routing import RoutingService, haversine_km
 

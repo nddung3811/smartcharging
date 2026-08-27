@@ -3,7 +3,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from src.integrations.verified_charging.economics import build_tariff_schedule
+from src.integrations.economics import build_tariff_schedule
 from src.verified_charging.economics.models import EconomicInputProvenance
 
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")

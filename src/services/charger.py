@@ -3,11 +3,11 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.charger import Charger
-from src.models.schemas.charger import (
+from src.repositories.charger import ChargerRepository
+from src.schemas.charger import (
     ChargerStatusUpdate,
     ChargerUpdate,
 )
-from src.repositories.charger import ChargerRepository
 from src.services.base import (
     BusinessRuleError,
     ResourceNotFoundError,

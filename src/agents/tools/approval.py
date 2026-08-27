@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
 from src.db.models.approval_request import ApprovalActionType, ApprovalStatus
-from src.models.schemas.approval_request import (
+from src.schemas.approval_request import (
     ApprovalDecision,
     ApprovalRequestCreate,
     ApprovalRequestResponse,

@@ -1,4 +1,4 @@
-from src.integrations.verified_charging.state import _adaptive_candidate_limit
+from src.integrations.state import _adaptive_candidate_limit
 
 
 def test_adaptive_candidate_limit_protects_urgent_solver_budget() -> None:

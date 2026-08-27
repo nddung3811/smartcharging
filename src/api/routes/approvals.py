@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.approval_request import (
+from src.schemas.approval_request import (
     ApprovalDecision,
     ApprovalRequestCreate,
     ApprovalRequestResponse,

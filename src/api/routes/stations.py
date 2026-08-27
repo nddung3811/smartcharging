@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.station import NearbyStationResponse, StationProvisionCreate, StationResponse, StationUpdate
+from src.schemas.station import NearbyStationResponse, StationProvisionCreate, StationResponse, StationUpdate
 from src.services.station import StationService
 
 router = APIRouter(prefix="/stations", tags=["Charging Stations"])

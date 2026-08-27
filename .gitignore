@@ -32,7 +32,6 @@ Thumbs.db
 data/
 *.db
 *.sqlite3
-SKILLS.md
 
 # Small, versioned P-036 reference inputs (not generated runtime output).
 !data/
@@ -76,3 +75,7 @@ out/
 # AI logs — tracked structure, ignored content
 .ai-log/*.jsonl
 .ai-log/archive/
+
+# AI Guide
+PROJECT_CONTEXT.md
+AGENTS.md

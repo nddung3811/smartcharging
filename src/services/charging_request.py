@@ -8,14 +8,14 @@ from src.db.models.charging_request import ChargingRequest, ChargingRequestStatu
 from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.station import ChargingStation, StationStatus
-from src.models.schemas.charging_request import (
-    ChargingRequestCreate,
-    ChargingRequestUpdate,
-)
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.vehicle import VehicleRepository
+from src.schemas.charging_request import (
+    ChargingRequestCreate,
+    ChargingRequestUpdate,
+)
 from src.services.base import (
     BusinessRuleError,
     ConflictError,

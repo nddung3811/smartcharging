@@ -3,12 +3,12 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.conversation import Conversation, Message, MessageRole
-from src.models.schemas.conversation import (
+from src.repositories.conversation import ConversationRepository, MessageRepository
+from src.schemas.conversation import (
     ConversationCreate,
     ConversationMessageCreate,
     ConversationUpdate,
 )
-from src.repositories.conversation import ConversationRepository, MessageRepository
 from src.services.base import ForbiddenError, ResourceNotFoundError, transaction
 
 

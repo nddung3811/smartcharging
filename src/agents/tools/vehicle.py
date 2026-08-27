@@ -5,8 +5,8 @@ from langchain_core.tools import InjectedToolArg, tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
-from src.models.schemas.vehicle import VehicleResponse
 from src.repositories.charging_request import ChargingRequestRepository
+from src.schemas.vehicle import VehicleResponse
 from src.services.vehicle import VehicleService
 
 

@@ -5,9 +5,9 @@ from langchain_core.tools import InjectedToolArg, tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
-from src.models.schemas.charging_session import ChargingSessionResponse
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.vehicle import VehicleRepository
+from src.schemas.charging_session import ChargingSessionResponse
 from src.services.base import ResourceNotFoundError, utc_now
 from src.services.billing import BillingService
 

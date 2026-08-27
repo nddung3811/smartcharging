@@ -14,10 +14,6 @@ from src.db.models.grid import GridTelemetry
 from src.db.models.notification import NotificationType
 from src.db.models.user import User
 from src.db.models.vehicle import Vehicle
-from src.models.schemas.charger_telemetry import ChargerTelemetryCreate
-from src.models.schemas.charging_session import SessionTickRequest
-from src.models.schemas.grid import GridTelemetryCreate
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.charger import ChargerRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.station import ConnectorRepository, StationRepository
@@ -25,6 +21,10 @@ from src.repositories.telemetry import (
     ChargerTelemetryRepository,
     GridTelemetryRepository,
 )
+from src.schemas.charger_telemetry import ChargerTelemetryCreate
+from src.schemas.charging_session import SessionTickRequest
+from src.schemas.grid import GridTelemetryCreate
+from src.schemas.notification import NotificationCreate
 from src.services.base import BusinessRuleError, ResourceNotFoundError, transaction
 from src.services.charging_session import ChargingSessionService
 from src.services.notification import NotificationService

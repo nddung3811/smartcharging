@@ -4,9 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.charger import ConnectorType
 from src.db.models.vehicle import Vehicle
-from src.models.schemas.vehicle import VehicleCreate, VehicleUpdate
 from src.repositories.catalog import VehicleModelRepository
 from src.repositories.vehicle import VehicleRepository
+from src.schemas.vehicle import VehicleCreate, VehicleUpdate
 from src.services.base import ConflictError, ResourceNotFoundError, transaction
 
 

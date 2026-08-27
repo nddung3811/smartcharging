@@ -2,9 +2,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.security import create_access_token, hash_password, verify_password
 from src.db.models.user import User, UserRole
-from src.models.schemas.auth import AuthResponse
-from src.models.schemas.user import UserRegister, UserResponse
 from src.repositories.user import UserRepository
+from src.schemas.auth import AuthResponse
+from src.schemas.user import UserRegister, UserResponse
 from src.services.base import ConflictError, ForbiddenError, transaction
 
 

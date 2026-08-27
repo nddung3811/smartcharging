@@ -4,11 +4,11 @@ from datetime import datetime
 from fastapi import APIRouter, Query, status
 
 from src.api.deps import DatabaseSession, OperatorUser
-from src.models.schemas.charger_telemetry import (
+from src.schemas.charger_telemetry import (
     ChargerTelemetryCreate,
     ChargerTelemetryResponse,
 )
-from src.models.schemas.grid import GridTelemetryCreate, GridTelemetryResponse
+from src.schemas.grid import GridTelemetryCreate, GridTelemetryResponse
 from src.services.telemetry import TelemetryService
 
 router = APIRouter(prefix="/telemetry", tags=["Telemetry"])

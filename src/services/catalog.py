@@ -3,8 +3,8 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.catalog import CatalogStatus, ChargerType, VehicleModel
-from src.models.schemas.catalog import ChargerTypeCreate, VehicleModelCreate
 from src.repositories.catalog import ChargerTypeRepository, VehicleModelRepository
+from src.schemas.catalog import ChargerTypeCreate, VehicleModelCreate
 from src.services.base import ResourceNotFoundError, transaction
 
 

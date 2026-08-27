@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 
 from src.core.config import settings
-from src.models.schemas.health import (
+from src.schemas.health import (
     HealthResponse,
     RootResponse,
 )

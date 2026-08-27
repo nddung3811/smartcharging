@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession
-from src.models.schemas.vehicle import VehicleCreate, VehicleResponse, VehicleUpdate
+from src.schemas.vehicle import VehicleCreate, VehicleResponse, VehicleUpdate
 from src.services.vehicle import VehicleService
 
 router = APIRouter(prefix="/vehicles", tags=["Vehicles"])

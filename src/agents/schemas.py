@@ -169,15 +169,6 @@ class CancelChargingRequestExtraction(BaseModel):
             return None
 
 
-class ApprovalActionExtraction(BaseModel):
-    """
-    Dữ liệu dùng để approve/reject một ApprovalRequest.
-    """
-
-    approval_request_id: Optional[UUID] = None
-    decision: Optional[Literal["approve", "reject"]] = None
-
-
 class SensitiveActionExtraction(BaseModel):
     """Dữ liệu cho action nhạy cảm tác động tới phiên sạc đang chạy."""
 

@@ -1,6 +1,6 @@
 # SmartCharging Architecture
 
-Tài liệu này mô tả kiến trúc đang được triển khai trong source hiện tại. Luồng quyết định chính dùng verified M3/M4; bộ heuristic cũ vẫn còn cho fleet optimization và một số API tương thích, nhưng Agent tạo đề xuất sạc mới bằng `VerifiedDecisionService`.
+Tài liệu này mô tả kiến trúc đang được triển khai trong source hiện tại. Mọi lịch sạc mới đều đi qua `VerifiedDecisionService`: M4 ground intent và kiểm soát policy, còn M3 solver/verifier quyết định tính khả thi trước khi commit.
 
 ## System context
 
@@ -59,7 +59,6 @@ flowchart TB
     end
 
     subgraph Other[Operational path]
-        Legacy[Heuristic and fleet optimizer]
         Sessions[Session, billing and telemetry]
         HITL[Approval and overload services]
     end
@@ -99,7 +98,6 @@ flowchart TB
     Solver --> Verifier
     Verifier --> Economics
     Economics --> EvidenceDB
-    Services --> Legacy
     Services --> Sessions
     Services --> HITL
     Worker --> Sessions
@@ -287,8 +285,9 @@ Source repository hiện tự động kiểm thử và mirror sau CI thành côn
 - Frontend/API proxy: `frontend/app/`, `frontend/app/api/v1/[...path]/route.js`
 - API composition: `src/api/main.py`, `src/api/router.py`
 - LangGraph: `src/agents/graph.py`, `src/agents/nodes.py`
-- Verified integration: `src/services/verified_decision.py`, `src/integrations/verified_charging/state.py`
-- M3/M4: `src/verified_charging/network_offers/`, `src/verified_charging/agents/m4/`
+- Verified integration: `src/services/verified_decision.py`, `src/integrations/state.py`
+- M3 network engine: `src/verified_charging/network_offers/`
+- M4 verified decision agent: `src/verified_decision_agent/`
 - Session/telemetry: `src/services/charging_session.py`, `src/services/telemetry.py`
 - Persistence: `src/db/models/`, `migrations/versions/`
 - CI/deploy: `.github/workflows/`, `deploy/`

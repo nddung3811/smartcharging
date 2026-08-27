@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessage
 
 from src.db.models.approval_request import ApprovalActionType
 from src.db.models.conversation import MessageRole
-from src.models.schemas.conversation import (
+from src.schemas.conversation import (
     ConversationCreate,
     ConversationMessageCreate,
 )

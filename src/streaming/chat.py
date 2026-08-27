@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.conversation import MessageRole
-from src.models.schemas.conversation import ConversationMessageCreate
+from src.schemas.conversation import ConversationMessageCreate
 from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
 from src.streaming.events import encode_sse, extract_text_content

@@ -8,12 +8,12 @@ from src.core.config import settings
 from src.db.models.approval_request import ApprovalStatus
 from src.db.models.charging_session import ChargingSession
 from src.db.models.notification import NotificationType
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.approval_request import ApprovalRequestRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.telemetry import GridTelemetryRepository
 from src.repositories.vehicle import VehicleRepository
+from src.schemas.notification import NotificationCreate
 from src.services.base import utc_now
 from src.services.notification import NotificationService
 from src.services.proactive_agent import ProactiveAgentService

@@ -3,8 +3,8 @@ import uuid
 from fastapi import APIRouter, Query
 
 from src.api.deps import CurrentUser, DatabaseSession
-from src.models.schemas.common import MessageResponse
-from src.models.schemas.notification import NotificationResponse
+from src.schemas.common import MessageResponse
+from src.schemas.notification import NotificationResponse
 from src.services.notification import NotificationService
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
