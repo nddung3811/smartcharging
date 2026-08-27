@@ -46,13 +46,3 @@ export function verificationLabel(value) {
   };
   return labels[String(value || "").toUpperCase()] || "Đã được hệ thống kiểm tra";
 }
-
-export function isProposalActive(schedule, now = new Date()) {
-  if (schedule?.status !== "proposed") return false;
-  const expiresAt = schedule.proposal_expires_at || schedule.created_at;
-  if (!expiresAt) return false;
-  const derived = schedule.proposal_expires_at
-    ? new Date(expiresAt)
-    : new Date(new Date(expiresAt).getTime() + 180_000);
-  return derived > now;
-}

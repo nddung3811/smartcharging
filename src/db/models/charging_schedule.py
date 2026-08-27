@@ -39,6 +39,9 @@ class ChargingScheduleStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 
+VERIFIED_OPTIMIZATION_METHOD = "verified_m3"
+
+
 class ChargingSchedule(Base):
     """Một phương án lập lịch cho yêu cầu sạc."""
 
@@ -171,15 +174,11 @@ class ChargingSchedule(Base):
             ],
         ),
         nullable=False,
-        default=ChargingScheduleStatus.PROPOSED,
-        server_default=ChargingScheduleStatus.PROPOSED.value,
     )
 
     optimization_method: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
-        default="heuristic",
-        server_default="heuristic",
     )
 
     optimization_reason: Mapped[dict[str, Any] | None] = mapped_column(

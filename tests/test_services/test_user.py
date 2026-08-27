@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from src.core.security import hash_password
 from src.db.models.station import StationStatus
-from src.models.schemas.user import UserUpdate
+from src.schemas.user import UserUpdate
 from src.services.base import ForbiddenError, ResourceNotFoundError
 from src.services.user import UserService
 

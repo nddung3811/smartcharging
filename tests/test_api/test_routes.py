@@ -49,6 +49,22 @@ async def test_strategy_comparison_requires_authentication(client):
     assert response.status_code == 401
 
 
+@pytest.mark.asyncio
+async def test_legacy_scheduling_mutation_routes_are_not_registered(client) -> None:
+    identifier = "00000000-0000-0000-0000-000000000000"
+
+    responses = (
+        await client.post(f"/api/v1/charging-requests/{identifier}/optimize"),
+        await client.post(
+            f"/api/v1/charging-schedules/{identifier}/confirm",
+            json={"station_id": None},
+        ),
+        await client.post("/api/v1/optimization/run"),
+    )
+
+    assert [response.status_code for response in responses] == [404, 404, 404]
+
+
 def test_chat_location_accepts_map_point_without_accuracy():
     payload = ChatRequest.model_validate(
         {

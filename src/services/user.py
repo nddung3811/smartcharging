@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.security import verify_password
 from src.db.models.station import ChargingStation, StationStatus
 from src.db.models.user import User
-from src.models.schemas.user import UserAdminUpdate, UserCreate, UserUpdate
 from src.repositories.user import UserRepository
+from src.schemas.user import UserAdminUpdate, UserCreate, UserUpdate
 from src.services.base import (
     ConflictError,
     ForbiddenError,

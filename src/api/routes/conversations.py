@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession
-from src.models.schemas.conversation import (
+from src.schemas.conversation import (
     ConversationCreate,
     ConversationMessageCreate,
     ConversationMessageResponse,

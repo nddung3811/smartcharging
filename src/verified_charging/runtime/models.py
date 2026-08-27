@@ -38,24 +38,6 @@ class GuaranteeStatus(StrEnum):
     NONE = "NONE"
 
 
-class RuntimeFailureCode(StrEnum):
-    STALE_SEQUENCE = "STALE_SEQUENCE"
-    SEQUENCE_GAP = "SEQUENCE_GAP"
-    NON_MONOTONIC_TIME = "NON_MONOTONIC_TIME"
-    OBSERVATION_MISMATCH = "OBSERVATION_MISMATCH"
-    UNKNOWN_REQUEST = "UNKNOWN_REQUEST"
-    DUPLICATE_REQUEST = "DUPLICATE_REQUEST"
-    UNKNOWN_CHARGER = "UNKNOWN_CHARGER"
-    STATION_MISMATCH = "STATION_MISMATCH"
-    INVALID_PHASE = "INVALID_PHASE"
-    INVALID_CHARGER_STATUS = "INVALID_CHARGER_STATUS"
-    CHARGER_OCCUPIED = "CHARGER_OCCUPIED"
-    CHARGER_UNAVAILABLE = "CHARGER_UNAVAILABLE"
-    CONNECTOR_MISMATCH = "CONNECTOR_MISMATCH"
-    WRONG_SOURCE_CHARGER = "WRONG_SOURCE_CHARGER"
-    INVALID_SESSION_DATA = "INVALID_SESSION_DATA"
-
-
 @dataclass(frozen=True, slots=True)
 class RollingOptimizationConfig:
     slot_minutes: int
@@ -86,12 +68,6 @@ class RuntimeSession:
     phase: RuntimePhase
     service_status: ServiceStatus
     charger_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class RuntimeObservation:
-    observed_minute: int
-    remaining_energy_kwh_by_request: dict[str, float]
 
 
 @dataclass(frozen=True, slots=True)

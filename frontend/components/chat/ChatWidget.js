@@ -15,49 +15,25 @@ const suggestions = [
   "Cho tôi xem lịch sạc hiện tại",
 ];
 
-function proposalIsActive(schedule) {
-  if (schedule?.status !== "proposed") return false;
-  const fallback = new Date(schedule.created_at).getTime() + 180_000;
-  return new Date(schedule.proposal_expires_at || fallback) > new Date();
-}
-
 export function ChatWidget({ open, conversationId, onClose }) {
   const router = useRouter();
   const { user } = useAuth();
   const [input, setInput] = useState("");
   const [conversations, setConversations] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
-  const [cancelledScheduleIds, setCancelledScheduleIds] = useState([]);
-  const [cancellingScheduleId, setCancellingScheduleId] = useState(null);
-  const [proposalError, setProposalError] = useState("");
-  const [scheduleById, setScheduleById] = useState({});
   const bottomRef = useRef(null);
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), []);
-  const refreshSchedules = useCallback(async () => {
-    const items = await api.mySchedules().catch(() => []);
-    setScheduleById(Object.fromEntries(items.map((item) => [item.id, item])));
-    return items;
-  }, []);
   const chat = useChatStream({
-    onCompleted: async (data) => {
+    onCompleted: (data) => {
       refresh();
       window.dispatchEvent(new Event("smartcharging:notifications-refresh"));
-      if (data.charging_schedule_id) {
-        const schedules = await refreshSchedules();
-        const schedule = schedules.find((item) => item.id === data.charging_schedule_id);
-        if (proposalIsActive(schedule)) {
-          localStorage.setItem("smartcharging:selected-schedule", JSON.stringify(schedule));
-          localStorage.removeItem("smartcharging:agent-stations");
-          window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule } }));
-        }
-      } else if (data.verified_offers?.length) {
+      if (data.verified_offers?.length) {
         const selection = {
           stationIds: data.station_ids || data.verified_offers.map((item) => item.station_id),
           focusId: data.station_focus_id || data.verified_offers[0].station_id,
           verifiedOffers: data.verified_offers,
           conversationId: data.conversation_id || chat.conversationId,
         };
-        localStorage.removeItem("smartcharging:selected-schedule");
         localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
         window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
       } else if (data.station_ids?.length) {
@@ -77,9 +53,8 @@ export function ChatWidget({ open, conversationId, onClose }) {
   useEffect(() => {
     if (!open) return;
     refresh();
-    refreshSchedules();
     if (conversationId && conversationId !== chat.conversationId) selectConversation(conversationId).catch(() => {});
-  }, [chat.conversationId, conversationId, open, refresh, refreshSchedules, selectConversation]);
+  }, [chat.conversationId, conversationId, open, refresh, selectConversation]);
 
   useEffect(() => {
     setPreferredStationId(user?.preferred_station_id || "");
@@ -166,47 +141,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
     chat.send(value);
   }
 
-  async function showOnMap(scheduleId) {
-    try {
-      const schedules = await refreshSchedules();
-      const schedule = schedules.find((item) => item.id === scheduleId);
-      if (proposalIsActive(schedule)) {
-        localStorage.setItem("smartcharging:selected-schedule", JSON.stringify(schedule));
-        window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule } }));
-      } else {
-        throw new Error("Đề xuất này đã được xác nhận hoặc đã quá hạn.");
-      }
-      setProposalError("");
-      onClose();
-      router.push(`/dashboard?proposal=${encodeURIComponent(scheduleId)}`);
-    } catch (actionError) {
-      setProposalError(actionError.message || "Không thể mở đề xuất này.");
-    }
-  }
-
-  async function cancelProposal(scheduleId) {
-    setCancellingScheduleId(scheduleId);
-    setProposalError("");
-    try {
-      const schedules = await api.mySchedules();
-      const schedule = schedules.find((item) => item.id === scheduleId);
-      if (!schedule?.request_id) throw new Error("Không tìm thấy đề xuất cần hủy.");
-      await api.cancelRequest(schedule.request_id);
-      setCancelledScheduleIds((current) => [...current, scheduleId]);
-      setScheduleById((current) => ({
-        ...current,
-        [scheduleId]: { ...current[scheduleId], status: "cancelled" },
-      }));
-      localStorage.removeItem("smartcharging:selected-schedule");
-      window.dispatchEvent(new CustomEvent("smartcharging:schedule-selected", { detail: { schedule: null } }));
-      window.dispatchEvent(new Event("smartcharging:notifications-refresh"));
-    } catch (actionError) {
-      setProposalError(actionError.message || "Không thể hủy đề xuất.");
-    } finally {
-      setCancellingScheduleId(null);
-    }
-  }
-
   function highlightStations(stationIds, focusId = null, navigate = false, verifiedOffers = []) {
     const selection = {
       stationIds,
@@ -214,7 +148,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
       verifiedOffers,
       conversationId: chat.conversationId,
     };
-    localStorage.removeItem("smartcharging:selected-schedule");
     localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
     window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
     if (navigate) {
@@ -230,11 +163,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
       detail: { stationIds: [], focusId: null },
     }));
     onClose();
-  }
-
-  function isActionableProposal(scheduleId) {
-    const schedule = scheduleById[scheduleId];
-    return proposalIsActive(schedule);
   }
 
   if (!open) return null;
@@ -257,10 +185,9 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
-        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.chargingScheduleId && isActionableProposal(message.chargingScheduleId) && !cancelledScheduleIds.includes(message.chargingScheduleId) && <div className="proposal-chat-actions"><button className="map-proposal-button" type="button" onClick={() => showOnMap(message.chargingScheduleId)}>Xem đề xuất trên bản đồ</button><button className="map-proposal-button danger" type="button" disabled={cancellingScheduleId === message.chargingScheduleId} onClick={() => cancelProposal(message.chargingScheduleId)}>{cancellingScheduleId === message.chargingScheduleId ? "Đang hủy…" : "Hủy đề xuất"}</button></div>}{message.chargingScheduleId && cancelledScheduleIds.includes(message.chargingScheduleId) && <small className="message-success">Đề xuất đã được hủy.</small>}{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [])}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
+        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [])}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
-        {proposalError && <div className="alert alert-error">{proposalError}</div>}
         {chat.streamError && <div className="alert alert-error">{chat.streamError}</div>}
         <div ref={bottomRef} />
       </div>

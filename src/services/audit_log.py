@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.audit_log import AuditLog
-from src.models.schemas.audit_log import AuditLogCreate
 from src.repositories.audit_log import AuditLogRepository
+from src.schemas.audit_log import AuditLogCreate
 from src.services.base import transaction
 
 

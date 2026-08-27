@@ -16,16 +16,16 @@ from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.notification import NotificationType
 from src.db.models.vehicle import Vehicle
-from src.models.schemas.approval_request import ApprovalDecision, ApprovalRequestCreate
-from src.models.schemas.audit_log import AuditLogCreate
-from src.models.schemas.charging_session import ChargingSessionUpdate, UnplugRequest
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.approval_request import ApprovalRequestRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.telemetry import GridTelemetryRepository
 from src.repositories.user import UserRepository
+from src.schemas.approval_request import ApprovalDecision, ApprovalRequestCreate
+from src.schemas.audit_log import AuditLogCreate
+from src.schemas.charging_session import ChargingSessionUpdate, UnplugRequest
+from src.schemas.notification import NotificationCreate
 from src.services.audit_log import AuditLogService
 from src.services.base import (
     BusinessRuleError,
@@ -36,6 +36,10 @@ from src.services.base import (
 )
 from src.services.charging_session import ChargingSessionService
 from src.services.notification import NotificationService
+from src.services.verified_decision import (
+    VerifiedAcceptanceSource,
+    VerifiedDecisionService,
+)
 
 EXECUTABLE_SESSION_ACTIONS = {
     ApprovalActionType.REDUCE_POWER,
@@ -368,9 +372,8 @@ class ApprovalRequestService:
     async def _execute_reschedule(self, approval: ApprovalRequest) -> None:
         """Pause the live session, update its request, and produce a new schedule."""
 
-        from src.models.schemas.charging_request import ChargingRequestUpdate
+        from src.schemas.charging_request import ChargingRequestUpdate
         from src.services.charging_request import ChargingRequestService
-        from src.services.smart_charging import SmartChargingService
 
         if approval.charging_session_id is None:
             raise BusinessRuleError("A charging session is required for reschedule")
@@ -482,10 +485,17 @@ class ApprovalRequestService:
         actor = await self.users.get_active_by_id(approval.user_id)
         if actor is None:
             raise ResourceNotFoundError("Active user not found")
-        await SmartChargingService(self.session).optimize_request(
-            charging_request.id,
+        verified = VerifiedDecisionService(self.session)
+        _, _, offers = await verified.recommend(charging_request.id, actor)
+        if not offers:
+            raise InvalidStateError(
+                "Approved reschedule produced no verified charging offer"
+            )
+        await verified.accept(
+            offers[0].id,
             actor,
-            idempotency_key=f"approval:{approval.id}",
+            acceptance_source=VerifiedAcceptanceSource.APPROVED_RESCHEDULE,
+            approval_reference=approval.id,
         )
         executed_at = utc_now()
         await self.approvals.mark_executed(approval, executed_at)

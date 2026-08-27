@@ -12,7 +12,6 @@ from src.agents.tools.charging_request import (
 )
 from src.agents.tools.schedule import (
     get_charging_schedule,
-    optimize_charging_request,
     recommend_verified_charging_request,
 )
 from src.agents.tools.session import get_active_charging_session
@@ -29,7 +28,6 @@ ALL_TOOLS = [
     get_charging_request,
     list_updatable_charging_requests,
     update_charging_request,
-    optimize_charging_request,
     recommend_verified_charging_request,
     get_charging_schedule,
     cancel_charging_request,
@@ -55,7 +53,6 @@ __all__ = [
     "get_charging_schedule",
     "get_vehicle",
     "list_user_vehicles",
-    "optimize_charging_request",
     "recommend_verified_charging_request",
     "reject_action",
     "update_charging_request",

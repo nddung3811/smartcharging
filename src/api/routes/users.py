@@ -4,7 +4,7 @@ from fastapi import APIRouter, status
 
 from src.api.deps import AdminUser, CurrentUser, DatabaseSession
 from src.core.security import hash_password
-from src.models.schemas.user import (
+from src.schemas.user import (
     UserAdminUpdate,
     UserCreate,
     UserResponse,

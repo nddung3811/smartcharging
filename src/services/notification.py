@@ -3,9 +3,9 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.notification import Notification
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.notification import NotificationRepository
 from src.repositories.user import UserRepository
+from src.schemas.notification import NotificationCreate
 from src.services.base import ResourceNotFoundError, transaction, utc_now
 
 

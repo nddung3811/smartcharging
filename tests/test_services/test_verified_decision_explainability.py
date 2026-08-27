@@ -6,8 +6,12 @@ from types import SimpleNamespace
 import pytest
 
 from src.db.models.verified_decision import VerifiedOffer
-from src.models.schemas.verified_decision import VerifiedOfferResponse
-from src.services.verified_decision import VerifiedDecisionService
+from src.schemas.verified_decision import VerifiedOfferResponse
+from src.services.base import BusinessRuleError
+from src.services.verified_decision import (
+    VerifiedAcceptanceSource,
+    VerifiedDecisionService,
+)
 
 
 def _offer(
@@ -178,6 +182,30 @@ def test_required_station_is_grounded_as_hard_solver_constraint() -> None:
         )
         == f"recommend charging; must use station {required_station_id}"
     )
+
+
+@pytest.mark.asyncio
+async def test_approved_reschedule_acceptance_requires_approval_reference() -> None:
+    service = VerifiedDecisionService(SimpleNamespace())
+
+    with pytest.raises(BusinessRuleError, match="approval reference"):
+        await service.accept(
+            uuid.uuid4(),
+            SimpleNamespace(),
+            acceptance_source=VerifiedAcceptanceSource.APPROVED_RESCHEDULE,
+        )
+
+
+@pytest.mark.asyncio
+async def test_user_acceptance_rejects_unrelated_approval_reference() -> None:
+    service = VerifiedDecisionService(SimpleNamespace())
+
+    with pytest.raises(BusinessRuleError, match="only valid"):
+        await service.accept(
+            uuid.uuid4(),
+            SimpleNamespace(),
+            approval_reference=uuid.uuid4(),
+        )
 
 
 @pytest.mark.asyncio

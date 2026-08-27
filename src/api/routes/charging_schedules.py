@@ -3,14 +3,9 @@ import uuid
 from fastapi import APIRouter
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.charging_schedule import (
-    ChargingScheduleConfirm,
-    ChargingScheduleResponse,
-)
-from src.models.schemas.charging_session import ChargingSessionResponse
 from src.repositories.charging_schedule import ChargingScheduleRepository
+from src.schemas.charging_schedule import ChargingScheduleResponse
 from src.services.charging_schedule import ChargingScheduleService
-from src.services.smart_charging import SmartChargingService
 
 router = APIRouter(prefix="/charging-schedules", tags=["Charging Schedules"])
 
@@ -23,26 +18,6 @@ async def list_my_schedules(
     await ChargingScheduleService(db).expire_proposals()
     schedules = await ChargingScheduleRepository(db).list_for_user(current_user.id)
     return [ChargingScheduleResponse.model_validate(item) for item in schedules]
-
-
-@router.post("/{schedule_id}/confirm")
-async def confirm_schedule(
-    schedule_id: uuid.UUID,
-    payload: ChargingScheduleConfirm,
-    db: DatabaseSession,
-    current_user: CurrentUser,
-):
-    schedule, session = await SmartChargingService(db).confirm_schedule(
-        schedule_id,
-        current_user,
-        station_id=payload.station_id,
-    )
-    return {
-        "schedule": ChargingScheduleResponse.model_validate(schedule),
-        "session": ChargingSessionResponse.model_validate(session),
-    }
-
-
 @router.get("", response_model=list[ChargingScheduleResponse])
 async def list_schedule_queue(
     db: DatabaseSession,

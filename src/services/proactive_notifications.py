@@ -8,8 +8,8 @@ from src.db.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.notification import NotificationType
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.charging_session import ChargingSessionRepository
+from src.schemas.notification import NotificationCreate
 from src.services.base import utc_now
 from src.services.notification import NotificationService
 

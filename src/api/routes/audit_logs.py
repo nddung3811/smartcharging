@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Query
 
 from src.api.deps import AdminUser, DatabaseSession
-from src.models.schemas.audit_log import AuditLogResponse
+from src.schemas.audit_log import AuditLogResponse
 from src.services.audit_log import AuditLogService
 
 router = APIRouter(prefix="/audit-logs", tags=["Audit Logs"])

@@ -28,7 +28,7 @@ SmartCharging giải quyết bài toán nhiều chủ xe cùng cần sạc trong
 | Actor | Khả năng hiện có | Điểm vào chính |
 |---|---|---|
 | Resident | Auth/profile, quản lý xe, bản đồ trạm, chat, request/offer/schedule/session, chốt offer, notification, approval | `frontend/app/dashboard`, `frontend/app/chat`, `frontend/app/notifications` |
-| Operator | Quản lý trạm/trụ, xem lịch/phiên/telemetry, fleet optimization, so sánh chiến lược | `frontend/app/operator` |
+| Operator | Quản lý trạm/trụ, xem lịch/phiên/telemetry và so sánh chiến lược verified | `frontend/app/operator` |
 | Admin | Quản lý user/role, catalog và audit log | `frontend/app/admin`, catalog APIs |
 | AI Agent | Phân loại intent, trích xuất dữ liệu, hỏi thiếu trường, gọi typed tool, diễn đạt evidence | `src/agents/` |
 | System worker | Expire proposal, kích hoạt/tick session, mô phỏng tải, overload/HITL, notification | `src/api/lifespan.py` |
@@ -169,11 +169,10 @@ Route → Dependency/Auth → Service → Repository → PostgreSQL
 | Auth/user | `/auth`, `/users` | `AuthService`, `UserService` |
 | Vehicle/catalog | `/vehicles`, `/vehicle-models`, `/charger-types` | `VehicleService`, `CatalogService` |
 | Station/charger | `/stations`, `/chargers` | `StationService`, `ChargerService` |
-| Request/schedule | `/charging-requests`, `/charging-schedules` | `ChargingRequestService`, `SmartChargingService` |
-| Verified decision | `/verified-decisions` | `VerifiedDecisionService` |
+| Request/schedule | `/charging-requests`, `/charging-schedules` | `ChargingRequestService`, `ChargingScheduleService` (read/lifecycle) |
+| Verified decision | `/verified-decisions` | `VerifiedDecisionService` (recommend/revalidate/commit) |
 | Session/billing | `/charging-sessions` | `ChargingSessionService`, `BillingService` |
 | Telemetry | `/telemetry` | `TelemetryService` |
-| Fleet | `/optimization/run` | `FleetOptimizationService` |
 | Approval | `/approvals` | `ApprovalRequestService` |
 | Chat/conversation | `/chat`, `/conversations` | LangGraph, `ConversationService` |
 | Notification/audit | `/notifications`, `/audit-logs` | notification/audit services |
@@ -507,8 +506,9 @@ Source repository không chứa bước release cuối của deployment reposito
 - App/API: `src/api/main.py`, `src/api/router.py`, `src/api/routes/`
 - Agent: `src/agents/graph.py`, `src/agents/nodes.py`, `src/agents/tools/`
 - Verified service: `src/services/verified_decision.py`
-- Snapshot adapter: `src/integrations/verified_charging/state.py`
-- M3/M4: `src/verified_charging/network_offers/`, `src/verified_charging/agents/m4/`
+- Snapshot adapter: `src/integrations/state.py`
+- M3 network engine: `src/verified_charging/network_offers/`
+- M4 verified decision agent: `src/verified_decision_agent/`
 - Solver/verifier: `src/verified_charging/optimization/`, `src/verified_charging/runtime/`
 - Session/telemetry: `src/services/charging_session.py`, `src/services/telemetry.py`
 - ORM/migration: `src/db/models/`, `migrations/versions/`

@@ -3,11 +3,60 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import replace
 
-from src.verified_charging.domain.charging import ChargerStatus
+from src.verified_charging.domain.charging import Charger, ChargerStatus, ConnectorType, Station
 from src.verified_charging.optimization.contracts import ChargingSlice, SessionAssignment
 from src.verified_charging.runtime.adapter import build_rolling_view
-from src.verified_charging.runtime.models import ReferencePlan, RuntimePhase, ServiceStatus
-from tests.test_verified_charging.test_runtime.test_transitions import _state
+from src.verified_charging.runtime.models import (
+    GuaranteeStatus,
+    PlanSource,
+    ReferencePlan,
+    RollingOptimizationConfig,
+    RuntimePhase,
+    RuntimeSession,
+    ServiceStatus,
+    StationRuntimeState,
+)
+
+
+def _state(
+    *,
+    phase: RuntimePhase = RuntimePhase.WAITING,
+    service: ServiceStatus = ServiceStatus.PROTECTED,
+    charger_id: str | None = None,
+    remaining: float = 5.0,
+) -> StationRuntimeState:
+    station = Station(
+        "s",
+        100.0,
+        [
+            Charger("c1", ConnectorType.CCS2, 60.0),
+            Charger("c2", ConnectorType.CCS2, 60.0),
+        ],
+    )
+    session = RuntimeSession(
+        "r",
+        "s",
+        ConnectorType.CCS2,
+        0,
+        60,
+        None,
+        remaining,
+        60.0,
+        phase,
+        service,
+        charger_id,
+    )
+    return StationRuntimeState(
+        0,
+        station,
+        (session,),
+        ReferencePlan.empty(),
+        PlanSource.NONE,
+        GuaranteeStatus.NONE,
+        (),
+        0,
+        RollingOptimizationConfig(15, 60),
+    )
 
 
 def test_solver_complete_view_copies_station_chargers_and_connected_lock() -> None:

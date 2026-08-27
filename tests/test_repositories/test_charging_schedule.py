@@ -24,6 +24,20 @@ async def test_current_schedule_query_is_scoped_to_user_and_non_terminal() -> No
 
 
 @pytest.mark.asyncio
+async def test_repository_rejects_schedule_without_verified_m3_provenance() -> None:
+    repository = ChargingScheduleRepository(MagicMock())
+
+    with pytest.raises(ValueError, match="verified M3 provenance"):
+        await repository.create(
+            {
+                "status": "proposed",
+                "optimization_method": "heuristic_cheapest_first",
+                "optimization_reason": {"slot_count": 1},
+            }
+        )
+
+
+@pytest.mark.asyncio
 async def test_current_schedule_list_excludes_expired_non_active_schedules() -> None:
     session = AsyncMock()
     scalar_result = MagicMock()

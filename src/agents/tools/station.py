@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
 from src.db.models.charger import ConnectorStatus
-from src.models.schemas.station import StationResponse
+from src.schemas.station import StationResponse
 from src.services.base import ResourceNotFoundError
 from src.services.station import StationService
 
