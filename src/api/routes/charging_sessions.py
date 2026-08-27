@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
 from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.user import User
-from src.models.schemas.charging_session import (
+from src.schemas.charging_session import (
     ChargingSessionResponse,
     ChargingSessionUpdate,
     LiveChargingSummary,

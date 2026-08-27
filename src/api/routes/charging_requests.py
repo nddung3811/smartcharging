@@ -3,15 +3,13 @@ import uuid
 from fastapi import APIRouter, Header, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.charging_request import (
+from src.schemas.charging_request import (
     ChargingRequestCreate,
     ChargingRequestResponse,
     ChargingRequestStatusUpdate,
     ChargingRequestUpdate,
 )
-from src.models.schemas.charging_schedule import ChargingScheduleResponse
 from src.services.charging_request import ChargingRequestService
-from src.services.smart_charging import SmartChargingService
 
 router = APIRouter(prefix="/charging-requests", tags=["Charging Requests"])
 
@@ -95,23 +93,3 @@ async def update_request_status(
 ) -> ChargingRequestResponse:
     request = await ChargingRequestService(db).transition(request_id, payload.status)
     return ChargingRequestResponse.model_validate(request)
-
-
-@router.post("/{request_id}/optimize", response_model=ChargingScheduleResponse)
-async def optimize_request(
-    request_id: uuid.UUID,
-    db: DatabaseSession,
-    current_user: CurrentUser,
-    idempotency_key: str | None = Header(
-        default=None,
-        alias="Idempotency-Key",
-        min_length=1,
-        max_length=100,
-    ),
-) -> ChargingScheduleResponse:
-    schedule = await SmartChargingService(db).optimize_request(
-        request_id,
-        current_user,
-        idempotency_key=idempotency_key,
-    )
-    return ChargingScheduleResponse.model_validate(schedule)

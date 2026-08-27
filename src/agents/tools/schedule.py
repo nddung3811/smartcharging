@@ -10,49 +10,16 @@ from src.agents.tools._common import run_tool, success
 from src.db.models.charger import Charger, ChargerConnector
 from src.db.models.station import ChargingStation
 from src.db.models.vehicle import Vehicle
-from src.models.schemas.charging_schedule import ChargingScheduleResponse
-from src.models.schemas.charging_session import ChargingSessionResponse
-from src.models.schemas.verified_decision import VerifiedOfferResponse
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.user import UserRepository
+from src.schemas.charging_schedule import ChargingScheduleResponse
+from src.schemas.charging_session import ChargingSessionResponse
+from src.schemas.verified_decision import VerifiedOfferResponse
 from src.services.base import ResourceNotFoundError, utc_now
 from src.services.billing import BillingService
 from src.services.charging_request import ChargingRequestService
-from src.services.smart_charging import SmartChargingService
 from src.services.verified_decision import VerifiedDecisionService
-
-
-@tool
-async def optimize_charging_request(
-    charging_request_id: UUID,
-    idempotency_key: str | None = None,
-    *,
-    user_id: Annotated[UUID, InjectedToolArg],
-    db: Annotated[AsyncSession, InjectedToolArg],
-) -> dict[str, Any]:
-    """Gọi Smart Charging Service để tạo lịch tối ưu cho yêu cầu sạc.
-
-    Args:
-        charging_request_id: ID yêu cầu sạc cần tối ưu.
-        idempotency_key: Khóa chống tạo trùng khi retry, nếu có.
-    """
-
-    async def operation() -> dict[str, Any]:
-        current_user = await UserRepository(db).get_active_by_id(user_id)
-        if current_user is None:
-            raise ResourceNotFoundError("Active user not found")
-        schedule = await SmartChargingService(db).optimize_request(
-            charging_request_id,
-            current_user,
-            idempotency_key=idempotency_key,
-        )
-        payload = ChargingScheduleResponse.model_validate(schedule).model_dump(mode="json")
-        active_session = await ChargingSessionRepository(db).get_active_by_schedule(schedule.id)
-        payload["active_session"] = await _serialize_active_session(active_session, db)
-        return success(payload)
-
-    return await run_tool(operation)
 
 
 @tool
@@ -63,7 +30,7 @@ async def recommend_verified_charging_request(
     user_id: Annotated[UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],
 ) -> dict[str, Any]:
-    """Tạo các offer đã được Mapbox + solver M3/M4 xác minh, chưa tự đặt chỗ."""
+    """Tạo offer từ M3 solver/verifier qua policy M4, chưa tự đặt chỗ."""
 
     async def operation() -> dict[str, Any]:
         current_user = await UserRepository(db).get_active_by_id(user_id)

@@ -1,4 +1,4 @@
-"""Application service composing develop's platform with developer1's M3/M4 core."""
+"""Compose application state, the verified decision agent and the M3 engine."""
 
 from __future__ import annotations
 
@@ -16,14 +16,18 @@ from sqlalchemy.orm import selectinload
 from src.core.config import settings
 from src.db.models.charger import Charger, ChargerConnector
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
-from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
+from src.db.models.charging_schedule import (
+    VERIFIED_OPTIMIZATION_METHOD,
+    ChargingSchedule,
+    ChargingScheduleStatus,
+)
 from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
-from src.integrations.verified_charging.economics import VerifiedEconomicsAdapter
-from src.integrations.verified_charging.state import (
+from src.integrations.economics import VerifiedEconomicsAdapter
+from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
     SingleSnapshotStateProvider,
     SnapshotBundle,
@@ -42,33 +46,6 @@ from src.services.base import (
     transaction,
     utc_now,
 )
-from src.verified_charging.agents.m4.contracts import (
-    AgentWorkingState,
-    ConstraintStrength,
-    EvidenceKind,
-    EvidenceRef,
-    GroundedConstraint,
-    OfferIdentity,
-    PendingOffer,
-)
-from src.verified_charging.agents.m4.conversation import (
-    ConversationAgent,
-    ConversationOutcomeKind,
-    ConversationTurnInput,
-)
-from src.verified_charging.agents.m4.grounding import (
-    GroundingProposal,
-    IntentKind,
-    ProposedConstraint,
-    ProposedStationMention,
-)
-from src.verified_charging.agents.m4.provider import GroundingRequest
-from src.verified_charging.agents.m4.recommendation import RecommendationSettings
-from src.verified_charging.agents.m4.recommendation_flow import (
-    RecommendationAgent,
-    RecommendationOutcomeKind,
-    RecommendationTurnInput,
-)
 from src.verified_charging.domain.charging import ConnectorType
 from src.verified_charging.economics.models import EconomicComparisonContext
 from src.verified_charging.economics.ranking import rank_verified_offers_by_cost
@@ -77,6 +54,33 @@ from src.verified_charging.network_offers.contracts import (
     OfferStatus,
 )
 from src.verified_charging.network_offers.coordinator import recommend_initial_network
+from src.verified_decision_agent.contracts import (
+    AgentWorkingState,
+    ConstraintStrength,
+    EvidenceKind,
+    EvidenceRef,
+    GroundedConstraint,
+    OfferIdentity,
+    PendingOffer,
+)
+from src.verified_decision_agent.conversation import (
+    ConversationAgent,
+    ConversationOutcomeKind,
+    ConversationTurnInput,
+)
+from src.verified_decision_agent.grounding import (
+    GroundingProposal,
+    IntentKind,
+    ProposedConstraint,
+    ProposedStationMention,
+)
+from src.verified_decision_agent.provider import GroundingRequest
+from src.verified_decision_agent.recommendation import RecommendationSettings
+from src.verified_decision_agent.recommendation_flow import (
+    RecommendationAgent,
+    RecommendationOutcomeKind,
+    RecommendationTurnInput,
+)
 
 
 class _DatabaseGroundingProvider:
@@ -88,6 +92,13 @@ class _DatabaseGroundingProvider:
     def propose_grounding(self, request: GroundingRequest) -> GroundingProposal:
         del request
         return self._proposal
+
+
+class VerifiedAcceptanceSource(str, enum.Enum):
+    """Authenticated authority that requested a verified schedule commit."""
+
+    USER_ACCEPTANCE = "authenticated_user_acceptance"
+    APPROVED_RESCHEDULE = "approved_reschedule"
 
 
 class VerifiedDecisionService:
@@ -543,8 +554,22 @@ class VerifiedDecisionService:
         }
 
     async def accept(
-        self, offer_id: uuid.UUID, actor: User
+        self,
+        offer_id: uuid.UUID,
+        actor: User,
+        *,
+        acceptance_source: VerifiedAcceptanceSource = VerifiedAcceptanceSource.USER_ACCEPTANCE,
+        approval_reference: uuid.UUID | None = None,
     ) -> tuple[VerifiedOffer, VerifiedActionProposal, ChargingSchedule]:
+        if acceptance_source is VerifiedAcceptanceSource.APPROVED_RESCHEDULE:
+            if approval_reference is None:
+                raise BusinessRuleError(
+                    "Approved reschedule acceptance requires an approval reference"
+                )
+        elif approval_reference is not None:
+            raise BusinessRuleError(
+                "An approval reference is only valid for an approved reschedule"
+            )
         async with transaction(self.session):
             offer = await self.session.scalar(
                 select(VerifiedOffer).where(VerifiedOffer.id == offer_id).with_for_update()
@@ -642,7 +667,10 @@ class VerifiedDecisionService:
             proposal.proposal_payload = {
                 "action_proposal": _json_value(turn.action_proposal),
                 "schedule_id": str(schedule.id),
-                "approval_source": "authenticated_user_acceptance",
+                "approval_source": acceptance_source.value,
+                "approval_reference": (
+                    str(approval_reference) if approval_reference is not None else None
+                ),
             }
             self.session.add(proposal)
             offer.status = "accepted"
@@ -695,7 +723,7 @@ class VerifiedDecisionService:
                 ),
                 "expected_cost": offer.user_energy_fee,
                 "status": ChargingScheduleStatus.CONFIRMED,
-                "optimization_method": "verified_m3",
+                "optimization_method": VERIFIED_OPTIMIZATION_METHOD,
                 "optimization_reason": {
                     "offer_id": str(offer.id),
                     "source_version": action.source_sequence_or_version,

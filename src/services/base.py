@@ -1,9 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from math import ceil
-from typing import Generic, TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,39 +57,6 @@ class RevalidationRequiredError(ServiceError):
     """Fresh authoritative state no longer supports an accepted offer."""
 
     code = "revalidation_required"
-
-
-ItemT = TypeVar("ItemT")
-
-
-@dataclass(frozen=True)
-class PageResult(Generic[ItemT]):
-    items: list[ItemT]
-    total: int
-    page: int
-    page_size: int
-    pages: int
-
-
-def build_page(
-    items: list[ItemT],
-    total: int,
-    page: int,
-    page_size: int,
-) -> PageResult[ItemT]:
-    return PageResult(
-        items=items,
-        total=total,
-        page=page,
-        page_size=page_size,
-        pages=ceil(total / page_size) if total else 0,
-    )
-
-
-def pagination_offset(page: int, page_size: int) -> int:
-    if page < 1 or page_size < 1:
-        raise BusinessRuleError("page and page_size must be positive")
-    return (page - 1) * page_size
 
 
 @asynccontextmanager

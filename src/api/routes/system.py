@@ -12,11 +12,11 @@ from src.agents.schemas import ApprovalResume
 from src.api.deps import CurrentUser, DatabaseSession
 from src.core.database import AsyncSessionLocal
 from src.db.models.conversation import MessageRole
-from src.models.schemas.conversation import (
+from src.repositories.approval_request import ApprovalRequestRepository
+from src.schemas.conversation import (
     ConversationCreate,
     ConversationMessageCreate,
 )
-from src.repositories.approval_request import ApprovalRequestRepository
 from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
 from src.streaming.chat import stream_chat_events

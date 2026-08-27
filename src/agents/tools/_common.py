@@ -4,13 +4,6 @@ from typing import Any, TypeVar, Union
 
 from pydantic import BaseModel, ValidationError
 
-from src.optimization.exceptions import (
-    ConstraintViolationError,
-    InfeasibleScheduleError,
-    InvalidOptimizationInputError,
-    MissingTariffError,
-    OptimizationError,
-)
 from src.services.base import ServiceError
 
 ResultT = TypeVar("ResultT")
@@ -47,33 +40,6 @@ def failure(exc: Exception) -> dict[str, Any]:
         return {
             "ok": False,
             "error": {"code": "validation_error", "message": str(exc)},
-        }
-    if isinstance(exc, InfeasibleScheduleError):
-        return {
-            "ok": False,
-            "error": {"code": "infeasible_schedule", "message": str(exc)},
-        }
-    if isinstance(exc, (InvalidOptimizationInputError, MissingTariffError)):
-        return {
-            "ok": False,
-            "error": {
-                "code": getattr(exc, "detail_code", None) or "invalid_optimization_input",
-                "category": "invalid_optimization_input",
-                "message": str(exc),
-            },
-        }
-    if isinstance(exc, ConstraintViolationError):
-        return {
-            "ok": False,
-            "error": {
-                "code": "optimizer_constraint_violation",
-                "message": str(exc),
-            },
-        }
-    if isinstance(exc, OptimizationError):
-        return {
-            "ok": False,
-            "error": {"code": "optimization_error", "message": str(exc)},
         }
     return {
         "ok": False,

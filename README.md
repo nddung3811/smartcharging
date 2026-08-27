@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
 | Web | Next.js 15, React 18, Mapbox GL JS |
 | API | FastAPI, Pydantic, JWT, SSE |
 | Agent | LangGraph, LangChain, OpenAI-compatible chat model |
-| Nghiệp vụ | Service/Repository pattern, P-036 M3/M4 verified optimizer (CVXPY + HiGHS) |
+| Nghiệp vụ | Service/Repository pattern, M3 verified optimizer (CVXPY + HiGHS) và M4 decision agent |
 | Dữ liệu | PostgreSQL 17, SQLAlchemy, Alembic, LangGraph Postgres checkpointer |
 | Kiểm thử | pytest, pytest-asyncio, Vitest, Playwright, ESLint, Ruff |
 | Triển khai | Docker Compose, multi-stage Docker build, GitHub Actions CI và deployment mirror |

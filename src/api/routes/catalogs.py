@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, status
 
 from src.api.deps import AdminUser, CurrentUser, DatabaseSession, OperatorUser
-from src.models.schemas.catalog import (
+from src.schemas.catalog import (
     CatalogStatusUpdate,
     ChargerTypeCreate,
     ChargerTypeResponse,

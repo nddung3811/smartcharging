@@ -11,7 +11,7 @@ from src.agents.graph import workflow
 from src.core.config import settings
 from src.core.database import AsyncSessionLocal, engine
 from src.db.models.charging_session import ChargingSessionStatus
-from src.models.schemas.charging_session import SessionTickRequest
+from src.schemas.charging_session import SessionTickRequest
 from src.services.base import utc_now
 from src.services.charging_schedule import ChargingScheduleService
 from src.services.charging_session import ChargingSessionService

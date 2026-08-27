@@ -1,5 +1,7 @@
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_schedule import (
+    VERIFIED_OPTIMIZATION_METHOD,
     ChargingSchedule,
     ChargingScheduleStatus,
 )
@@ -17,6 +20,23 @@ from src.repositories.base import BaseRepository
 class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(ChargingSchedule, session)
+
+    async def create(self, values: Mapping[str, Any]) -> ChargingSchedule:
+        """Persist only a confirmed schedule carrying verified M3 provenance."""
+
+        reason = values.get("optimization_reason")
+        has_provenance = isinstance(reason, dict) and all(
+            reason.get(key) for key in ("offer_id", "allocation_fingerprint", "solver")
+        )
+        if (
+            values.get("status") != ChargingScheduleStatus.CONFIRMED
+            or values.get("optimization_method") != VERIFIED_OPTIMIZATION_METHOD
+            or not has_provenance
+        ):
+            raise ValueError(
+                "Charging schedules must be confirmed and carry verified M3 provenance"
+            )
+        return await super().create(values)
 
     async def get_with_slots(
         self,

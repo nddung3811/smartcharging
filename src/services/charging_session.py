@@ -15,19 +15,19 @@ from src.db.models.notification import NotificationType
 from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS, PricingPolicy
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
-from src.models.schemas.charging_session import (
-    ChargingSessionUpdate,
-    PlugInRequest,
-    SessionTickRequest,
-    UnplugRequest,
-)
-from src.models.schemas.notification import NotificationCreate
 from src.repositories.charger import ChargerRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.station import ConnectorRepository
 from src.repositories.vehicle import VehicleRepository
+from src.schemas.charging_session import (
+    ChargingSessionUpdate,
+    PlugInRequest,
+    SessionTickRequest,
+    UnplugRequest,
+)
+from src.schemas.notification import NotificationCreate
 from src.services.base import (
     BusinessRuleError,
     ConflictError,

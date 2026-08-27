@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.tools._common import run_tool, success
 from src.db.models.charging_request import ChargingRequestSource, ChargingRequestStatus
-from src.models.schemas.charging_request import (
+from src.schemas.charging_request import (
     ChargingRequestCreate,
     ChargingRequestResponse,
     ChargingRequestUpdate,

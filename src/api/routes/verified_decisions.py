@@ -6,9 +6,9 @@ from fastapi import APIRouter
 
 from src.api.deps import CurrentUser, DatabaseSession
 from src.db.models.conversation import MessageRole
-from src.models.schemas.charging_schedule import ChargingScheduleResponse
-from src.models.schemas.conversation import ConversationMessageCreate
-from src.models.schemas.verified_decision import (
+from src.schemas.charging_schedule import ChargingScheduleResponse
+from src.schemas.conversation import ConversationMessageCreate
+from src.schemas.verified_decision import (
     StrategyComparisonResponse,
     VerifiedAcceptanceResponse,
     VerifiedActionProposalResponse,

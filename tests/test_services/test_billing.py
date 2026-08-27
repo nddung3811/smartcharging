@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS
-from src.models.schemas.vehicle import VehicleCreate
+from src.schemas.vehicle import VehicleCreate
 from src.services.billing import BillingService, billable_minutes, idle_fee_vnd
 from src.services.charging_session import (
     activation_planned_power,

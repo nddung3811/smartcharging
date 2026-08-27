@@ -32,7 +32,7 @@ from src.db.models.conversation import (
     MessageRole,
 )
 from src.db.models.electricity_tariff import ElectricityTariff
-from src.db.models.grid import GridConfig, GridTelemetry
+from src.db.models.grid import GridTelemetry
 from src.db.models.notification import (
     Notification,
     NotificationType,
@@ -68,7 +68,6 @@ __all__ = [
     "ChargingStation",
     "Conversation",
     "ElectricityTariff",
-    "GridConfig",
     "GridTelemetry",
     "Message",
     "MessageRole",

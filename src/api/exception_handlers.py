@@ -1,13 +1,6 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from src.optimization.exceptions import (
-    ConstraintViolationError,
-    InfeasibleScheduleError,
-    InvalidOptimizationInputError,
-    MissingTariffError,
-    OptimizationError,
-)
 from src.services.auth import AuthenticationError
 from src.services.base import (
     BusinessRuleError,
@@ -66,30 +59,3 @@ async def service_error_handler(
 
 def register_exception_handlers(application: FastAPI) -> None:
     application.add_exception_handler(ServiceError, service_error_handler)
-    application.add_exception_handler(OptimizationError, optimization_error_handler)
-
-
-async def optimization_error_handler(
-    request: Request,
-    exc: OptimizationError,
-) -> JSONResponse:
-    if isinstance(exc, InfeasibleScheduleError):
-        status_code = status.HTTP_409_CONFLICT
-        code = "infeasible_schedule"
-    elif isinstance(exc, (InvalidOptimizationInputError, MissingTariffError)):
-        status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
-        code = "invalid_optimization_input"
-    elif isinstance(exc, ConstraintViolationError):
-        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
-        code = "optimizer_constraint_violation"
-    else:
-        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
-        code = "optimization_error"
-    return JSONResponse(
-        status_code=status_code,
-        content={
-            "detail": str(exc),
-            "code": code,
-            "detail_code": exc.detail_code,
-        },
-    )

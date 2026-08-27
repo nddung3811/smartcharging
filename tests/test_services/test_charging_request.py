@@ -9,7 +9,7 @@ import pytest
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSessionStatus
-from src.models.schemas.charging_request import (
+from src.schemas.charging_request import (
     ChargingRequestCreate,
     ChargingRequestUpdate,
 )

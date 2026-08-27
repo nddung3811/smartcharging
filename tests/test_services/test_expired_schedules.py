@@ -6,11 +6,8 @@ import pytest
 
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingScheduleStatus
-from src.db.models.user import UserRole
-from src.services.base import InvalidStateError
 from src.services.charging_schedule import ChargingScheduleService
 from src.services.charging_session import ChargingSessionService
-from src.services.smart_charging import SmartChargingService
 
 
 @pytest.mark.asyncio
@@ -85,38 +82,3 @@ async def test_expire_orphaned_request_after_its_window_closes() -> None:
     service.requests.update_status.assert_awaited_once_with(
         request, ChargingRequestStatus.CANCELLED
     )
-
-
-@pytest.mark.asyncio
-async def test_confirming_expired_proposal_commits_release_before_conflict() -> None:
-    request = SimpleNamespace(
-        id="request",
-        user_id="resident",
-        status=ChargingRequestStatus.SCHEDULED,
-    )
-    proposal = SimpleNamespace(
-        id="schedule",
-        request_id=request.id,
-        status=ChargingScheduleStatus.PROPOSED,
-        created_at=datetime(2020, 1, 1, tzinfo=UTC),
-    )
-    actor = SimpleNamespace(id=request.user_id, role=UserRole.RESIDENT)
-    session = MagicMock()
-    session.in_transaction.return_value = True
-    session.commit = AsyncMock()
-    service = SmartChargingService(session)
-    service.schedules = AsyncMock()
-    service.schedules.get_with_slots.return_value = proposal
-    service.requests = AsyncMock()
-    service.requests.get_by_id.return_value = request
-
-    with pytest.raises(InvalidStateError, match="quá 3 phút"):
-        await service.confirm_schedule(proposal.id, actor)
-
-    service.schedules.update_status.assert_awaited_once_with(
-        proposal, ChargingScheduleStatus.CANCELLED
-    )
-    service.requests.update_status.assert_awaited_once_with(
-        request, ChargingRequestStatus.CANCELLED
-    )
-    session.commit.assert_awaited_once()

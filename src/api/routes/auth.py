@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from src.api.deps import CurrentUser, DatabaseSession
-from src.models.schemas.auth import AuthResponse
-from src.models.schemas.user import UserRegister, UserResponse
+from src.schemas.auth import AuthResponse
+from src.schemas.user import UserRegister, UserResponse
 from src.services.auth import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
