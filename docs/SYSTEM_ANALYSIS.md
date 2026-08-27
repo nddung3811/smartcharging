@@ -2,6 +2,8 @@
 
 Tài liệu này mô tả source code hiện tại của repository, không suy diễn từ roadmap. Hệ thống gồm frontend Next.js, backend FastAPI, PostgreSQL, LangGraph Agent, luồng điều phối sạc verified M3/M4 và các dịch vụ vận hành phiên sạc mô phỏng.
 
+> **Quy tắc duy trì:** Khi architecture, runtime flow, agent graph/state, database schema, API/frontend contract, configuration hoặc deployment thay đổi, phải cập nhật tài liệu này và `PROJECT_CONTEXT.md` trong cùng thay đổi. Source code/config thực thi luôn là nguồn authoritative cuối cùng khi có mâu thuẫn.
+
 ## 1. Bài toán và phạm vi
 
 SmartCharging giải quyết bài toán nhiều chủ xe cùng cần sạc trong các cửa sổ thời gian khác nhau, trong khi mỗi trạm có số cổng, chuẩn kết nối, giới hạn công suất và cam kết hiện hữu khác nhau. Người dùng cần câu trả lời dễ hiểu; operator cần điều phối, giám sát và xử lý sự cố; mọi quyết định sạc phải có thể kiểm tra lại.
@@ -30,7 +32,7 @@ SmartCharging giải quyết bài toán nhiều chủ xe cùng cần sạc trong
 | Resident | Auth/profile, quản lý xe, bản đồ trạm, chat, request/offer/schedule/session, chốt offer, notification, approval | `frontend/app/dashboard`, `frontend/app/chat`, `frontend/app/notifications` |
 | Operator | Quản lý trạm/trụ, xem lịch/phiên/telemetry và so sánh chiến lược verified | `frontend/app/operator` |
 | Admin | Quản lý user/role, catalog và audit log | `frontend/app/admin`, catalog APIs |
-| AI Agent | Phân loại intent, trích xuất dữ liệu, hỏi thiếu trường, gọi typed tool, diễn đạt evidence | `src/agents/` |
+| AI Agent | Đề xuất một capability typed, qua deterministic policy, hỏi thiếu trường, chạy workflow cố định và diễn đạt evidence | `src/agents/` |
 | System worker | Expire proposal, kích hoạt/tick session, mô phỏng tải, overload/HITL, notification | `src/api/lifespan.py` |
 
 ## 3. Input, quyết định và output
@@ -152,7 +154,9 @@ Mã kỹ thuật vẫn có thể tồn tại trong payload/evidence để audit.
 
 ### Streaming
 
-`POST /api/v1/chat/stream` trả SSE. Client xử lý token/progress/approval/message end và dùng `conversation_id` cho multi-turn. Source hiện tại không dùng WebSocket.
+`POST /api/v1/chat/stream` trả SSE qua cùng-origin Next proxy. Contract event hiện tại là `stream_start`, `token`, `node_update`, `approval_required`, `message_end`, `error`; `approval_required` và `message_end` kết thúc một turn. Client dùng `conversation_id` cho multi-turn, timeout kết nối sau 15 giây và idle stream sau 60 giây (`frontend/features/chat/useChatStream.js`). Approval được resume bằng một `POST /api/v1/chat` riêng, không tiếp tục trên stream cũ. Source hiện tại không dùng WebSocket.
+
+Streaming response sống lâu hơn dependency request, vì vậy `src/api/routes/system.py::chat_stream` tạo dedicated `AsyncSession` cho toàn bộ graph turn. Không được đổi lại sang request-scoped session nếu chưa thay đổi lifecycle tương ứng.
 
 ## 6. Backend API và service layer
 
@@ -185,16 +189,19 @@ Service layer enforce ownership, business rule, transaction và state transition
 
 Agent hỗ trợ tiếng Việt nhiều lượt nhưng không phải nguồn chân lý về feasibility. Nó:
 
-1. phân loại intent;
-2. trích xuất dữ liệu có schema;
-3. resolve xe/request/trạm trong phạm vi user;
-4. hỏi lại trường còn thiếu;
-5. gọi typed tool;
-6. chuyển trusted result thành câu trả lời tự nhiên;
-7. interrupt khi cần approval.
+1. `agent_planner_node` tạo đúng một structured `AgentDecision` (`tool_call`, `clarification` hoặc `final_answer`);
+2. `AgentToolPolicy` kiểm tra capability, argument allowlist, tool budget và duplicate fingerprint;
+3. graph route tới coarse-grained capability/subgraph, không cho model chọn validation hoặc mutation step nội bộ;
+4. workflow resolve resource theo ownership, trích xuất/validate dữ liệu và hỏi lại trường còn thiếu;
+5. typed tool gọi service/repository hoặc verified engine;
+6. response node chuyển trusted result thành câu trả lời tự nhiên;
+7. `interrupt()` dừng graph khi action nhạy cảm cần approval, sau đó resume bằng `Command`.
 
-### Intent hiện có
+### Capability public mà planner được đề xuất
 
+`src/agents/policy.py::AgentToolName` là closed Literal hiện gồm:
+
+- `list_user_vehicles`
 - `create_charging_request`
 - `update_charging_request`
 - `optimize_charging_request`
@@ -202,40 +209,62 @@ Agent hỗ trợ tiếng Việt nhiều lượt nhưng không phải nguồn ch�
 - `find_nearby_stations`
 - `get_station_realtime`
 - `get_directions`
-- `list_user_vehicles`
+- `station_assistance`
 - `cancel_charging_request`
 - `request_sensitive_action`
-- `approve_action`
-- `reject_action`
-- `general_question`
-- `unknown`
 
-### Agent flow tạo đề xuất
+`approve_action`/`reject_action` không phải capability tùy ý của planner; chúng chỉ xuất hiện trong approval subgraph sau một resume hợp lệ. `general_question`/`unknown` không còn là tool name: planner trả `final_answer` hoặc `clarification`.
+
+### Parent graph và subgraph
 
 ```mermaid
 flowchart TD
-    Start([Message]) --> Classify[Classify intent]
-    Classify --> Extract[Extract request fields]
-    Extract --> Resolve[Resolve vehicle/context]
-    Resolve --> Missing{Thiếu dữ liệu?}
-    Missing -->|Có| Ask[Ask missing information]
-    Missing -->|Không| Create[Create/update charging request]
-    Create --> Recommend[recommend_verified_charging_request]
-    Recommend --> Explain[Explain trusted offers]
-    Explain --> End([End turn])
-    Classify --> Station[Nearby/realtime/directions tools]
-    Classify --> Schedule[Get schedule]
-    Classify --> Sensitive[Create approval]
-    Sensitive --> Interrupt[LangGraph interrupt]
-    Interrupt --> Decision{Approve/reject}
-    Decision --> Action[Execute service action]
-    Station --> End
-    Schedule --> Explain
-    Ask --> End
-    Action --> End
+    Start([START]) --> Entry{entry route}
+    Entry -->|user turn| Planner[agent_planner]
+    Entry -->|system approval| CreateApproval[create_approval_request]
+    Planner -->|typed tool call| Policy[agent_policy]
+    Planner -->|answer/clarification| Finalize[agent_finalize]
+    Policy -->|rejected| PolicyError[agent_policy_error]
+    Policy --> CreateFlow[charging_request_flow]
+    Policy --> UpdateFlow[update_request_flow]
+    Policy --> CancelFlow[cancel_request_flow]
+    Policy --> StationFlow[station_assistance_flow]
+    Policy --> Reads[read capabilities]
+    Policy --> Optimize[optimize request]
+    Policy --> Sensitive[extract sensitive action]
+    CreateFlow --> Optimize
+    UpdateFlow --> Optimize
+    Optimize --> Explain[explain schedule]
+    Sensitive --> CreateApproval --> ApprovalFlow[approval_flow]
+    ApprovalFlow --> Action[action response]
+    Reads --> Planner
+    Explain --> Planner
+    Action --> Planner
+    Finalize --> End([END])
+    PolicyError --> End
 ```
 
-State được lưu theo `thread_id = conversation.id` bằng `AsyncPostgresSaver`. Conversation/message domain được lưu riêng để phục vụ UI.
+Parent graph được dựng tại `src/agents/graph.py::build_graph`. Các subgraph nằm trong `src/agents/flows/`; node trong `src/agents/nodes/`; typed service adapter trong `src/agents/tools/`. Parent và subgraph dùng chung `AgentState`; chỉ `messages` có reducer `add_messages`, các field khác là state update theo key.
+
+### State, persistence và reset
+
+`src/agents/state.py::AgentState` chia thành: authenticated/user context; domain resource IDs; extracted/dialogue fields; tool/optimization/presentation results; approval; error/routing; planner-policy bookkeeping và idempotency key. `reset_workflow_state()` tạo container mới cho domain/approval/clarification/error/presentation khi bắt đầu workflow khác nhưng cố ý giữ auth và user context.
+
+State được lưu theo `thread_id = conversation.id` bằng `AsyncPostgresSaver`. ORM `conversations/messages` là persistence riêng cho UI; checkpoint là persistence của graph/HITL. Hai lớp này không tự đồng bộ nếu một bên bị sửa/xóa thủ công.
+
+Omitting một optional key trong graph input giữ giá trị checkpoint cũ; ghi `None` là xóa có chủ đích. Khi browser từ chối/revoke location, `_message_graph_input` phải ghi `current_location=None` để không tái dùng vị trí cũ.
+
+### Deterministic policy
+
+`AgentDecision` và `AgentToolArguments` dùng Pydantic `extra="forbid"`. `AgentToolPolicy.evaluate`:
+
+- chỉ cho phép capability trong `AgentToolName` và argument theo `_ALLOWED_ARGUMENTS`;
+- từ chối conversational tool khi `trigger_source == "system"`;
+- giới hạn tối đa 5 tool call mỗi turn;
+- từ chối fingerprint tool+arguments trùng trong cùng turn;
+- chỉ ghi `planned_tool_arguments` sau khi proposal được duyệt.
+
+Planner structured output được thử tối đa hai lần; sau đó code thử deterministic recovery cho workflow đang chờ dữ liệu rồi mới trả safe clarification. Planner chỉ tạo proposal, không trực tiếp mutation.
 
 ### Ranh giới LLM
 
@@ -246,6 +275,8 @@ LLM không được:
 - biến `UNRESOLVED` thành `PROVEN_INFEASIBLE`;
 - tuyên bố offer là reservation;
 - commit schedule mà không qua revalidation.
+
+LLM cũng không được gọi trực tiếp internal validation node, service mutation hoặc approval execution. Mutation chỉ xảy ra trong fixed workflow/tool/service sau policy và ownership validation (`src/agents/planning.py`, `src/agents/policy.py`, `src/agents/graph.py`).
 
 ## 8. Verified M3/M4 decision engine
 
@@ -414,7 +445,7 @@ Khi charger chuyển `faulted`:
 
 ## 11. Persistence
 
-ORM hiện có 23 bảng nghiệp vụ, chia thành:
+ORM hiện có 22 bảng nghiệp vụ (`__tablename__` trong `src/db/models/`), chia thành:
 
 - identity/catalog/infrastructure;
 - request/schedule/session;
@@ -444,7 +475,7 @@ Một task được tạo trong FastAPI lifespan và lặp mỗi 5 giây:
 7. process proactive notifications;
 8. commit transaction.
 
-Vì worker nằm trong process API, production Compose cố định `--workers 1`. Tăng số Uvicorn workers mà không tách scheduler sẽ nhân đôi background work.
+Vì worker nằm trong process API, deployment phải giữ đúng một Uvicorn worker hoặc tách scheduler/có cơ chế coordination. Local Compose hiện chạy một process Uvicorn nhưng không khai báo `--workers`; không được suy diễn rằng mọi production config đã enforce invariant này. Tăng số worker khi chưa tách scheduler sẽ nhân đôi background work.
 
 ## 13. Bảo mật và tính nhất quán
 
@@ -504,7 +535,7 @@ Source repository không chứa bước release cuối của deployment reposito
 ## 16. Source anchors
 
 - App/API: `src/api/main.py`, `src/api/router.py`, `src/api/routes/`
-- Agent: `src/agents/graph.py`, `src/agents/nodes.py`, `src/agents/tools/`
+- Agent: `src/agents/graph.py`, `src/agents/state.py`, `src/agents/planning.py`, `src/agents/policy.py`, `src/agents/flows/`, `src/agents/nodes/`, `src/agents/tools/`
 - Verified service: `src/services/verified_decision.py`
 - Snapshot adapter: `src/integrations/state.py`
 - M3 network engine: `src/verified_charging/network_offers/`
