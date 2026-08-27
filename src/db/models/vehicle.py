@@ -45,6 +45,10 @@ class Vehicle(Base):
             "AND charging_efficiency <= 1",
             name="charging_efficiency_range",
         ),
+        CheckConstraint(
+            "energy_consumption_kwh_per_100_km > 0",
+            name="energy_consumption_positive",
+        ),
         UniqueConstraint(
             "user_id",
             "license_plate",
@@ -109,6 +113,12 @@ class Vehicle(Base):
         nullable=False,
         default=Decimal("0.9000"),
         server_default="0.9000",
+    )
+    energy_consumption_kwh_per_100_km: Mapped[Decimal] = mapped_column(
+        Numeric(7, 2),
+        nullable=False,
+        default=Decimal("20"),
+        server_default="20",
     )
 
     is_active: Mapped[bool] = mapped_column(

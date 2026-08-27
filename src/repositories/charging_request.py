@@ -45,6 +45,18 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
         )
         return await self.session.scalar(statement)
 
+    async def get_by_idempotency_key(
+        self,
+        user_id: uuid.UUID,
+        idempotency_key: str,
+    ) -> ChargingRequest | None:
+        return await self.session.scalar(
+            select(ChargingRequest).where(
+                ChargingRequest.user_id == user_id,
+                ChargingRequest.idempotency_key == idempotency_key,
+            )
+        )
+
     async def list_by_user(
         self,
         user_id: uuid.UUID,
@@ -154,6 +166,51 @@ class ChargingRequestRepository(BaseRepository[ChargingRequest]):
             )
             .limit(1)
         )
+
+    async def get_blocking_for_new_request(
+        self,
+        vehicle_id: uuid.UUID,
+    ) -> ChargingRequest | None:
+        """Return a request that represents a real reservation/session."""
+
+        return await self.session.scalar(
+            select(ChargingRequest)
+            .where(
+                ChargingRequest.vehicle_id == vehicle_id,
+                ChargingRequest.status.in_(
+                    [
+                        ChargingRequestStatus.SCHEDULED,
+                        ChargingRequestStatus.WAITING,
+                        ChargingRequestStatus.CHARGING,
+                    ]
+                ),
+            )
+            .order_by(
+                case(
+                    (ChargingRequest.status == ChargingRequestStatus.CHARGING, 0),
+                    else_=1,
+                ),
+                ChargingRequest.created_at.desc(),
+            )
+            .limit(1)
+        )
+
+    async def list_pending_for_vehicle(
+        self,
+        vehicle_id: uuid.UUID,
+    ) -> list[ChargingRequest]:
+        """Lock unplanned requests so a new request can atomically replace them."""
+
+        result = await self.session.scalars(
+            select(ChargingRequest)
+            .where(
+                ChargingRequest.vehicle_id == vehicle_id,
+                ChargingRequest.status == ChargingRequestStatus.PENDING,
+            )
+            .order_by(ChargingRequest.created_at)
+            .with_for_update()
+        )
+        return list(result.all())
 
     async def list_unavailable_vehicle_ids_for_new_request(
         self, user_id: uuid.UUID

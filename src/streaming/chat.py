@@ -16,23 +16,25 @@ from src.streaming.events import encode_sse, extract_text_content
 
 logger = logging.getLogger(__name__)
 
-# Only these LLM nodes produce text intended for the user. Structured-output
-# nodes (classification/extraction) are deliberately absent.
+# Only these nodes produce text intended for the user. The structured planner
+# is deliberately absent; only its validated final-answer node is public.
 PUBLIC_STREAMING_NODES = frozenset(
     {
+        "agent_finalize",
         "ask_missing_information",
         "ask_charging_request_update_information",
         "ask_cancel_charging_request_information",
-        "explain_schedule",
-        "general_response",
-        "unknown_response",
-        "action_response",
         "handle_error",
     }
 )
 
 PUBLIC_PROGRESS_NODES = frozenset(
     {
+        "agent_policy",
+        "charging_request_flow",
+        "update_request_flow",
+        "cancel_request_flow",
+        "station_assistance_flow",
         "resolve_vehicle",
         "resolve_charging_request_update",
         "resolve_cancel_charging_request",
@@ -115,7 +117,7 @@ async def stream_chat_events(
                     role=MessageRole.ASSISTANT,
                     content=payload["message"],
                     message_metadata={
-                        "intent": _stringify(state.get("intent")),
+                        "capability": _stringify(state.get("active_capability")),
                         "approval_request_id": payload["approval_request_id"],
                     },
                 ),
@@ -135,7 +137,7 @@ async def stream_chat_events(
                 role=MessageRole.ASSISTANT,
                 content=answer,
                 message_metadata={
-                    "intent": _stringify(state.get("intent")),
+                    "capability": _stringify(state.get("active_capability")),
                     "charging_request_id": _stringify(
                         state.get("charging_request_id")
                     ),

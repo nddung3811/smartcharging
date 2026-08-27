@@ -58,6 +58,7 @@ async def optimize_charging_request(
 @tool
 async def recommend_verified_charging_request(
     charging_request_id: UUID,
+    required_station_id: UUID | None = None,
     *,
     user_id: Annotated[UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],
@@ -68,8 +69,14 @@ async def recommend_verified_charging_request(
         current_user = await UserRepository(db).get_active_by_id(user_id)
         if current_user is None:
             raise ResourceNotFoundError("Active user not found")
+        request = await ChargingRequestService(db).get_for_user(
+            charging_request_id,
+            user_id,
+        )
         verdict, grounded_message, offers = await VerifiedDecisionService(db).recommend(
-            charging_request_id, current_user
+            charging_request_id,
+            current_user,
+            required_station_id=required_station_id,
         )
         return success(
             {
@@ -79,6 +86,13 @@ async def recommend_verified_charging_request(
                 "offers": [VerifiedOfferResponse.model_validate(item).model_dump(mode="json") for item in offers],
                 "decision_engine": "verified_m3_m4",
                 "non_binding": True,
+                "request_summary": {
+                    "status": request.status.value,
+                    "current_soc": str(request.current_soc),
+                    "target_soc": str(request.target_soc),
+                    "departure_time": request.departure_time.isoformat(),
+                    "charge_immediately": request.charge_immediately,
+                },
             }
         )
 
@@ -105,7 +119,7 @@ async def get_charging_schedule(
     async def operation() -> dict[str, Any]:
         schedules = ChargingScheduleRepository(db)
         if include_history:
-            history = await schedules.list_for_user(user_id, limit=100)
+            history = await schedules.list_for_user(user_id, limit=10)
             return success([await _serialize_schedule(item, db) for item in history])
         if charging_schedule_id is not None:
             schedule = await schedules.get_with_slots(charging_schedule_id)

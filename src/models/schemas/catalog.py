@@ -19,6 +19,7 @@ class VehicleModelResponse(ORMModel):
     max_dc_power_kw: Decimal | None
     connector_types: list[str]
     charging_efficiency: Decimal
+    energy_consumption_kwh_per_100_km: Decimal
     source: str
     specification_version: int
     status: CatalogStatus
@@ -52,6 +53,7 @@ class VehicleModelCreate(BaseModel):
     max_dc_power_kw: Decimal | None = Field(default=None, gt=0)
     connector_types: list[str]
     charging_efficiency: Decimal = Field(default=Decimal("0.9"), gt=0, le=1)
+    energy_consumption_kwh_per_100_km: Decimal = Field(default=Decimal("20"), gt=0)
     source: str
     specification_version: int = Field(default=1, gt=0)
     status: CatalogStatus = CatalogStatus.DRAFT

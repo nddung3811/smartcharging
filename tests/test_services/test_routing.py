@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import httpx
 import pytest
 
 from src.services.routing import RoutingService
@@ -40,6 +41,18 @@ class SingleDestinationClient(FakeClient):
         self.url = url
         self.params = params
         return SingleDestinationResponse()
+
+
+class FlakyClient(FakeClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    async def get(self, url: str, *, params: dict) -> FakeResponse:
+        self.calls += 1
+        if self.calls == 1:
+            raise httpx.ReadTimeout("temporary routing timeout")
+        return await super().get(url, params=params)
 
 
 @pytest.mark.asyncio
@@ -83,3 +96,19 @@ async def test_single_destination_uses_full_matrix_required_by_mapbox() -> None:
     assert "destinations" not in client.params
     assert results[0].distance_km == Decimal("1.25")
     assert results[0].duration_minutes == Decimal("3")
+
+
+@pytest.mark.asyncio
+async def test_transient_mapbox_failure_is_retried_before_fallback() -> None:
+    client = FlakyClient()
+    results = await RoutingService()._matrix_batch(
+        client,
+        (Decimal("21.028511"), Decimal("105.804817")),
+        [
+            (Decimal("21.038511"), Decimal("105.814817")),
+            (Decimal("21.048511"), Decimal("105.824817")),
+        ],
+    )
+
+    assert client.calls == 2
+    assert all(item.source == "mapbox_driving" for item in results)

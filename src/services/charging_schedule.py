@@ -56,7 +56,10 @@ class ChargingScheduleService:
         async with transaction(self.session):
             request = await self.requests.get_with_vehicle(payload.request_id)
             if request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             if request.status in {
                 ChargingRequestStatus.COMPLETED,
                 ChargingRequestStatus.CANCELLED,

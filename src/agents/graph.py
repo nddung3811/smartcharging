@@ -1,84 +1,205 @@
+"""Bounded tool-calling agent composed with deterministic business workflows."""
+
+from __future__ import annotations
+
 from langgraph.graph import END, START, StateGraph
 
-from src.agents.nodes import (
-    action_response_node,
-    approve_action_node,
-    ask_cancel_charging_request_information_node,
-    ask_charging_request_update_information_node,
-    ask_missing_information_node,
-    cancel_charging_request_node,
-    classify_intent_node,
-    create_approval_request_node,
-    create_charging_request_node,
+from src.agents.flows import (
+    build_approval_subgraph,
+    build_cancel_request_subgraph,
+    build_charging_request_subgraph,
+    build_update_request_subgraph,
+)
+from src.agents.flows.station_assistance import build_station_assistance_subgraph
+from src.agents.nodes.approval import create_approval_request_node, extract_sensitive_action_node
+from src.agents.nodes.charging_request import list_user_vehicles_node
+from src.agents.nodes.responses import action_response_node, handle_error_node
+from src.agents.nodes.schedule import (
     explain_schedule_node,
-    extract_charging_request_node,
-    extract_charging_request_update_node,
-    extract_sensitive_action_node,
-    find_nearby_stations_node,
-    general_response_node,
     get_charging_schedule_node,
+    optimize_charging_request_node,
+)
+from src.agents.nodes.station import (
+    find_nearby_stations_node,
     get_directions_node,
     get_station_realtime_node,
-    handle_error_node,
-    list_user_vehicles_node,
-    optimize_charging_request_node,
-    reject_action_node,
-    request_approval_node,
-    resolve_cancel_charging_request_node,
-    resolve_charging_request_update_node,
-    resolve_vehicle_node,
-    unknown_response_node,
-    update_charging_request_node,
-    validate_charging_request_update_node,
-    validate_required_data_node,
+)
+from src.agents.planning import (
+    agent_finalize_node,
+    agent_planner_node,
+    agent_policy_error_node,
+    agent_policy_node,
+    planner_route,
+    policy_route,
 )
 from src.agents.routing import (
-    route_after_action,
-    route_after_approval_interrupt,
-    route_after_cancel_resolution,
-    route_after_create_request,
-    route_after_extraction,
     route_after_get_schedule,
-    route_after_intent,
     route_after_optimization,
-    route_after_response,
-    route_after_update_request,
-    route_after_update_resolution,
-    route_after_update_validation,
-    route_after_validation,
-    route_after_vehicle_resolution,
     route_from_entry,
     route_from_next_action,
 )
 from src.agents.state import AgentState
 
 
-def build_graph() -> StateGraph:
-    """Build the complete EV-charging workflow before runtime compilation."""
+async def _planner_route(state: AgentState) -> str:
+    """Keep Pydantic decision parsing on the async graph event loop."""
 
+    return planner_route(state)
+
+
+async def _policy_route(state: AgentState) -> str:
+    return policy_route(state)
+
+
+async def _agent_policy(state: AgentState) -> dict:
+    return agent_policy_node(state)
+
+
+async def _agent_finalize(state: AgentState) -> dict:
+    return agent_finalize_node(state)
+
+
+async def _agent_policy_error(state: AgentState) -> dict:
+    return agent_policy_error_node(state)
+
+
+async def _entry_route(state: AgentState) -> str:
+    return route_from_entry(state)
+
+
+async def _next_action_route(state: AgentState) -> str:
+    return route_from_next_action(state)
+
+
+async def _optimization_route(state: AgentState) -> str:
+    return route_after_optimization(state)
+
+
+async def _schedule_route(state: AgentState) -> str:
+    return route_after_get_schedule(state)
+
+
+def _workflow_outcome(state: AgentState) -> str:
+    """Normalize child workflow outcomes for their deterministic parent."""
+
+    outcome = state.get("workflow_outcome")
+    if outcome in {"created", "updated"}:
+        return "optimize_charging_request"
+    if outcome == "requires_approval":
+        return "create_approval_request"
+    if outcome == "completed":
+        return "action_response"
+    if outcome in {"needs_user_input", "responded"}:
+        return "end"
+    return "handle_error"
+
+
+def _capability_outcome(state: AgentState) -> str:
+    """Return successful read capabilities to the planner for another decision."""
+
+    if state.get("error_code") or state.get("error_message"):
+        return "handle_error"
+    if state.get("next_action") == "wait_for_user":
+        return "end"
+    return "agent_planner"
+
+
+def _station_assistance_outcome(state: AgentState) -> str:
+    outcome = state.get("workflow_outcome")
+    if outcome == "responded":
+        return "agent_planner"
+    if outcome == "needs_user_input":
+        return "end"
+    return "handle_error"
+
+
+def _charging_outcome(state: AgentState) -> str:
+    outcome = state.get("workflow_outcome")
+    if outcome == "created":
+        return "optimize_charging_request"
+    if outcome == "needs_user_input":
+        return "end"
+    return "handle_error"
+
+
+def _update_outcome(state: AgentState) -> str:
+    outcome = state.get("workflow_outcome")
+    if outcome == "updated":
+        return "optimize_charging_request"
+    if outcome == "requires_approval":
+        return "create_approval_request"
+    if outcome == "needs_user_input":
+        return "end"
+    return "handle_error"
+
+
+def _cancel_outcome(state: AgentState) -> str:
+    outcome = state.get("workflow_outcome")
+    if outcome == "completed":
+        return "action_response"
+    if outcome == "requires_approval":
+        return "create_approval_request"
+    if outcome == "needs_user_input":
+        return "end"
+    return "handle_error"
+
+
+def _action_response_outcome(state: AgentState) -> str:
+    if (
+        state.get("trigger_source") != "system"
+        and state.get("active_capability") == "cancel_charging_request"
+        and state.get("approval_request_id") is None
+    ):
+        return "agent_planner"
+    return "end"
+
+
+async def _workflow_outcome_route(state: AgentState) -> str:
+    return _workflow_outcome(state)
+
+
+async def _capability_outcome_route(state: AgentState) -> str:
+    return _capability_outcome(state)
+
+
+async def _station_assistance_outcome_route(state: AgentState) -> str:
+    return _station_assistance_outcome(state)
+
+
+async def _charging_outcome_route(state: AgentState) -> str:
+    return _charging_outcome(state)
+
+
+async def _update_outcome_route(state: AgentState) -> str:
+    return _update_outcome(state)
+
+
+async def _cancel_outcome_route(state: AgentState) -> str:
+    return _cancel_outcome(state)
+
+
+async def _action_response_outcome_route(state: AgentState) -> str:
+    return _action_response_outcome(state)
+
+
+def build_graph() -> StateGraph:
     graph = StateGraph(AgentState)
 
-    graph.add_node("classify_intent", classify_intent_node)
-    graph.add_node(
-        "resolve_cancel_charging_request", resolve_cancel_charging_request_node
-    )
-    graph.add_node(
-        "ask_cancel_charging_request_information",
-        ask_cancel_charging_request_information_node,
-    )
-    graph.add_node("extract_charging_request", extract_charging_request_node)
-    graph.add_node("extract_charging_request_update", extract_charging_request_update_node)
-    graph.add_node("resolve_charging_request_update", resolve_charging_request_update_node)
-    graph.add_node("validate_charging_request_update", validate_charging_request_update_node)
-    graph.add_node(
-        "ask_charging_request_update_information",
-        ask_charging_request_update_information_node,
-    )
-    graph.add_node("resolve_vehicle", resolve_vehicle_node)
-    graph.add_node("validate_required_data", validate_required_data_node)
-    graph.add_node("ask_missing_information", ask_missing_information_node)
-    graph.add_node("create_charging_request", create_charging_request_node)
-    graph.add_node("update_charging_request", update_charging_request_node)
+    # Reasoning boundary: typed proposal -> deterministic policy -> capability.
+    graph.add_node("agent_planner", agent_planner_node)
+    graph.add_node("agent_policy", _agent_policy)
+    graph.add_node("agent_finalize", _agent_finalize)
+    graph.add_node("agent_policy_error", _agent_policy_error)
+
+    # Coarse-grained application capabilities. Mutation internals remain fixed
+    # workflows so the model cannot select validation or service-layer steps.
+    graph.add_node("charging_request_flow", build_charging_request_subgraph().compile())
+    graph.add_node("update_request_flow", build_update_request_subgraph().compile())
+    graph.add_node("cancel_request_flow", build_cancel_request_subgraph().compile())
+    graph.add_node("station_assistance_flow", build_station_assistance_subgraph().compile())
+    graph.add_node("approval_flow", build_approval_subgraph().compile())
+    graph.add_node("create_approval_request", create_approval_request_node)
+    graph.add_node("extract_sensitive_action", extract_sensitive_action_node)
     graph.add_node("optimize_charging_request", optimize_charging_request_node)
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
     graph.add_node("find_nearby_stations", find_nearby_stations_node)
@@ -86,208 +207,138 @@ def build_graph() -> StateGraph:
     graph.add_node("get_directions", get_directions_node)
     graph.add_node("list_user_vehicles", list_user_vehicles_node)
     graph.add_node("explain_schedule", explain_schedule_node)
-    graph.add_node("cancel_charging_request", cancel_charging_request_node)
-    graph.add_node("approve_action", approve_action_node)
-    graph.add_node("reject_action", reject_action_node)
-    graph.add_node("general_response", general_response_node)
-    graph.add_node("unknown_response", unknown_response_node)
     graph.add_node("action_response", action_response_node)
     graph.add_node("handle_error", handle_error_node)
-    graph.add_node("extract_sensitive_action", extract_sensitive_action_node)
-    graph.add_node("create_approval_request", create_approval_request_node)
-    graph.add_node("request_approval", request_approval_node)
 
     graph.add_conditional_edges(
         START,
-        route_from_entry,
+        _entry_route,
         {
-            "classify_intent": "classify_intent",
+            "agent_planner": "agent_planner",
             "create_approval_request": "create_approval_request",
         },
     )
-
     graph.add_conditional_edges(
-        "classify_intent",
-        route_after_intent,
+        "agent_planner",
+        _planner_route,
         {
-            "extract_charging_request": "extract_charging_request",
-            "extract_charging_request_update": "extract_charging_request_update",
-            "resolve_charging_request_update": "resolve_charging_request_update",
-            "resolve_vehicle": "resolve_vehicle",
+            "policy": "agent_policy",
+            "finalize": "agent_finalize",
+            "policy_error": "agent_policy_error",
+        },
+    )
+    graph.add_conditional_edges(
+        "agent_policy",
+        _policy_route,
+        {
+            "list_user_vehicles": "list_user_vehicles",
+            "create_charging_request": "charging_request_flow",
+            "update_charging_request": "update_request_flow",
             "optimize_charging_request": "optimize_charging_request",
-            "get_charging_schedule": "get_charging_schedule",
+            "view_charging_schedule": "get_charging_schedule",
             "find_nearby_stations": "find_nearby_stations",
             "get_station_realtime": "get_station_realtime",
             "get_directions": "get_directions",
-            "list_user_vehicles": "list_user_vehicles",
-            "resolve_cancel_charging_request": "resolve_cancel_charging_request",
-            "approve_action": "approve_action",
-            "reject_action": "reject_action",
-            "extract_sensitive_action": "extract_sensitive_action",
-            "general_response": "general_response",
-            "unknown_response": "unknown_response",
-            "handle_error": "handle_error",
+            "station_assistance": "station_assistance_flow",
+            "cancel_charging_request": "cancel_request_flow",
+            "request_sensitive_action": "extract_sensitive_action",
+            "policy_error": "agent_policy_error",
         },
     )
+
     graph.add_conditional_edges(
-        "resolve_cancel_charging_request",
-        route_after_cancel_resolution,
+        "charging_request_flow",
+        _charging_outcome_route,
         {
-            "ask_cancel_charging_request_information": "ask_cancel_charging_request_information",
-            "cancel_charging_request": "cancel_charging_request",
+            "optimize_charging_request": "optimize_charging_request",
             "handle_error": "handle_error",
-        },
-    )
-    graph.add_edge(
-        "extract_charging_request_update", "resolve_charging_request_update"
-    )
-    graph.add_conditional_edges(
-        "resolve_charging_request_update",
-        route_after_update_resolution,
-        {
-            "validate_charging_request_update": "validate_charging_request_update",
-            "ask_charging_request_update_information": "ask_charging_request_update_information",
-            "handle_error": "handle_error",
+            "end": END,
         },
     )
     graph.add_conditional_edges(
-        "validate_charging_request_update",
-        route_after_update_validation,
-        {
-            "update_charging_request": "update_charging_request",
-            "ask_charging_request_update_information": "ask_charging_request_update_information",
-            "handle_error": "handle_error",
-        },
-    )
-    graph.add_conditional_edges(
-        "update_charging_request",
-        route_after_update_request,
+        "update_request_flow",
+        _update_outcome_route,
         {
             "optimize_charging_request": "optimize_charging_request",
             "create_approval_request": "create_approval_request",
             "handle_error": "handle_error",
+            "end": END,
         },
     )
     graph.add_conditional_edges(
-        "extract_charging_request",
-        route_after_extraction,
+        "cancel_request_flow",
+        _cancel_outcome_route,
         {
-            "resolve_vehicle": "resolve_vehicle",
-            "ask_missing_information": "ask_missing_information",
+            "action_response": "action_response",
+            "create_approval_request": "create_approval_request",
             "handle_error": "handle_error",
+            "end": END,
         },
     )
     graph.add_conditional_edges(
-        "resolve_vehicle",
-        route_after_vehicle_resolution,
-        {
-            "validate_required_data": "validate_required_data",
-            "ask_missing_information": "ask_missing_information",
-            "handle_error": "handle_error",
-        },
+        "station_assistance_flow",
+        _station_assistance_outcome_route,
+        {"agent_planner": "agent_planner", "handle_error": "handle_error", "end": END},
     )
-    graph.add_conditional_edges(
-        "validate_required_data",
-        route_after_validation,
-        {
-            "ask_missing_information": "ask_missing_information",
-            "create_charging_request": "create_charging_request",
-            "handle_error": "handle_error",
-        },
-    )
-    graph.add_conditional_edges(
-        "create_charging_request",
-        route_after_create_request,
-        {
-            "optimize_charging_request": "optimize_charging_request",
-            "handle_error": "handle_error",
-        },
-    )
-    graph.add_conditional_edges(
-        "optimize_charging_request",
-        route_after_optimization,
-        {
-            "explain_schedule": "explain_schedule",
-            "handle_error": "handle_error",
-        },
-    )
-    graph.add_conditional_edges(
-        "get_charging_schedule",
-        route_after_get_schedule,
-        {
-            "explain_schedule": "explain_schedule",
-            "handle_error": "handle_error",
-        },
-    )
-
-    action_routes = {
-        "action_response": "action_response",
-        "create_approval_request": "create_approval_request",
-        "handle_error": "handle_error",
-    }
-    graph.add_conditional_edges(
-        "cancel_charging_request", route_after_action, action_routes
-    )
-    graph.add_conditional_edges("approve_action", route_after_action, action_routes)
-    graph.add_conditional_edges("reject_action", route_after_action, action_routes)
 
     graph.add_conditional_edges(
         "extract_sensitive_action",
-        route_from_next_action,
+        _next_action_route,
         {
             "create_approval_request": "create_approval_request",
             "handle_error": "handle_error",
+            "wait_for_user": END,
         },
     )
     graph.add_conditional_edges(
         "create_approval_request",
-        route_from_next_action,
-        {
-            "request_approval": "request_approval",
-            "handle_error": "handle_error",
-        },
+        _next_action_route,
+        {"request_approval": "approval_flow", "handle_error": "handle_error"},
     )
     graph.add_conditional_edges(
-        "request_approval",
-        route_after_approval_interrupt,
-        {
-            "approve_action": "approve_action",
-            "reject_action": "reject_action",
-            "handle_error": "handle_error",
-        },
+        "approval_flow",
+        _workflow_outcome_route,
+        {"action_response": "action_response", "handle_error": "handle_error", "end": END},
     )
 
-    response_routes = {"handle_error": "handle_error", END: END}
     graph.add_conditional_edges(
-        "ask_missing_information", route_after_response, response_routes
+        "optimize_charging_request",
+        _optimization_route,
+        {"explain_schedule": "explain_schedule", "handle_error": "handle_error"},
     )
     graph.add_conditional_edges(
-        "ask_charging_request_update_information",
-        route_after_response,
-        response_routes,
+        "get_charging_schedule",
+        _schedule_route,
+        {"explain_schedule": "explain_schedule", "handle_error": "handle_error"},
     )
+
+    # A successful observation returns to the planner, enabling multi-tool
+    # requests without a special compound-request classifier or workflow.
+    for node in (
+        "explain_schedule",
+        "find_nearby_stations",
+        "get_station_realtime",
+        "get_directions",
+        "list_user_vehicles",
+    ):
+        graph.add_conditional_edges(
+            node,
+            _capability_outcome_route,
+            {"agent_planner": "agent_planner", "handle_error": "handle_error", "end": END},
+        )
+
+    graph.add_edge("agent_finalize", END)
+    graph.add_edge("agent_policy_error", END)
     graph.add_conditional_edges(
-        "ask_cancel_charging_request_information",
-        route_after_response,
-        response_routes,
+        "action_response",
+        _action_response_outcome_route,
+        {"agent_planner": "agent_planner", "end": END},
     )
-    graph.add_conditional_edges("explain_schedule", route_after_response, response_routes)
-    graph.add_conditional_edges("find_nearby_stations", route_after_response, response_routes)
-    graph.add_conditional_edges("get_station_realtime", route_after_response, response_routes)
-    graph.add_conditional_edges("get_directions", route_after_response, response_routes)
-    graph.add_conditional_edges("general_response", route_after_response, response_routes)
-    graph.add_conditional_edges("list_user_vehicles", route_after_response, response_routes)
-    graph.add_edge("unknown_response", END)
-    graph.add_edge("action_response", END)
     graph.add_edge("handle_error", END)
-
     return graph
 
 
 workflow = build_graph()
 agent = workflow.compile()
 
-# Explicit alias for application code that prefers LangGraph terminology.
-compiled_graph = agent
-
-__all__ = ["agent", "build_graph", "compiled_graph", "workflow"]
+__all__ = ["agent", "build_graph", "workflow"]

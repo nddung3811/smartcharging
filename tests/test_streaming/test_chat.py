@@ -69,29 +69,29 @@ async def test_stream_filters_internal_tokens_and_persists_once(monkeypatch) -> 
             {
                 "type": "messages",
                 "data": (
-                    AIMessageChunk(content='{"intent":"internal"}'),
-                    {"langgraph_node": "classify_intent"},
+                    AIMessageChunk(content='{"kind":"tool_call"}'),
+                    {"langgraph_node": "agent_planner"},
                 ),
             },
             {
                 "type": "messages",
                 "data": (
                     AIMessageChunk(content="Xin "),
-                    {"langgraph_node": "explain_schedule"},
+                    {"langgraph_node": "agent_finalize"},
                 ),
             },
             {
                 "type": "messages",
                 "data": (
                     AIMessageChunk(content="chào"),
-                    {"langgraph_node": "explain_schedule"},
+                    {"langgraph_node": "agent_finalize"},
                 ),
             },
             {
                 "type": "messages",
                 "data": (
                     AIMessage(content="Xin chào"),
-                    {"langgraph_node": "explain_schedule"},
+                    {"langgraph_node": "agent_finalize"},
                 ),
             },
             {
@@ -101,7 +101,7 @@ async def test_stream_filters_internal_tokens_and_persists_once(monkeypatch) -> 
         ],
         {
             "messages": [AIMessage(content="Xin chào")],
-            "intent": "view_charging_schedule",
+            "agent_decision": {"kind": "final_answer", "message": "Xin chào"},
             "awaiting_approval": False,
         },
     )
@@ -119,7 +119,7 @@ async def test_stream_filters_internal_tokens_and_persists_once(monkeypatch) -> 
     assert "".join(data["text"] for name, data in events if name == "token") == (
         "Xin chào"
     )
-    assert "internal" not in "".join(chunk for chunk in map(str, events))
+    assert "tool_call" not in "".join(chunk for chunk in map(str, events))
     assert append_message.await_count == 1
     db.commit.assert_awaited_once()
 

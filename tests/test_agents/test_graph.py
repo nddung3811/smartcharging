@@ -1,91 +1,87 @@
-from src.agents.graph import agent
-from src.agents.routing import route_after_intent, route_from_entry
+from src.agents.flows import (
+    build_approval_subgraph,
+    build_cancel_request_subgraph,
+    build_charging_request_subgraph,
+    build_update_request_subgraph,
+)
+from src.agents.graph import _action_response_outcome, agent
+from src.agents.routing import route_from_entry
 from src.agents.state import AgentState
 
 
-def test_agent_compiles_complete_charging_flow() -> None:
+def test_agent_compiles_bounded_planner_and_complete_charging_flow() -> None:
     nodes = set(agent.get_graph().nodes)
 
     assert {
-        "classify_intent",
-        "extract_charging_request",
-        "resolve_vehicle",
-        "validate_required_data",
-        "create_charging_request",
+        "agent_planner",
+        "agent_policy",
+        "agent_finalize",
+        "charging_request_flow",
         "optimize_charging_request",
         "explain_schedule",
     } <= nodes
+    assert "classify_intent" not in nodes
+    flow_nodes = set(build_charging_request_subgraph().compile().get_graph().nodes)
+    assert {"extract", "resolve_vehicle", "validate", "ask_missing", "create"} <= flow_nodes
 
 
-def test_agent_compiles_station_discovery_branches() -> None:
+def test_agent_compiles_station_capabilities_without_intent_router() -> None:
     nodes = set(agent.get_graph().nodes)
 
-    assert {"find_nearby_stations", "get_station_realtime", "get_directions"} <= nodes
-    assert route_after_intent({"intent": "find_nearby_stations"}) == "find_nearby_stations"
-    assert route_after_intent({"intent": "get_station_realtime"}) == "get_station_realtime"
-    assert route_after_intent({"intent": "get_directions"}) == "get_directions"
+    assert {
+        "find_nearby_stations",
+        "get_station_realtime",
+        "get_directions",
+        "station_assistance_flow",
+    } <= nodes
 
 
 def test_agent_compiles_in_place_update_branch() -> None:
     nodes = set(agent.get_graph().nodes)
 
-    assert {
-        "extract_charging_request_update",
-        "resolve_charging_request_update",
-        "validate_charging_request_update",
-        "ask_charging_request_update_information",
-        "update_charging_request",
-    } <= nodes
+    assert "update_request_flow" in nodes
+    flow_nodes = set(build_update_request_subgraph().compile().get_graph().nodes)
+    assert {"extract", "resolve", "validate", "ask_missing", "update"} <= flow_nodes
 
 
 def test_agent_compiles_cancel_resolution_branch() -> None:
     nodes = set(agent.get_graph().nodes)
 
-    assert {
-        "resolve_cancel_charging_request",
-        "ask_cancel_charging_request_information",
-        "cancel_charging_request",
-    } <= nodes
+    assert "cancel_request_flow" in nodes
+    flow_nodes = set(build_cancel_request_subgraph().compile().get_graph().nodes)
+    assert {"resolve", "ask_missing", "cancel"} <= flow_nodes
 
 
-def test_agent_compiles_hitl_flow() -> None:
+def test_agent_compiles_hitl_as_isolated_deterministic_flow() -> None:
     nodes = set(agent.get_graph().nodes)
 
-    assert {
-        "create_approval_request",
-        "request_approval",
-        "approve_action",
-        "reject_action",
-    } <= nodes
+    assert {"create_approval_request", "approval_flow"} <= nodes
+    flow_nodes = set(build_approval_subgraph().compile().get_graph().nodes)
+    assert {"request", "approve", "reject", "completed"} <= flow_nodes
+    assert "response" not in flow_nodes
     assert "messages" in AgentState.__annotations__
     assert "awaiting_approval" in AgentState.__annotations__
 
 
-def test_system_event_bypasses_natural_language_classification() -> None:
+def test_system_event_bypasses_conversational_planner() -> None:
     assert route_from_entry({"trigger_source": "system"}) == "create_approval_request"
-    assert route_from_entry({"trigger_source": "user"}) == "classify_intent"
+    assert route_from_entry({"trigger_source": "user"}) == "agent_planner"
 
 
-def test_missing_vehicle_follow_up_resumes_vehicle_resolution() -> None:
+def test_ordinary_cancel_can_return_to_planner_but_approval_finishes() -> None:
     assert (
-        route_after_intent({"intent": "create_charging_request", "missing_fields": ["vehicle_id"]}) == "resolve_vehicle"
+        _action_response_outcome(
+            {"trigger_source": "user", "active_capability": "cancel_charging_request"}
+        )
+        == "agent_planner"
     )
-
-
-def test_missing_soc_follow_up_resumes_request_extraction() -> None:
     assert (
-        route_after_intent({"intent": "request_sensitive_action", "missing_fields": ["current_soc"]})
-        == "extract_sensitive_action"
-    )
-
-
-def test_update_follow_up_keeps_request_selection_branch() -> None:
-    assert (
-        route_after_intent(
+        _action_response_outcome(
             {
-                "intent": "update_charging_request",
-                "missing_fields": ["charging_request_id"],
+                "trigger_source": "user",
+                "active_capability": "cancel_charging_request",
+                "approval_request_id": "pending",
             }
         )
-        == "resolve_charging_request_update"
+        == "end"
     )

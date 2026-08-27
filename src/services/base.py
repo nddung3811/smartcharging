@@ -13,6 +13,10 @@ class ServiceError(Exception):
 
     code = "service_error"
 
+    def __init__(self, message: str, *, detail_code: str | None = None) -> None:
+        super().__init__(message)
+        self.detail_code = detail_code
+
 
 class ResourceNotFoundError(ServiceError):
     code = "resource_not_found"

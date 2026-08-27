@@ -1,35 +1,12 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from src.core.timezone import ensure_app_timezone
 
-AgentIntent = Literal[
-    "create_charging_request",
-    "update_charging_request",
-    "optimize_charging_request",
-    "view_charging_schedule",
-    "find_nearby_stations",
-    "get_station_realtime",
-    "get_directions",
-    "list_user_vehicles",
-    "cancel_charging_request",
-    "approve_action",
-    "reject_action",
-    "request_sensitive_action",
-    "general_question",
-    "unknown",
-]
-
-class IntentClassification(BaseModel):
-    """
-    Structured output dùng cho node phân loại ý định người dùng.
-    """
-
-    intent: AgentIntent
 
 class ChargingRequestExtraction(BaseModel):
     """
@@ -38,7 +15,8 @@ class ChargingRequestExtraction(BaseModel):
     Fieald nào người dùng chưa cung cấp thì để None.
     """
 
-    vehicle_id: Optional[UUID] = None
+    model_config = ConfigDict(extra="forbid")
+
     station_id: Optional[UUID] = None
     station_query: Optional[str] = Field(default=None, max_length=200)
     current_soc: Optional[int] = Field(
@@ -55,13 +33,13 @@ class ChargingRequestExtraction(BaseModel):
 
     departure_time: Optional[datetime] = None
     charge_immediately: Optional[bool] = None
+    use_selected_station: bool = False
+    station_constraint_strength: Optional[Literal["required", "preferred"]] = None
 
-    @field_validator("vehicle_id", "station_id", mode="before")
+    @field_validator("station_id", mode="before")
     @classmethod
-    def ignore_vehicle_choice_as_uuid(cls, value: object) -> object:
-        """Validator trước khi Pydantic cố parse value thành UUID.
-        Nếu LLM đưa "1" hay "VF8" hoặc biển số vào vehicle_id -> None, backend sẽ xử lý sau.
-        """
+    def ignore_station_choice_as_uuid(cls, value: object) -> object:
+        """Only accept a real station UUID; names are resolved by the backend."""
 
         if value is None or isinstance(value, UUID):
             return value
@@ -101,6 +79,7 @@ class ChargingRequestUpdateExtraction(BaseModel):
     def normalize_departure_timezone(cls, value: Optional[datetime]) -> Optional[datetime]:
         return ensure_app_timezone(value) if value is not None else None
 
+
 class ScheduleQueryExtraction(BaseModel):
     """
     Dữ liệu cần thiết khi người dùng muốn xem lịch sạc.
@@ -111,9 +90,7 @@ class ScheduleQueryExtraction(BaseModel):
     vehicle_id: Optional[UUID] = None
     scope: Literal["current", "history"] = "current"
 
-    @field_validator(
-        "charging_request_id", "charging_schedule_id", "vehicle_id", mode="before"
-    )
+    @field_validator("charging_request_id", "charging_schedule_id", "vehicle_id", mode="before")
     @classmethod
     def ignore_human_labels_as_uuid(cls, value: object) -> object:
         """Names, plates and ordinals are resolved by trusted backend context."""
@@ -126,10 +103,34 @@ class ScheduleQueryExtraction(BaseModel):
             return None
 
 
+class StationResultFilters(BaseModel):
+    """Trusted predicates supported by the nearby-station presentation layer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_available_connectors: Optional[int] = Field(default=None, ge=0)
+    has_available_connectors: Optional[bool] = None
+
+
+class StationResultSelection(BaseModel):
+    """Validated filter/sort/ordinal operations over trusted station rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filters: StationResultFilters = Field(default_factory=StationResultFilters)
+    sort_by: Literal["distance", "available_connectors", "name"] = "distance"
+    sort_order: Literal["asc", "desc"] = "asc"
+    ordinal: Optional[int] = Field(default=None, ge=1, le=10)
+
+
 class NearbyStationQueryExtraction(BaseModel):
-    """Bán kính do người dùng nói rõ; None để dùng cấu hình hồ sơ."""
+    """Radius plus validated presentation operations requested by the user."""
+
+    model_config = ConfigDict(extra="forbid")
 
     radius_km: Optional[Decimal] = Field(default=None, gt=0, le=200)
+    limit: Optional[int] = Field(default=None, ge=1, le=10)
+    result_selection: Optional[StationResultSelection] = None
 
 
 class StationInformationExtraction(BaseModel):
@@ -147,6 +148,7 @@ class StationInformationExtraction(BaseModel):
             return UUID(str(value))
         except (TypeError, ValueError, AttributeError):
             return None
+
 
 class CancelChargingRequestExtraction(BaseModel):
     """
@@ -169,7 +171,7 @@ class CancelChargingRequestExtraction(BaseModel):
 
 class ApprovalActionExtraction(BaseModel):
     """
-    Dữ liệu dùng cho intent approve/reject một ApprovalRequest.
+    Dữ liệu dùng để approve/reject một ApprovalRequest.
     """
 
     approval_request_id: Optional[UUID] = None
@@ -196,3 +198,60 @@ class ApprovalResume(BaseModel):
 
     decision: Literal["approve", "reject"]
     response_note: Optional[str] = None
+
+
+class _PendingActionBase(BaseModel):
+    """Checkpoint-safe contract shared by every approval action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    charging_session_id: str
+    reason: str
+    proposed_value: dict[str, Any] = Field(default_factory=dict)
+    current_power_kw: str = ""
+    station_id: Optional[str] = None
+    expires_at: Optional[str] = None
+    cancel_schedule: bool = False
+
+
+class ReducePowerAction(_PendingActionBase):
+    action_type: Literal["reduce_power"]
+
+    @field_validator("proposed_value")
+    @classmethod
+    def require_power(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if "current_power_kw" not in value:
+            raise ValueError("current_power_kw is required")
+        return value
+
+
+class PauseChargingAction(_PendingActionBase):
+    action_type: Literal["pause_charging"]
+
+
+class StopChargingAction(_PendingActionBase):
+    action_type: Literal["stop_charging"]
+
+
+class RescheduleAction(_PendingActionBase):
+    action_type: Literal["reschedule"]
+
+    @field_validator("proposed_value")
+    @classmethod
+    def require_changes(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if not value:
+            raise ValueError("reschedule changes are required")
+        return value
+
+
+PendingAction = Annotated[
+    ReducePowerAction | PauseChargingAction | StopChargingAction | RescheduleAction,
+    Field(discriminator="action_type"),
+]
+PENDING_ACTION_ADAPTER = TypeAdapter(PendingAction)
+
+
+def validate_pending_action(value: Any) -> dict[str, Any]:
+    """Validate untrusted/action-building data and return a JSON-safe payload."""
+
+    return PENDING_ACTION_ADAPTER.validate_python(value).model_dump(mode="json", exclude_none=True)

@@ -34,6 +34,9 @@ class VehicleService:
                 max_charging_power_kw=model.max_dc_power_kw,
                 connector_type=ConnectorType.CCS2,
                 charging_efficiency=model.charging_efficiency,
+                energy_consumption_kwh_per_100_km=(
+                    model.energy_consumption_kwh_per_100_km
+                ),
             )
             vehicle = await self.vehicles.create(values)
             return await self.get_for_user(vehicle.id, user_id)

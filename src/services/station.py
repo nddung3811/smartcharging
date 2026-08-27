@@ -40,7 +40,10 @@ class StationService:
                 raise ConflictError("Station code already exists")
             mixes = [item for item in payload.charger_mix if item.quantity > 0]
             if not mixes:
-                raise BusinessRuleError("At least one charger is required")
+                raise BusinessRuleError(
+                    "At least one charger is required",
+                    detail_code="station_charger_required",
+                )
             station_values = payload.model_dump(
                 exclude={"charger_mix", "idempotency_key"}
             )

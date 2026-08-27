@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    String,
     Text,
     func,
 )
@@ -98,6 +99,12 @@ class ChargingRequest(Base):
             "ix_charging_requests_departure_time",
             "departure_time",
         ),
+        Index(
+            "uq_charging_requests_user_idempotency_key",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -180,6 +187,11 @@ class ChargingRequest(Base):
         nullable=False,
         default=ChargingRequestSource.FORM,
         server_default=ChargingRequestSource.FORM.value,
+    )
+
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
     )
 
     note: Mapped[str | None] = mapped_column(
