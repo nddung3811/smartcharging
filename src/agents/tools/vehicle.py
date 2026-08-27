@@ -25,20 +25,12 @@ async def list_user_vehicles(
     """
 
     async def operation() -> dict[str, Any]:
-        vehicles = await VehicleService(db).list_for_user(
-            user_id, active_only=active_only
-        )
+        vehicles = await VehicleService(db).list_for_user(user_id, active_only=active_only)
         if available_for_new_request:
-            occupied_vehicle_ids = (
-                await ChargingRequestRepository(
-                    db
-                ).list_unavailable_vehicle_ids_for_new_request(user_id)
+            occupied_vehicle_ids = await ChargingRequestRepository(db).list_unavailable_vehicle_ids_for_new_request(
+                user_id
             )
-            vehicles = [
-                vehicle
-                for vehicle in vehicles
-                if vehicle.id not in occupied_vehicle_ids
-            ]
+            vehicles = [vehicle for vehicle in vehicles if vehicle.id not in occupied_vehicle_ids]
         return success([VehicleResponse.model_validate(item) for item in vehicles])
 
     return await run_tool(operation)

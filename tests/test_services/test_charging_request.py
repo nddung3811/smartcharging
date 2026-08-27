@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
@@ -13,12 +13,12 @@ from src.models.schemas.charging_request import (
     ChargingRequestCreate,
     ChargingRequestUpdate,
 )
-from src.services.base import InvalidStateError
+from src.services.base import ConflictError, InvalidStateError
 from src.services.charging_request import ChargingRequestService
 
 
 @pytest.mark.asyncio
-async def test_create_reuses_unplanned_pending_request_for_chat_retry() -> None:
+async def test_create_replays_request_with_same_idempotency_key() -> None:
     session = MagicMock()
     session.in_transaction.return_value = True
     service = ChargingRequestService(session)
@@ -32,10 +32,9 @@ async def test_create_reuses_unplanned_pending_request_for_chat_retry() -> None:
     )
     existing = _request(ChargingRequestStatus.PENDING)
     existing.vehicle_id = vehicle_id
+    service.requests.get_by_idempotency_key = AsyncMock(return_value=existing)
     service.vehicles.get_by_id_for_user_for_update = AsyncMock(return_value=vehicle)
-    service.requests.get_current_for_vehicle = AsyncMock(return_value=existing)
-    service.schedules.get_latest_for_request = AsyncMock(return_value=None)
-    service.requests.update = AsyncMock(return_value=existing)
+    service.requests.get_current_for_vehicle = AsyncMock(return_value=None)
     service.requests.create = AsyncMock()
     payload = ChargingRequestCreate(
         vehicle_id=vehicle_id,
@@ -45,12 +44,94 @@ async def test_create_reuses_unplanned_pending_request_for_chat_retry() -> None:
         departure_time=datetime(2099, 1, 2, tzinfo=UTC),
     )
 
-    result = await service.create(user_id, payload)
+    result = await service.create(user_id, payload, idempotency_key="same-operation")
 
     assert result is existing
-    values = service.requests.update.await_args.args[1]
-    assert values["current_soc"] == Decimal("36")
-    assert values["required_energy_kwh"] == Decimal("45.000")
+    service.requests.get_by_idempotency_key.assert_awaited_once_with(
+        user_id,
+        "same-operation",
+    )
+    service.vehicles.get_by_id_for_user_for_update.assert_not_awaited()
+    service.requests.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_with_new_key_cancels_existing_pending_requests() -> None:
+    session = MagicMock()
+    session.in_transaction.return_value = True
+    service = ChargingRequestService(session)
+    vehicle_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    service.requests.get_by_idempotency_key = AsyncMock(return_value=None)
+    service.vehicles.get_by_id_for_user_for_update = AsyncMock(
+        return_value=SimpleNamespace(
+            id=vehicle_id,
+            is_active=True,
+            battery_capacity_kwh=Decimal("75"),
+            charging_efficiency=Decimal("0.9"),
+        )
+    )
+    old_requests = [
+        _request(ChargingRequestStatus.PENDING),
+        _request(ChargingRequestStatus.PENDING),
+    ]
+    replacement = _request(ChargingRequestStatus.PENDING)
+    service.requests.get_blocking_for_new_request = AsyncMock(return_value=None)
+    service.requests.list_pending_for_vehicle = AsyncMock(return_value=old_requests)
+    service.requests.update_status = AsyncMock()
+    service.requests.create = AsyncMock(return_value=replacement)
+    payload = ChargingRequestCreate(
+        vehicle_id=vehicle_id,
+        current_soc=Decimal("36"),
+        target_soc=Decimal("90"),
+        earliest_start_time=datetime(2099, 1, 1, tzinfo=UTC),
+        departure_time=datetime(2099, 1, 2, tzinfo=UTC),
+    )
+
+    result = await service.create(user_id, payload, idempotency_key="new-operation")
+
+    assert result is replacement
+    service.requests.list_pending_for_vehicle.assert_awaited_once_with(vehicle_id)
+    assert service.requests.update_status.await_args_list == [
+        call(old_requests[0], ChargingRequestStatus.CANCELLED),
+        call(old_requests[1], ChargingRequestStatus.CANCELLED),
+    ]
+    service.requests.create.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_create_still_rejects_request_with_real_reservation() -> None:
+    session = MagicMock()
+    session.in_transaction.return_value = True
+    service = ChargingRequestService(session)
+    vehicle_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    service.requests.get_by_idempotency_key = AsyncMock(return_value=None)
+    service.vehicles.get_by_id_for_user_for_update = AsyncMock(
+        return_value=SimpleNamespace(
+            id=vehicle_id,
+            is_active=True,
+            battery_capacity_kwh=Decimal("75"),
+            charging_efficiency=Decimal("0.9"),
+        )
+    )
+    service.requests.get_blocking_for_new_request = AsyncMock(
+        return_value=_request(ChargingRequestStatus.SCHEDULED)
+    )
+    service.requests.list_pending_for_vehicle = AsyncMock(return_value=[])
+    service.requests.create = AsyncMock()
+    payload = ChargingRequestCreate(
+        vehicle_id=vehicle_id,
+        current_soc=Decimal("36"),
+        target_soc=Decimal("90"),
+        earliest_start_time=datetime(2099, 1, 1, tzinfo=UTC),
+        departure_time=datetime(2099, 1, 2, tzinfo=UTC),
+    )
+
+    with pytest.raises(ConflictError):
+        await service.create(user_id, payload, idempotency_key="new-operation")
+
+    service.requests.list_pending_for_vehicle.assert_awaited_once_with(vehicle_id)
     service.requests.create.assert_not_awaited()
 
 

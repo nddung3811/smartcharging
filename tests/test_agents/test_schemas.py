@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta
 
+import pytest
+from pydantic import ValidationError
+
 from src.agents.schemas import (
     ChargingRequestExtraction,
     ChargingRequestUpdateExtraction,
@@ -18,10 +21,9 @@ def test_charging_extraction_normalizes_naive_departure_to_gmt_plus_7() -> None:
     assert extraction.departure_time.utcoffset() == timedelta(hours=7)
 
 
-def test_charging_extraction_ignores_vehicle_choice_number_as_uuid() -> None:
-    extraction = ChargingRequestExtraction(vehicle_id="1")
-
-    assert extraction.vehicle_id is None
+def test_charging_extraction_rejects_vehicle_from_conversation() -> None:
+    with pytest.raises(ValidationError):
+        ChargingRequestExtraction(vehicle_id="1")
 
 
 def test_update_extraction_normalizes_deadline_and_ignores_choice_number() -> None:

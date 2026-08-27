@@ -63,18 +63,39 @@ class ChargingRequestService:
         self,
         user_id: uuid.UUID,
         payload: ChargingRequestCreate,
+        *,
+        idempotency_key: str | None = None,
     ) -> ChargingRequest:
         async with transaction(self.session):
+            if idempotency_key:
+                replay = await self.requests.get_by_idempotency_key(
+                    user_id,
+                    idempotency_key,
+                )
+                if replay is not None:
+                    return replay
             vehicle = await self.vehicles.get_by_id_for_user_for_update(
                 payload.vehicle_id, user_id
             )
             if vehicle is None or not vehicle.is_active:
                 raise ResourceNotFoundError("Active vehicle not found")
+            # A concurrent request with the same key may have committed while
+            # this transaction was waiting for the per-vehicle lock.
+            if idempotency_key:
+                replay = await self.requests.get_by_idempotency_key(
+                    user_id,
+                    idempotency_key,
+                )
+                if replay is not None:
+                    return replay
             departure_time = payload.departure_time
             if payload.charge_immediately and departure_time is None:
                 departure_time = utc_now() + timedelta(hours=24)
             if departure_time is None or departure_time <= utc_now():
-                raise BusinessRuleError("departure_time must be in the future")
+                raise BusinessRuleError(
+                    "departure_time must be in the future",
+                    detail_code="departure_time_not_future",
+                )
             if payload.preferred_station_id is not None:
                 station = await self.session.get(
                     ChargingStation, payload.preferred_station_id
@@ -91,22 +112,30 @@ class ChargingRequestService:
                 user_id=user_id,
                 required_energy_kwh=required_energy,
                 departure_time=departure_time,
+                idempotency_key=idempotency_key,
             )
-            current_request = await self.requests.get_current_for_vehicle(vehicle.id)
-            if current_request is not None:
-                latest_schedule = await self.schedules.get_latest_for_request(
-                    current_request.id
-                )
-                if (
-                    current_request.status == ChargingRequestStatus.PENDING
-                    and latest_schedule is None
-                ):
-                    # Chat retries are idempotent at the vehicle level. Refresh the
-                    # still-unplanned request instead of creating duplicate queue rows.
-                    return await self.requests.update(current_request, values)
+            # Lock drafts before checking real reservations. If an optimizer is
+            # concurrently promoting a draft, either its transition becomes
+            # visible to the blocking query or it waits and observes CANCELLED.
+            pending_requests = await self.requests.list_pending_for_vehicle(
+                vehicle.id
+            )
+            blocking_request = await self.requests.get_blocking_for_new_request(
+                vehicle.id
+            )
+            if blocking_request is not None:
                 raise ConflictError(
                     "Xe này đã có một yêu cầu sạc đang hoạt động. "
                     "Hãy cập nhật hoặc hủy yêu cầu hiện tại trước khi tạo yêu cầu mới."
+                )
+            # PENDING only means the request has not produced a reservation.
+            # A new create supersedes every such draft for this vehicle. Keep
+            # the rows as CANCELLED for audit/history instead of hard-deleting
+            # them, then create the replacement in the same transaction.
+            for pending_request in pending_requests:
+                await self.requests.update_status(
+                    pending_request,
+                    ChargingRequestStatus.CANCELLED,
                 )
             return await self.requests.create(values)
 
@@ -117,7 +146,10 @@ class ChargingRequestService:
     ) -> ChargingRequest:
         request = await self.requests.get_by_id_for_user(request_id, user_id)
         if request is None:
-            raise ResourceNotFoundError("Charging request not found")
+            raise ResourceNotFoundError(
+                "Charging request not found",
+                detail_code="charging_request_not_found",
+            )
         return request
 
     async def list_for_user(
@@ -142,7 +174,10 @@ class ChargingRequestService:
         async with transaction(self.session):
             request = await self.requests.get_by_id_for_user(request_id, user_id)
             if request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             editable_statuses = {
                 ChargingRequestStatus.PENDING,
                 ChargingRequestStatus.SCHEDULED,
@@ -151,7 +186,10 @@ class ChargingRequestService:
             if approval_granted:
                 editable_statuses.add(ChargingRequestStatus.CHARGING)
             if request.status not in editable_statuses:
-                raise InvalidStateError("Charging request can no longer be edited")
+                raise InvalidStateError(
+                    "Charging request can no longer be edited",
+                    detail_code="charging_request_not_editable",
+                )
 
             values = payload.model_dump(exclude_unset=True)
             if not values:
@@ -160,11 +198,20 @@ class ChargingRequestService:
             start_time = values.get("earliest_start_time", request.earliest_start_time)
             departure_time = values.get("departure_time", request.departure_time)
             if target_soc <= request.current_soc:
-                raise BusinessRuleError("target_soc must exceed current_soc")
+                raise BusinessRuleError(
+                    "target_soc must exceed current_soc",
+                    detail_code="target_soc_not_above_current",
+                )
             if departure_time <= start_time:
-                raise BusinessRuleError("Invalid charging window")
+                raise BusinessRuleError(
+                    "Invalid charging window",
+                    detail_code="charging_window_invalid",
+                )
             if departure_time <= utc_now():
-                raise BusinessRuleError("departure_time must be in the future")
+                raise BusinessRuleError(
+                    "departure_time must be in the future",
+                    detail_code="departure_time_not_future",
+                )
             if "target_soc" in values:
                 vehicle = await self.vehicles.get_by_id(request.vehicle_id)
                 if vehicle is None:
@@ -203,7 +250,10 @@ class ChargingRequestService:
         async with transaction(self.session):
             request = await self.requests.get_by_id(request_id)
             if request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             allowed = REQUEST_TRANSITIONS.get(request.status, set())
             if target not in allowed:
                 raise InvalidStateError(
@@ -221,13 +271,19 @@ class ChargingRequestService:
         async with transaction(self.session):
             request = await self.requests.get_by_id_for_user(request_id, user_id)
             if request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             if request.status in {
                 ChargingRequestStatus.COMPLETED,
                 ChargingRequestStatus.CANCELLED,
                 ChargingRequestStatus.INFEASIBLE,
             }:
-                raise InvalidStateError("Charging request can no longer be cancelled")
+                raise InvalidStateError(
+                    "Charging request can no longer be cancelled",
+                    detail_code="charging_request_not_cancellable",
+                )
 
             active_session = await self.sessions.get_active_by_request(request.id)
             if (

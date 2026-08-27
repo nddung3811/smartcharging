@@ -53,6 +53,10 @@ class VehicleModel(Base):
             "charging_efficiency > 0 AND charging_efficiency <= 1",
             name="charging_efficiency_range",
         ),
+        CheckConstraint(
+            "energy_consumption_kwh_per_100_km > 0",
+            name="energy_consumption_positive",
+        ),
         UniqueConstraint("code", "specification_version", name="uq_vehicle_model_version"),
     )
 
@@ -67,6 +71,9 @@ class VehicleModel(Base):
     connector_types: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     charging_efficiency: Mapped[Decimal] = mapped_column(
         Numeric(5, 4), nullable=False, default=Decimal("0.9000"), server_default="0.9000"
+    )
+    energy_consumption_kwh_per_100_km: Mapped[Decimal] = mapped_column(
+        Numeric(7, 2), nullable=False, default=Decimal("20"), server_default="20"
     )
     source: Mapped[str] = mapped_column(String(255), nullable=False)
     specification_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

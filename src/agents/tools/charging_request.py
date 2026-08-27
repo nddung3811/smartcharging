@@ -32,6 +32,7 @@ async def create_charging_request(
     location_observed_at: Optional[datetime] = None,
     preferred_station_id: Optional[UUID] = None,
     max_search_radius_km: Decimal = Decimal("10"),
+    idempotency_key: Optional[str] = None,
     *,
     user_id: Annotated[UUID, InjectedToolArg],
     db: Annotated[AsyncSession, InjectedToolArg],
@@ -64,7 +65,11 @@ async def create_charging_request(
             max_search_radius_km=max_search_radius_km,
             source=ChargingRequestSource.CHAT,
         )
-        request = await ChargingRequestService(db).create(user_id, payload)
+        request = await ChargingRequestService(db).create(
+            user_id,
+            payload,
+            idempotency_key=idempotency_key,
+        )
         return success(ChargingRequestResponse.model_validate(request))
 
     return await run_tool(operation)
@@ -84,9 +89,7 @@ async def get_charging_request(
     """
 
     async def operation() -> dict[str, Any]:
-        request = await ChargingRequestService(db).get_for_user(
-            charging_request_id, user_id
-        )
+        request = await ChargingRequestService(db).get_for_user(charging_request_id, user_id)
         return success(ChargingRequestResponse.model_validate(request))
 
     return await run_tool(operation)
@@ -121,10 +124,7 @@ async def list_updatable_charging_requests(
         for request in ordered:
             if request.status not in editable:
                 continue
-            if (
-                request.status != ChargingRequestStatus.CHARGING
-                and request.departure_time <= now
-            ):
+            if request.status != ChargingRequestStatus.CHARGING and request.departure_time <= now:
                 continue
             if request.vehicle_id in seen_vehicle_ids:
                 continue

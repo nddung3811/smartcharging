@@ -55,7 +55,11 @@ async def service_error_handler(
     )
     return JSONResponse(
         status_code=status_code,
-        content={"detail": str(exc), "code": exc.code},
+        content={
+            "detail": str(exc),
+            "code": exc.code,
+            "detail_code": exc.detail_code,
+        },
         headers=headers,
     )
 
@@ -83,5 +87,9 @@ async def optimization_error_handler(
         code = "optimization_error"
     return JSONResponse(
         status_code=status_code,
-        content={"detail": str(exc), "code": code},
+        content={
+            "detail": str(exc),
+            "code": code,
+            "detail_code": exc.detail_code,
+        },
     )

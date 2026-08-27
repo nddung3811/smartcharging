@@ -44,12 +44,18 @@ class SmartChargingService:
         async with transaction(self.session):
             charging_request = await self.requests.get_by_id(request_id)
             if charging_request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             if (
                 actor.role == UserRole.RESIDENT
                 and charging_request.user_id != actor.id
             ):
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             persisted = await self.adapter.optimize_and_persist_with_status(
                 request_id,
                 idempotency_key=idempotency_key,

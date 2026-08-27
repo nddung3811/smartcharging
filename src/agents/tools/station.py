@@ -1,5 +1,6 @@
 import unicodedata
 from decimal import Decimal
+from difflib import SequenceMatcher
 from typing import Annotated, Any, Optional
 from uuid import UUID
 
@@ -15,16 +16,45 @@ from src.services.station import StationService
 
 def _normalized(value: object) -> str:
     text = unicodedata.normalize("NFD", str(value).casefold())
-    return "".join(character for character in text if not unicodedata.combining(character))
+    normalized = "".join(character for character in text if not unicodedata.combining(character))
+    return " ".join(normalized.replace("đ", "d").split())
+
+
+STATION_QUERY_STOP_WORDS = frozenset(
+    {
+        "tram",
+        "sac",
+        "xac",
+        "tai",
+        "o",
+        "xem",
+        "den",
+        "toi",
+        "diem",
+    }
+)
+
+
+def _station_terms(value: object) -> tuple[str, ...]:
+    return tuple(token for token in _normalized(value).split() if token not in STATION_QUERY_STOP_WORDS)
+
+
+def _station_similarity(query: str, candidate: object) -> float:
+    query_terms = _station_terms(query)
+    candidate_terms = _station_terms(candidate)
+    if not query_terms or not candidate_terms:
+        return 0.0
+    query_text = " ".join(query_terms)
+    candidate_text = " ".join(candidate_terms)
+    token_overlap = len(set(query_terms) & set(candidate_terms)) / len(set(query_terms) | set(candidate_terms))
+    sequence = SequenceMatcher(None, query_text, candidate_text).ratio()
+    containment = 1.0 if query_text in candidate_text or candidate_text in query_text else 0.0
+    return max(containment, token_overlap, sequence)
 
 
 def _live_station_payload(station) -> dict[str, Any]:
     payload = StationResponse.model_validate(station).model_dump(mode="json")
-    connectors = [
-        connector
-        for charger in station.chargers
-        for connector in charger.connectors
-    ]
+    connectors = [connector for charger in station.chargers for connector in charger.connectors]
     available = sum(item.status == ConnectorStatus.AVAILABLE for item in connectors)
     occupied = sum(item.status in {ConnectorStatus.OCCUPIED, ConnectorStatus.PLUGGED} for item in connectors)
     current_power = sum((item.current_power_kw for item in connectors), Decimal("0"))
@@ -34,9 +64,37 @@ def _live_station_payload(station) -> dict[str, Any]:
         occupied_connectors=occupied,
         unavailable_connectors=len(connectors) - available - occupied,
         current_power_kw=str(current_power),
-        available_grid_power_kw=str(max(Decimal("0"), station.grid_power_limit_kw - station.reserved_power_kw - current_power)),
+        available_grid_power_kw=str(
+            max(Decimal("0"), station.grid_power_limit_kw - station.reserved_power_kw - current_power)
+        ),
     )
     return payload
+
+
+def _rank_nearby_station_items(
+    items: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str]:
+    """Rank by verified driving distance, or consistently fall back to radius distance."""
+
+    driving_verified = bool(items) and all(
+        item.get("route_source") == "mapbox_driving"
+        and item.get("route_distance_km") is not None
+        for item in items
+    )
+    distance_basis = "driving" if driving_verified else "straight_line"
+    ranked = sorted(
+        items,
+        key=lambda item: (
+            Decimal(
+                item["route_distance_km"]
+                if driving_verified
+                else item["straight_line_distance_km"]
+            ),
+            -int(item["available_connectors"]),
+            str(item["id"]),
+        ),
+    )
+    return ranked, distance_basis
 
 
 @tool
@@ -64,15 +122,14 @@ async def find_nearby_charging_stations(
                 route_source=route.source,
             )
             items.append(item)
-        items.sort(
-            key=lambda item: (
-                Decimal(item["route_distance_km"])
-                if item["route_distance_km"] is not None
-                else Decimal(item["straight_line_distance_km"]),
-                -int(item["available_connectors"]),
-            )
+        items, distance_basis = _rank_nearby_station_items(items)
+        return success(
+            {
+                "radius_km": str(radius_km),
+                "distance_basis": distance_basis,
+                "stations": items,
+            }
         )
-        return success({"radius_km": str(radius_km), "stations": items})
 
     return await run_tool(operation)
 
@@ -97,13 +154,42 @@ async def get_realtime_station_information(
         if not query:
             return success({"station": None, "candidates": []})
         stations = await service.list_stations(active_only=True)
-        exact = [item for item in stations if query in {_normalized(item.code), _normalized(item.name)}]
-        matches = exact or [
-            item for item in stations
-            if query in _normalized(item.name) or query in _normalized(item.code)
+        cleaned_query = " ".join(_station_terms(query))
+        exact = [
+            item
+            for item in stations
+            if cleaned_query
+            in {
+                " ".join(_station_terms(item.code)),
+                " ".join(_station_terms(item.name)),
+            }
         ]
+        substring_matches = [
+            item
+            for item in stations
+            if cleaned_query
+            and (
+                cleaned_query in " ".join(_station_terms(item.name))
+                or cleaned_query in " ".join(_station_terms(item.code))
+            )
+        ]
+        scored = sorted(
+            (
+                (max(_station_similarity(query, item.name), _station_similarity(query, item.code)), item)
+                for item in stations
+            ),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        fuzzy = [item for score, item in scored if score >= 0.62]
+        matches = exact or substring_matches or fuzzy
         if len(matches) == 1:
             return success({"station": _live_station_payload(matches[0]), "candidates": []})
+        if not exact and not substring_matches and len(scored) >= 2:
+            best_score, best = scored[0]
+            runner_up_score = scored[1][0]
+            if best_score >= 0.78 and best_score - runner_up_score >= 0.12:
+                return success({"station": _live_station_payload(best), "candidates": []})
         if not matches:
             raise ResourceNotFoundError("Không tìm thấy trạm sạc phù hợp với tên hoặc mã đã cung cấp.")
         return success(

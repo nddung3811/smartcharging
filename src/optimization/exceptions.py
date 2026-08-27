@@ -1,6 +1,10 @@
 class OptimizationError(Exception):
     """Base exception cho Smart Charging Optimizer."""
 
+    def __init__(self, message: str, *, detail_code: str | None = None) -> None:
+        super().__init__(message)
+        self.detail_code = detail_code
+
 
 class InvalidOptimizationInputError(OptimizationError):
     """Đầu vào không thỏa các điều kiện cơ bản."""

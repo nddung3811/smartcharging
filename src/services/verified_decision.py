@@ -98,12 +98,23 @@ class VerifiedDecisionService:
         self.requests = ChargingRequestRepository(session)
         self.schedules = ChargingScheduleRepository(session)
 
-    async def recommend(self, request_id: uuid.UUID, actor: User) -> tuple[str, str, list[VerifiedOffer]]:
+    async def recommend(
+        self,
+        request_id: uuid.UUID,
+        actor: User,
+        *,
+        required_station_id: uuid.UUID | None = None,
+    ) -> tuple[str, str, list[VerifiedOffer]]:
         request = await self._request_for_actor(request_id, actor)
         self._validate_request(request)
         bundle = await self._snapshot(request)
         verified_energy = request.required_energy_kwh
-        turn, result = self._run_recommendation(request, bundle, verified_energy)
+        turn, result = self._run_recommendation(
+            request,
+            bundle,
+            verified_energy,
+            required_station_id=required_station_id,
+        )
         if turn.kind is RecommendationOutcomeKind.CLARIFICATION_REQUIRED:
             raise BusinessRuleError(turn.clarification.question if turn.clarification else "Missing decision fields")
         if turn.kind is RecommendationOutcomeKind.SAFE_FAILURE or turn.reply is None:
@@ -113,7 +124,11 @@ class VerifiedDecisionService:
                 item.status is OfferStatus.PROVEN_INFEASIBLE
                 for item in result.diagnostics
             ):
-                fallback = self._find_verified_partial_fallback(request, bundle)
+                fallback = self._find_verified_partial_fallback(
+                    request,
+                    bundle,
+                    required_station_id=required_station_id,
+                )
                 if fallback is None:
                     raise ProvenInfeasibleError(
                         "Không tìm thấy phương án sạc an toàn trước thời điểm lấy xe."
@@ -266,6 +281,7 @@ class VerifiedDecisionService:
         bundle: SnapshotBundle,
         required_energy_kwh: Decimal,
         *,
+        required_station_id: uuid.UUID | None = None,
         solve_limit_seconds: float | None = None,
     ):
         captured: dict[str, NetworkRecommendationResult] = {}
@@ -277,7 +293,11 @@ class VerifiedDecisionService:
 
         turn = RecommendationAgent(
             _DatabaseGroundingProvider(
-                self._grounding_proposal(request, required_energy_kwh)
+                self._grounding_proposal(
+                    request,
+                    required_energy_kwh,
+                    required_station_id=required_station_id,
+                )
             ),
             SingleSnapshotStateProvider(bundle.state, self._origin_id(request)),
             self._recommendation_settings(solve_limit_seconds),
@@ -285,7 +305,10 @@ class VerifiedDecisionService:
         ).run_turn(
             RecommendationTurnInput(
                 str(request.id),
-                self._grounding_utterance(request),
+                self._grounding_utterance(
+                    request,
+                    required_station_id=required_station_id,
+                ),
             )
         )
         return turn, captured.get("result")
@@ -294,6 +317,8 @@ class VerifiedDecisionService:
         self,
         request: ChargingRequest,
         bundle: SnapshotBundle,
+        *,
+        required_station_id: uuid.UUID | None = None,
     ):
         """Find the highest energy verified within a bounded search budget.
 
@@ -324,6 +349,7 @@ class VerifiedDecisionService:
                 request,
                 bundle,
                 candidate,
+                required_station_id=required_station_id,
                 solve_limit_seconds=fallback_limit,
             )
             if result is not None and result.offers and turn.reply is not None:
@@ -716,7 +742,10 @@ class VerifiedDecisionService:
             statement = statement.with_for_update()
         request = await self.session.scalar(statement)
         if request is None or (actor.role is UserRole.RESIDENT and request.user_id != actor.id):
-            raise ResourceNotFoundError("Charging request not found")
+            raise ResourceNotFoundError(
+                "Charging request not found",
+                detail_code="charging_request_not_found",
+            )
         return request
 
     async def _offer_for_actor(self, offer_id: uuid.UUID, actor: User) -> VerifiedOffer:
@@ -763,10 +792,20 @@ class VerifiedDecisionService:
         self,
         request: ChargingRequest,
         required_energy_kwh: Decimal | None = None,
+        *,
+        required_station_id: uuid.UUID | None = None,
     ) -> GroundingProposal:
+        station_id = required_station_id or request.preferred_station_id
         station = (
-            ProposedStationMention(str(request.preferred_station_id), ConstraintStrength.PREFERENCE.value)
-            if request.preferred_station_id is not None
+            ProposedStationMention(
+                str(station_id),
+                (
+                    ConstraintStrength.HARD.value
+                    if required_station_id is not None
+                    else ConstraintStrength.PREFERENCE.value
+                ),
+            )
+            if station_id is not None
             else None
         )
         return GroundingProposal(
@@ -818,7 +857,13 @@ class VerifiedDecisionService:
         )
 
     @staticmethod
-    def _grounding_utterance(request: ChargingRequest) -> str:
+    def _grounding_utterance(
+        request: ChargingRequest,
+        *,
+        required_station_id: uuid.UUID | None = None,
+    ) -> str:
+        if required_station_id is not None:
+            return f"recommend charging; must use station {required_station_id}"
         return (
             f"recommend charging; prefer {request.preferred_station_id}"
             if request.preferred_station_id is not None

@@ -20,8 +20,8 @@ async def create_approval_request(
     action_type: ApprovalActionType,
     reason: str,
     proposed_value: dict[str, Any],
-    charging_session_id: Optional[UUID]= None,
-    old_value: Optional[dict[str, Any]]= None,
+    charging_session_id: Optional[UUID] = None,
+    old_value: Optional[dict[str, Any]] = None,
     expires_at: Optional[datetime] = None,
     conversation_id: Optional[UUID] = None,
     station_id: Optional[UUID] = None,
@@ -59,9 +59,7 @@ async def create_approval_request(
             trigger_context=trigger_context,
             expires_at=expires_at,
         )
-        approval = await ApprovalRequestService(db).create(
-            payload, conversation_id=conversation_id
-        )
+        approval = await ApprovalRequestService(db).create(payload, conversation_id=conversation_id)
         return success(ApprovalRequestResponse.model_validate(approval))
 
     return await run_tool(operation)
