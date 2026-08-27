@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "dataset_version": "p036-demo-v1",
+  "effective_from": "2026-08-23",
+  "market": "VN",
+  "provenance": "P036_SIMULATED",
+  "profiles": [
+    {
+      "profile_id": "vn-demo-tou-standard",
+      "profile_version": "p036-demo-v1",
+      "display_name": "Vietnam demo TOU standard procurement",
+      "currency": "VND",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "effective_from": "2026-08-23",
+      "provenance": "P036_SIMULATED",
+      "periods": [
+        {"period":"OFF_PEAK","start_minute":0,"end_minute":240,"procurement_cost_per_kwh":1800},
+        {"period":"NORMAL","start_minute":240,"end_minute":570,"procurement_cost_per_kwh":2500},
+        {"period":"PEAK","start_minute":570,"end_minute":690,"procurement_cost_per_kwh":3200},
+        {"period":"NORMAL","start_minute":690,"end_minute":1020,"procurement_cost_per_kwh":2500},
+        {"period":"PEAK","start_minute":1020,"end_minute":1200,"procurement_cost_per_kwh":3200},
+        {"period":"NORMAL","start_minute":1200,"end_minute":1320,"procurement_cost_per_kwh":2500},
+        {"period":"OFF_PEAK","start_minute":1320,"end_minute":1440,"procurement_cost_per_kwh":1800}
+      ],
+      "notes": "Operator electricity procurement demo input; not retail price, revenue, profit, or an enterprise contract."
+    },
+    {
+      "profile_id": "vn-demo-tou-economy",
+      "profile_version": "p036-demo-v1",
+      "display_name": "Vietnam demo TOU economy procurement",
+      "currency": "VND",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "effective_from": "2026-08-23",
+      "provenance": "P036_SIMULATED",
+      "periods": [
+        {"period":"OFF_PEAK","start_minute":0,"end_minute":240,"procurement_cost_per_kwh":1500},
+        {"period":"NORMAL","start_minute":240,"end_minute":570,"procurement_cost_per_kwh":2100},
+        {"period":"PEAK","start_minute":570,"end_minute":690,"procurement_cost_per_kwh":2800},
+        {"period":"NORMAL","start_minute":690,"end_minute":1020,"procurement_cost_per_kwh":2100},
+        {"period":"PEAK","start_minute":1020,"end_minute":1200,"procurement_cost_per_kwh":2800},
+        {"period":"NORMAL","start_minute":1200,"end_minute":1320,"procurement_cost_per_kwh":2100},
+        {"period":"OFF_PEAK","start_minute":1320,"end_minute":1440,"procurement_cost_per_kwh":1500}
+      ],
+      "notes": "Simulated station-contract variant used to exercise assignment overrides."
+    },
+    {
+      "profile_id": "vn-demo-tou-premium",
+      "profile_version": "p036-demo-v1",
+      "display_name": "Vietnam demo TOU premium procurement",
+      "currency": "VND",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "effective_from": "2026-08-23",
+      "provenance": "P036_SIMULATED",
+      "periods": [
+        {"period":"OFF_PEAK","start_minute":0,"end_minute":240,"procurement_cost_per_kwh":2100},
+        {"period":"NORMAL","start_minute":240,"end_minute":570,"procurement_cost_per_kwh":2900},
+        {"period":"PEAK","start_minute":570,"end_minute":690,"procurement_cost_per_kwh":3600},
+        {"period":"NORMAL","start_minute":690,"end_minute":1020,"procurement_cost_per_kwh":2900},
+        {"period":"PEAK","start_minute":1020,"end_minute":1200,"procurement_cost_per_kwh":3600},
+        {"period":"NORMAL","start_minute":1200,"end_minute":1320,"procurement_cost_per_kwh":2900},
+        {"period":"OFF_PEAK","start_minute":1320,"end_minute":1440,"procurement_cost_per_kwh":2100}
+      ],
+      "notes": "Simulated station-contract variant used to exercise assignment overrides."
+    }
+  ]
+}

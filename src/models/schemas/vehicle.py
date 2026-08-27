@@ -50,6 +50,7 @@ class VehicleResponse(ORMModel):
     max_charging_power_kw: Decimal
     connector_type: str
     charging_efficiency: Decimal
+    energy_consumption_kwh_per_100_km: Decimal
 
 
 class VehicleListResponse(BaseModel):

@@ -23,8 +23,18 @@ async def create_request(
     payload: ChargingRequestCreate,
     db: DatabaseSession,
     current_user: CurrentUser,
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=100,
+    ),
 ) -> ChargingRequestResponse:
-    request = await ChargingRequestService(db).create(current_user.id, payload)
+    request = await ChargingRequestService(db).create(
+        current_user.id,
+        payload,
+        idempotency_key=idempotency_key,
+    )
     return ChargingRequestResponse.model_validate(request)
 
 

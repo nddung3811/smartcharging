@@ -333,7 +333,10 @@ class ApprovalRequestService:
                 charging_session.request_id
             )
             if charging_request is None:
-                raise ResourceNotFoundError("Charging request not found")
+                raise ResourceNotFoundError(
+                    "Charging request not found",
+                    detail_code="charging_request_not_found",
+                )
             await self.requests.update_status(
                 charging_request, ChargingRequestStatus.CANCELLED
             )
@@ -400,10 +403,16 @@ class ApprovalRequestService:
         now = utc_now()
         charging_request = await self.requests.get_by_id(charging_session.request_id)
         if charging_request is None:
-            raise ResourceNotFoundError("Charging request not found")
+            raise ResourceNotFoundError(
+                "Charging request not found",
+                detail_code="charging_request_not_found",
+            )
         if "target_soc" in update_values:
             if update_values["target_soc"] <= charging_request.current_soc:
-                raise BusinessRuleError("target_soc must exceed current_soc")
+                raise BusinessRuleError(
+                    "target_soc must exceed current_soc",
+                    detail_code="target_soc_not_above_current",
+                )
 
         # Keep a plugged-in car on its current connector. Creating a new
         # simulator session after an in-place edit would duplicate the vehicle.

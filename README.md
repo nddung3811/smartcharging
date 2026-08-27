@@ -1,10 +1,10 @@
 # SmartCharging
 
-SmartCharging là MVP điều phối sạc xe điện cho mạng lưới nhiều trạm. Hệ thống kết hợp bản đồ Mapbox, Agent hội thoại LangGraph, thuật toán lập lịch theo deadline/SoC/giá điện theo khung giờ và trình giả lập phiên sạc realtime.
+SmartCharging là nền tảng AI Agent điều phối sạc xe điện cho mạng lưới nhiều trạm. Hệ thống cung cấp ứng dụng web theo vai trò cho resident, operator và admin; hỗ trợ tìm trạm, lập lịch, quản lý phiên sạc và giám sát vận hành. Mỗi đề xuất sạc đi qua Mapbox road matrix → snapshot bất biến → solver HiGHS → verifier → offer có evidence → tái kiểm tra trước khi người dùng chấp nhận và tạo lịch.
 
 ## Demo
 
-https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
+https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
 
 ## Chức năng chính
 
@@ -14,7 +14,9 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 - Thêm xe từ catalog VinFast; thông số pin, công suất và chuẩn sạc được khóa theo mẫu xe. Người dùng chỉ nhập biển số, ghi chú và SoC mặc định.
 - Xem trạm trên bản đồ, dùng vị trí trình duyệt, khoảng cách và thời gian đi thực tế từ Mapbox.
 - Tìm trạm, hỏi trạng thái trạm, tạo/cập nhật/hủy yêu cầu và xem lịch qua Agent.
-- Chọn và xác nhận proposal tại popup chi tiết trạm.
+- Nhận các offer đã được solver xác minh; hệ thống tái đọc trạng thái và giải lại trước khi tạo lịch.
+- Khi mục tiêu đầy đủ không khả thi, hệ thống có thể đề xuất phương án sạc một phần đã được xác minh.
+- Xem lý do Agent đề xuất một trạm, lý do phương án khác xếp sau, evidence, verdict và giới hạn quyết định bằng ngôn ngữ tự nhiên.
 - Quản lý nhiều xe/phiên, giả lập cắm/rút sạc và theo dõi SoC, công suất, tổng tiền realtime.
 - Nhận notification khi đạt SoC mục tiêu, đầy pin, lịch sắp bắt đầu hoặc có hành động cần phê duyệt.
 
@@ -22,14 +24,18 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 
 - Operator quản lý bản đồ trạm, tạo trạm bằng cách chọn tọa độ và khai báo số lượng ba loại trụ có sẵn; xem, sửa, xóa trạm và giám sát nhiều phiên sạc.
 - Operator theo dõi telemetry, điều phối đội xe và xử lý sự cố vận hành.
+- Operator so sánh xếp hạng chuẩn, quãng đường ngắn nhất, hoàn thành sớm nhất và chi phí thấp nhất trên cùng tập offer verified.
+- Khi telemetry báo lỗi trụ, hệ thống ghi nhận phiên bị gián đoạn và thử tạo offer chuyển trạm mới có fresh evidence; không công bố reroute chưa xác minh.
 - Admin quản lý tài khoản/role và xem audit log.
 
 ### Smart Charging Agent
 
 - Hội thoại nhiều lượt, nhận diện xe bằng mẫu xe, biển số hoặc số thứ tự.
 - Tìm trạm gần vị trí xe; ghi nhớ trạm người dùng chỉ định và chỉ fallback sang trạm khác khi trạm đó không thể đáp ứng.
-- Lập lịch theo SoC, deadline, ETA, độ tương thích xe–cổng, công suất và lịch đã cam kết.
-- Tối ưu chi phí đầu vào cho operator theo ba khung giá điện trong khi resident luôn trả 3.858 VNĐ/kWh.
+- LangGraph điều phối hội thoại; M4 chỉ ground intent và gọi tool trong policy cho phép, M3/HiGHS mới quyết định tính khả thi.
+- Lập lịch theo SoC, deadline, ETA Mapbox, độ tương thích xe–cổng, giới hạn công suất trạm và các lịch đã cam kết.
+- Đánh giá các trạm phù hợp theo trạng thái mạng, tuyến đường, deadline và cấu hình vận hành hiện tại.
+- Tối ưu chi phí đầu vào cho operator theo ba khung giá điện.
 - Human-in-the-loop cho hành động nhạy cảm; lỗi backend được chuyển thành câu trả lời tiếng Việt tự nhiên.
 
 ## Kiến trúc và công nghệ
@@ -39,21 +45,19 @@ https://github.com/user-attachments/assets/81b20119-243d-4cfd-b252-8be9dd5b65ee
 | Web | Next.js 15, React 18, Mapbox GL JS |
 | API | FastAPI, Pydantic, JWT, SSE |
 | Agent | LangGraph, LangChain, OpenAI-compatible chat model |
-| Nghiệp vụ | Service/Repository pattern, Smart Charging Optimizer |
+| Nghiệp vụ | Service/Repository pattern, P-036 M3/M4 verified optimizer (CVXPY + HiGHS) |
 | Dữ liệu | PostgreSQL 17, SQLAlchemy, Alembic, LangGraph Postgres checkpointer |
-| Kiểm thử | pytest, pytest-asyncio, Vitest, ESLint |
-| Triển khai | Docker Compose, multi-stage Docker build |
-
-Sơ đồ component và data flow đầy đủ nằm tại [docs/architecture_diagram.md](docs/architecture_diagram.md). Mô tả sản phẩm ngắn gọn nằm tại [REPORT.md](REPORT.md).
+| Kiểm thử | pytest, pytest-asyncio, Vitest, Playwright, ESLint, Ruff |
+| Triển khai | Docker Compose, multi-stage Docker build, GitHub Actions CI và deployment mirror |
 
 ## Yêu cầu môi trường
 
 - Docker Engine và Docker Compose plugin.
 - OpenAI API key hợp lệ.
 - Public Mapbox access token có quyền dùng Maps và Directions/Matrix API.
-- Các cổng mặc định còn trống: `3000`, `8000`, `5433`.
+- Các cổng mặc định còn trống: `3000`, `8000`, `5433` hoặc `5432`.
 
-Chạy local không qua Docker cần thêm Python 3.11 và Node.js 20.
+Chạy local không qua Docker cần thêm Python 3.11+ và Node.js 20+.
 
 ## Cấu hình
 
@@ -70,16 +74,20 @@ cp .env.example .env
 | `POSTGRES_DB` | Có với Compose | Tên database | `ev_charging` |
 | `POSTGRES_USER` | Có với Compose | User PostgreSQL | `ev_user` |
 | `POSTGRES_PASSWORD` | Có với Compose | Mật khẩu PostgreSQL | Dùng giá trị riêng |
-| `POSTGRES_PORT` | Không | Port DB trên host | `5433` |
+| `POSTGRES_PORT` | Không | Port DB trên host | `5433`/`5432` |
 | `DATABASE_URL` | Có khi chạy local | SQLAlchemy URL | `postgresql+psycopg://...` |
 | `JWT_SECRET_KEY` | Có ở production | Ký access token | Chuỗi ngẫu nhiên dài |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Không | TTL access token | `60` |
 | `CORS_ORIGINS` | Không | Origin frontend, phân tách bằng dấu phẩy | `http://localhost:3000` |
 | `APP_ENV`, `APP_DEBUG` | Không | Chế độ ứng dụng | `development`, `false` |
 | `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
-| `NEXT_PUBLIC_API_BASE_URL` | Không | API URL đóng vào frontend build | `http://localhost:8000/api/v1` |
+| `NEXT_PUBLIC_API_BASE_URL` | Không | API URL cùng origin qua Next.js proxy | `/api/v1` |
+| `BACKEND_INTERNAL_URL` | Không | Backend đích trong mạng Docker | `http://backend:8000` |
 | `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
+| `VERIFIED_TOP_K` | Không | Số offer verified tối đa | Xem `.env.example` |
+| `VERIFIED_SOLVE_LIMIT_SECONDS` | Không | Ngân sách solver cho mỗi trạm | Xem `.env.example` |
+| `VERIFIED_CANDIDATE_STATION_LIMIT` | Không | Số trạm gần nhất tối đa đưa vào solver trước khi chọn Top-K | Xem `.env.example` |
 
 `docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
 
@@ -101,6 +109,19 @@ Migration được chạy tự động bằng `alembic upgrade head` trước kh
 docker compose logs -f backend frontend
 docker compose down
 ```
+
+### Chế độ live reload
+
+Chạy backend và frontend trực tiếp từ source local đang phát triển:
+
+```bash
+docker compose up --build
+```
+
+- Python trong `src/` tự reload qua Uvicorn.
+- Next.js tự cập nhật khi sửa `frontend/`.
+- PostgreSQL vẫn dùng volume `postgres_data`; migration vẫn tự chạy lúc backend khởi động.
+- Sau khi đổi `requirements.txt` hoặc `package-lock.json`, chạy lại lệnh với `--build`.
 
 Xóa volume chỉ khi chủ động muốn tạo database mới hoàn toàn:
 
@@ -186,6 +207,18 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại nhiều lượt, gửi lại `conversation_id` nhận được ở lượt trước.
 
+API quyết định verified (đều yêu cầu Bearer token):
+
+```text
+POST /api/v1/verified-decisions/requests/{request_id}/recommend
+GET  /api/v1/verified-decisions/requests/{request_id}/offers
+GET  /api/v1/verified-decisions/requests/{request_id}/strategy-comparison
+GET  /api/v1/verified-decisions/offers/{offer_id}/explanation
+POST /api/v1/verified-decisions/offers/{offer_id}/accept
+```
+
+Endpoint `accept` không tin lại offer cũ: nó khóa network state, lấy snapshot PostgreSQL mới, gọi Mapbox, chạy lại M3/M4 và chỉ commit lịch khi allocation mới vẫn verified.
+
 ## Sample queries cho Agent
 
 - `Cho tôi xem danh sách xe.`
@@ -194,11 +227,13 @@ Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại 
 - `Thông tin trạm Vinhomes Thăng Long.`
 - `Sạc ngay xe 30E-MVP.01 tại Vinhomes Thăng Long, pin 20%, mục tiêu 80%.`
 - `Sạc xe lên 90% trước 7 giờ sáng mai.`
+- `Nếu không đạt 100% trước 21 giờ thì có thể đạt mức pin nào?`
+- `Tại sao Agent đề xuất trạm này?`
+- `Vì sao các trạm khác không được chọn?`
 - `Đổi mục tiêu lịch hiện tại lên 95%.`
 - `Cho tôi xem lịch sạc hiện tại.`
 - `Hủy đề xuất sạc hiện tại.`
 - `Rút sạc xe 30E-MVP.01.`
-
 
 ## Quy tắc nghiệp vụ chính
 
@@ -206,17 +241,16 @@ Frontend dùng `POST /api/v1/chat/stream` để nhận SSE. Với hội thoại 
 - Giá điện đầu vào operator được chia theo khung giờ: thấp điểm `00:00–06:00`; bình thường `06:00–17:30` và `22:30–24:00`; cao điểm `17:30–22:30`.
 - Sau khi sạc xong: miễn phí giữ cổng 10 phút đầu; phút 11–60 là `1.000 VNĐ/phút`; phút 61–120 là `2.000 VNĐ/phút`; từ phút 121 là `4.000 VNĐ/phút`.
 - Đạt target SoC tạo notification nhưng phiên tiếp tục sạc đến 100% hoặc đến khi người dùng rút đầu sạc.
-- Cắm sạc kích hoạt phiên mà không cần operator duyệt. Hành động nhạy cảm trên phiên đang chạy mới đi qua HITL.
+- Hành động nhạy cảm trên phiên đang chạy cần đi qua HITL.
 
 ## Giới hạn MVP
 
 - Trạm và phiên sạc đang được mô phỏng; chưa kết nối OCPP/MQTT với phần cứng.
 - Realtime dùng worker định kỳ, polling và SSE, chưa dùng message broker riêng.
-- Optimizer hiện là rolling heuristic, bảo đảm tính khả thi nhưng không tuyên bố tối ưu toàn cục.
-- Routing phụ thuộc Mapbox và fallback về khoảng cách đường chim bay khi dịch vụ không khả dụng.
+- Solver chỉ công bố kết luận có đủ bằng chứng trong horizon và ngân sách đã cấu hình; trường hợp chưa đủ kết luận cần được thử lại hoặc xử lý vận hành.
 
 ## Tài liệu liên quan
 
 - [Architecture diagram](docs/architecture_diagram.md)
-- [Evaluation evidence](eval/results/report.md)
+- [System analysis](docs/SYSTEM_ANALYSIS.md)
 - [Database ERD](docs/database_erd.md)

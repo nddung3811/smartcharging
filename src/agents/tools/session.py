@@ -35,9 +35,7 @@ async def get_active_charging_session(
 
         owned = []
         for session in sessions:
-            vehicle = await VehicleRepository(db).get_by_id_for_user(
-                session.vehicle_id, user_id
-            )
+            vehicle = await VehicleRepository(db).get_by_id_for_user(session.vehicle_id, user_id)
             if vehicle is None:
                 continue
             energy_fee, idle_fee, total = BillingService.calculate(session, utc_now())

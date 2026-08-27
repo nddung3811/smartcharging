@@ -1,0 +1,15 @@
+{
+  "source_name": "VinUni approved private source - fill after approval",
+  "dataset_snapshot_id": "UNASSIGNED",
+  "source_version": null,
+  "retrieved_at": null,
+  "schema_version": "UNASSIGNED",
+  "record_count": null,
+  "sha256": null,
+  "classification": "UNKNOWN",
+  "contains_personal_data": true,
+  "access_scope": "PRIVATE",
+  "retention_class": "UNKNOWN",
+  "provenance_type": "REAL",
+  "quality_flags": ["TEMPLATE_ONLY", "NO_PRIVATE_DATA_COMMITTED"]
+}

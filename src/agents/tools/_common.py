@@ -35,7 +35,14 @@ def failure(exc: Exception) -> dict[str, Any]:
     """Return stable, non-sensitive errors instead of raising into the tool loop."""
 
     if isinstance(exc, ServiceError):
-        return {"ok": False, "error": {"code": exc.code, "message": str(exc)}}
+        return {
+            "ok": False,
+            "error": {
+                "code": exc.detail_code or exc.code,
+                "category": exc.code,
+                "message": str(exc),
+            },
+        }
     if isinstance(exc, ValidationError):
         return {
             "ok": False,
@@ -50,7 +57,8 @@ def failure(exc: Exception) -> dict[str, Any]:
         return {
             "ok": False,
             "error": {
-                "code": "invalid_optimization_input",
+                "code": getattr(exc, "detail_code", None) or "invalid_optimization_input",
+                "category": "invalid_optimization_input",
                 "message": str(exc),
             },
         }
@@ -79,6 +87,16 @@ def failure(exc: Exception) -> dict[str, Any]:
 async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> Union[ResultT, dict[str, Any]]:
     try:
         return await operation()
+    except ServiceError as exc:
+        # Expected domain outcomes (for example a stale/missing station) are
+        # normal tool observations, not infrastructure failures requiring a
+        # traceback in production logs.
+        logger.info(
+            "Agent tool rejected operation code=%s detail_code=%s",
+            exc.code,
+            exc.detail_code,
+        )
+        return failure(exc)
     except Exception as exc:  # Tool boundary: errors must be observations for the agent.
         logger.exception("Agent tool operation failed")
         return failure(exc)

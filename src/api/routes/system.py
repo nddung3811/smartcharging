@@ -165,7 +165,7 @@ async def chat(
                 role=MessageRole.ASSISTANT,
                 content=answer,
                 message_metadata={
-                    "intent": result.get("intent"),
+                    "capability": result.get("active_capability"),
                     "charging_request_id": _stringify(
                         result.get("charging_request_id")
                     ),
@@ -188,7 +188,7 @@ async def chat(
         answer=answer,
         message_id=assistant_message.id,
         metadata={
-            "intent": result.get("intent"),
+            "capability": result.get("active_capability"),
             "thread_id": str(conversation.id),
             "station_ids": result.get("map_station_ids") or [],
             "station_focus_id": result.get("map_station_focus_id"),

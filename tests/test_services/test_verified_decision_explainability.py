@@ -123,8 +123,14 @@ def test_partial_fallback_returns_highest_energy_verified_by_bounded_search() ->
         ),
     )
 
-    def run_recommendation(request, bundle, energy, solve_limit_seconds=None):
-        del request, bundle, solve_limit_seconds
+    def run_recommendation(
+        request,
+        bundle,
+        energy,
+        required_station_id=None,
+        solve_limit_seconds=None,
+    ):
+        del request, bundle, required_station_id, solve_limit_seconds
         feasible = energy <= Decimal("30")
         turn = SimpleNamespace(
             reply=SimpleNamespace() if feasible else None,
@@ -140,6 +146,38 @@ def test_partial_fallback_returns_highest_energy_verified_by_bounded_search() ->
     verified_energy, _, _ = fallback
     assert verified_energy == Decimal("30.000")
     assert service._expected_final_soc(request, verified_energy) == Decimal("55.00")
+
+
+def test_required_station_is_grounded_as_hard_solver_constraint() -> None:
+    required_station_id = uuid.uuid4()
+    preferred_station_id = uuid.uuid4()
+    service = VerifiedDecisionService(SimpleNamespace())
+    request = SimpleNamespace(
+        id=uuid.uuid4(),
+        preferred_station_id=preferred_station_id,
+        required_energy_kwh=Decimal("42"),
+        departure_time=datetime.now(UTC) + timedelta(hours=2),
+        vehicle=SimpleNamespace(
+            connector_type=SimpleNamespace(value="ccs2"),
+            max_charging_power_kw=Decimal("150"),
+        ),
+    )
+
+    proposal = service._grounding_proposal(
+        request,
+        required_station_id=required_station_id,
+    )
+
+    assert proposal.station_mention is not None
+    assert proposal.station_mention.station_id == str(required_station_id)
+    assert proposal.station_mention.strength == "HARD"
+    assert (
+        service._grounding_utterance(
+            request,
+            required_station_id=required_station_id,
+        )
+        == f"recommend charging; must use station {required_station_id}"
+    )
 
 
 @pytest.mark.asyncio

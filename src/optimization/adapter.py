@@ -230,7 +230,10 @@ class PostgreSQLOptimizationAdapter:
     ) -> OptimizationRequest:
         charging_request = await self.requests.get_with_vehicle(request_id)
         if charging_request is None:
-            raise ResourceNotFoundError("Charging request not found")
+            raise ResourceNotFoundError(
+                "Charging request not found",
+                detail_code="charging_request_not_found",
+            )
         planning_start = max(charging_request.earliest_start_time, utc_now())
         connector_models = await self._connector_models()
         active_sessions = await self.sessions.list_active()

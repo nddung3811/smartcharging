@@ -39,9 +39,15 @@ def validate_optimization_request(request: OptimizationRequest) -> None:
     if request.reserved_power_kw >= request.site_power_limit_kw:
         raise InvalidOptimizationInputError("reserved power leaves no grid capacity")
     if request.departure_time <= request.earliest_start_time:
-        raise InvalidOptimizationInputError("departure_time must be after earliest_start_time")
+        raise InvalidOptimizationInputError(
+            "departure_time must be after earliest_start_time",
+            detail_code="charging_window_invalid",
+        )
     if not request.chargers:
-        raise InvalidOptimizationInputError("at least one charger is required")
+        raise InvalidOptimizationInputError(
+            "at least one charger is required",
+            detail_code="compatible_chargers_required",
+        )
     _validate_timezone(request.earliest_start_time, "earliest_start_time")
     _validate_timezone(request.departure_time, "departure_time")
 

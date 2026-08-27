@@ -13,8 +13,8 @@ python-multipart>=0.0.20,<1.0
 # AI / LangChain
 langchain>=0.3.0
 langchain-openai>=0.3.0
-langgraph>=0.2.0
-langgraph-checkpoint-postgres>=2.0.0
+langgraph==1.2.10
+langgraph-checkpoint-postgres==3.1.2
 
 # Database (uncomment as needed)
 sqlalchemy[asyncio]>=2.0.0

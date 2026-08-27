@@ -31,7 +31,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const [cancellingScheduleId, setCancellingScheduleId] = useState(null);
   const [proposalError, setProposalError] = useState("");
   const [scheduleById, setScheduleById] = useState({});
-  const lastStationFocusRef = useRef(null);
   const bottomRef = useRef(null);
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), []);
   const refreshSchedules = useCallback(async () => {
@@ -62,10 +61,9 @@ export function ChatWidget({ open, conversationId, onClose }) {
         localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
         window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
       } else if (data.station_ids?.length) {
-        lastStationFocusRef.current = data.station_focus_id || null;
-        if (data.station_focus_id) setPreferredStationId(data.station_focus_id);
+        // A resolved station should update the map immediately, while the chat
+        // remains open so the user can continue reading or asking follow-ups.
         highlightStations(data.station_ids, data.station_focus_id);
-        onClose();
       }
     },
   });
@@ -226,7 +224,6 @@ export function ChatWidget({ open, conversationId, onClose }) {
   }
 
   function closeChat() {
-    lastStationFocusRef.current = null;
     setPreferredStationId(user?.preferred_station_id || "");
     localStorage.removeItem("smartcharging:agent-stations");
     window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", {

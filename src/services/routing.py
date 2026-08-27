@@ -7,6 +7,7 @@ import httpx
 from src.core.config import settings
 
 MAPBOX_MAX_COORDINATES = 25
+MAPBOX_REQUEST_ATTEMPTS = 2
 
 
 @dataclass(frozen=True)
@@ -53,37 +54,41 @@ class RoutingService:
         encoded = ";".join(f"{lon},{lat}" for lat, lon in coordinates)
         destination_indexes = ";".join(str(index) for index in range(1, len(coordinates)))
         url = f"{settings.mapbox_api_base_url.rstrip('/')}/directions-matrix/v1/mapbox/driving/{encoded}"
-        try:
-            params = {
-                "annotations": "distance,duration",
-                "access_token": settings.mapbox_api_key.get_secret_value(),
-            }
-            # Mapbox requires at least two matrix elements. A filtered 1×1
-            # request is rejected, so use the full 2×2 matrix for one destination.
-            filtered = len(destinations) > 1
-            if filtered:
-                params.update(sources="0", destinations=destination_indexes)
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
-            distances = data["distances"][0] if filtered else data["distances"][0][1:]
-            durations = data["durations"][0] if filtered else data["durations"][0][1:]
-            if len(distances) != len(destinations) or len(durations) != len(destinations):
-                raise ValueError("Mapbox returned an incomplete matrix")
-            return [
-                (
-                    RouteMetric(
-                        distance_km=Decimal(str(distance)) / Decimal("1000"),
-                        duration_minutes=Decimal(str(duration)) / Decimal("60"),
-                        source="mapbox_driving",
+        params = {
+            "annotations": "distance,duration",
+            "access_token": settings.mapbox_api_key.get_secret_value(),
+        }
+        # Mapbox requires at least two matrix elements. A filtered 1×1 request
+        # is rejected, so use the full 2×2 matrix for one destination.
+        filtered = len(destinations) > 1
+        if filtered:
+            params.update(sources="0", destinations=destination_indexes)
+        for _attempt in range(MAPBOX_REQUEST_ATTEMPTS):
+            try:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+                distances = data["distances"][0] if filtered else data["distances"][0][1:]
+                durations = data["durations"][0] if filtered else data["durations"][0][1:]
+                if len(distances) != len(destinations) or len(durations) != len(destinations):
+                    raise ValueError("Mapbox returned an incomplete matrix")
+                return [
+                    (
+                        RouteMetric(
+                            distance_km=Decimal(str(distance)) / Decimal("1000"),
+                            duration_minutes=Decimal(str(duration)) / Decimal("60"),
+                            source="mapbox_driving",
+                        )
+                        if distance is not None and duration is not None
+                        else _straight_line_metric(origin, destination)
                     )
-                    if distance is not None and duration is not None
-                    else _straight_line_metric(origin, destination)
-                )
-                for destination, distance, duration in zip(destinations, distances, durations, strict=True)
-            ]
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            return [_straight_line_metric(origin, destination) for destination in destinations]
+                    for destination, distance, duration in zip(
+                        destinations, distances, durations, strict=True
+                    )
+                ]
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                continue
+        return [_straight_line_metric(origin, destination) for destination in destinations]
 
 
 def _straight_line_metric(origin: tuple[Decimal, Decimal], destination: tuple[Decimal, Decimal]) -> RouteMetric:
