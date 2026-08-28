@@ -139,7 +139,7 @@ export function MapPicker({
       || String(previousFocusRef.current.selectedStationId || "") !== String(selectedStationId || "");
     previousFocusRef.current = { highlightedKey, selectedStationId };
     if (focusChanged) viewportIntentRef.current = "station";
-    if (focused.size && viewportIntentRef.current !== "location") {
+    if (focusChanged && focused.size && viewportIntentRef.current !== "location") {
       const bounds = new mapboxgl.LngLatBounds();
       const userCoordinate = validCoordinate(latitude, longitude);
       if (userCoordinate) bounds.extend([userCoordinate.lon, userCoordinate.lat]);
@@ -189,7 +189,6 @@ export function MapPicker({
     } else {
       selectedMarkerRef.current.setLngLat([lon, lat]);
     }
-    map.easeTo({ center: [lon, lat], duration: 350 });
   }, [latitude, longitude, mapReady]);
 
   useEffect(() => {
@@ -240,7 +239,7 @@ export function MapPicker({
       ({ coords }) => {
         setError("");
         viewportIntentRef.current = "location";
-        onChangeRef.current?.({ lat: coords.latitude, lon: coords.longitude });
+        onChangeRef.current?.({ lat: coords.latitude, lon: coords.longitude, accuracy_m: coords.accuracy });
         if (mapRef.current) {
           fitCurrentLocation(mapRef.current, coords.latitude, coords.longitude);
         }

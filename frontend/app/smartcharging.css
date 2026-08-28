@@ -116,7 +116,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapbox-station-marker.highlighted .station-marker-image,
 .mapbox-station-marker.selected .station-marker-image { animation: station-bounce 1.05s ease-in-out infinite; }
 .mapbox-station-marker.selected { z-index: 3; }
-.mapbox-current-location-marker { z-index: 1000 !important; }
+.mapbox-current-location-marker { z-index: 4 !important; }
 .mapboxgl-popup-content { border-color: #dbe3de; background: white; color: #26372e; font-family: "DM Sans", sans-serif; box-shadow: var(--shadow); }
 .mapboxgl-popup-tip { border-top-color: white !important; }
 .mapboxgl-ctrl-group { border-color: #d7dfda; background: white; }
@@ -126,6 +126,14 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .station-detail-popup { position: absolute; z-index: 20; top: 64px; left: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(100% - 82px); overflow-y: auto; box-shadow: 0 15px 40px rgba(24,45,32,.22); }
 .station-popup-close { position: absolute; z-index: 1; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: #eef2ef; color: #536158; font-size: 20px; line-height: 1; }
 .station-detail-popup .station-detail-top { padding-right: 26px; }
+.message-content { overflow-wrap: anywhere; }
+.message-content > :first-child { margin-top: 0; }
+.message-content > :last-child { margin-bottom: 0; }
+.message-content p, .message-content ul, .message-content ol, .message-content blockquote, .message-content pre { margin: 0 0 8px; }
+.message-content ul, .message-content ol { padding-left: 20px; }
+.message-content pre { overflow-x: auto; padding: 9px; border-radius: 8px; background: #eef2ef; }
+.message-content code { padding: 1px 4px; border-radius: 4px; background: #eef2ef; font-family: monospace; }
+.message-content a { color: #1769e8; text-decoration: underline; }
 .station-detail-top { display: flex; justify-content: space-between; gap: 14px; }
 .station-detail-top h2 { margin: 5px 0 3px; font-size: 21px; }
 .station-detail-top p { margin: 0; color: #738078; font-size: 12px; }

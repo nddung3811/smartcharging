@@ -8,6 +8,7 @@ import { ChatWidget } from "@/components/chat/ChatWidget";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { LogoMark, NavIcon } from "@/components/Icons";
 import { VehicleSwitcher } from "@/components/VehicleSwitcher";
+import { locationFromPosition, preferLocation } from "@/lib/location";
 
 const residentNav = [
   { href: "/dashboard", label: "Bản đồ", icon: "map" },
@@ -110,14 +111,10 @@ export function AppShell({ children, operator = false, admin = false }) {
         // Fall back to getCurrentPosition when Permissions API is unavailable.
       }
       navigator.geolocation.getCurrentPosition(
-        ({ coords, timestamp }) => {
+        (position) => {
           if (cancelled) return;
-          const location = {
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-            accuracy_m: coords.accuracy,
-            observed_at: new Date(timestamp).toISOString(),
-          };
+          const location = preferLocation(stored, locationFromPosition(position));
+          if (!location) return;
           localStorage.setItem("smartcharging:last-location", JSON.stringify(location));
           localStorage.removeItem("smartcharging:location-denied");
           window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: location }));

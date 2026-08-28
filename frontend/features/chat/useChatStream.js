@@ -5,6 +5,7 @@ import { API_BASE_URL } from "@/lib/api/config";
 import { apiRequest, normalizeApiError } from "@/lib/api/client";
 import { getAccessToken } from "@/lib/auth/storage";
 import { createSSEParser } from "@/lib/sse/parser";
+import { locationFromPosition, preferLocation } from "@/lib/location";
 
 const progressLabels = {
   resolve_vehicle: "Đang kiểm tra phương tiện…",
@@ -135,9 +136,13 @@ export function useChatStream({ onCompleted } = {}) {
 
   const requestLocation = useCallback(() => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(new Error("Trình duyệt không hỗ trợ định vị")); return; }
-    navigator.geolocation.getCurrentPosition(({coords,timestamp}) => {
-      const location={latitude:coords.latitude,longitude:coords.longitude,accuracy_m:coords.accuracy,observed_at:new Date(timestamp).toISOString()};
-      setCurrentLocation(location); setLocationPermissionDenied(false); resolve(location);
+    navigator.geolocation.getCurrentPosition((position) => {
+      const candidate=locationFromPosition(position);
+      setCurrentLocation((current) => {
+        const location=preferLocation(current,candidate);
+        resolve(location); return location;
+      });
+      setLocationPermissionDenied(false);
     }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
   }),[]);
   return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,locationPermissionDenied,setLocationPermissionDenied,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,selectedVehicleId,setSelectedVehicleId,requestLocation,send,decide,abort,selectConversation,appendAssistantMessage};

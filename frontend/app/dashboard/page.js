@@ -9,6 +9,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { api } from "@/lib/api/domain";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
+import { preferLocation } from "@/lib/location";
 
 export default function ResidentMapPage() {
   const router = useRouter();
@@ -136,7 +137,9 @@ export default function ResidentMapPage() {
   const maxPower = Math.max(0, ...connectors.map((connector) => Number(connector.max_power_kw || 0)));
 
   function updateLocation(point) {
-    const value = { latitude: point.lat, longitude: point.lon, accuracy_m: 0, observed_at: new Date().toISOString() };
+    const candidate = { latitude: point.lat, longitude: point.lon, accuracy_m: point.accuracy_m ?? 0, observed_at: new Date().toISOString() };
+    const value = preferLocation(location, candidate);
+    if (!value || value === location) return;
     setLocation(value);
     localStorage.setItem("smartcharging:last-location", JSON.stringify(value));
     localStorage.removeItem("smartcharging:location-denied");
