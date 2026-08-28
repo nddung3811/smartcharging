@@ -18,6 +18,7 @@ def test_agent_compiles_bounded_planner_and_complete_charging_flow() -> None:
         "agent_finalize",
         "charging_request_flow",
         "optimize_charging_request",
+        "select_verified_offer",
         "explain_schedule",
     } <= nodes
     assert "classify_intent" not in nodes
@@ -70,9 +71,7 @@ def test_system_event_bypasses_conversational_planner() -> None:
 
 def test_ordinary_cancel_can_return_to_planner_but_approval_finishes() -> None:
     assert (
-        _action_response_outcome(
-            {"trigger_source": "user", "active_capability": "cancel_charging_request"}
-        )
+        _action_response_outcome({"trigger_source": "user", "active_capability": "cancel_charging_request"})
         == "agent_planner"
     )
     assert (

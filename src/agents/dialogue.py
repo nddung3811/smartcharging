@@ -48,8 +48,6 @@ def clarification_update(
     highest = max((attempts[field] for field in missing_fields), default=0)
     if highest >= CLARIFICATION_SOFT_LIMIT:
         message = CLARIFICATION_FALLBACK_MESSAGE
-    elif highest == 2:
-        message += "\n\nBạn vui lòng dùng đúng định dạng trong ví dụ để mình xử lý chính xác."
     return {
         "clarification_attempts": attempts,
         "clarification_exhausted": highest >= CLARIFICATION_SOFT_LIMIT,

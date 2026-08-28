@@ -174,6 +174,7 @@ async def chat(
                     ),
                     "station_ids": result.get("map_station_ids") or [],
                     "station_focus_id": result.get("map_station_focus_id"),
+                    "map_presentation": result.get("map_presentation"),
                 },
             ),
             internal=True,
@@ -192,6 +193,7 @@ async def chat(
             "thread_id": str(conversation.id),
             "station_ids": result.get("map_station_ids") or [],
             "station_focus_id": result.get("map_station_focus_id"),
+            "map_presentation": result.get("map_presentation"),
         },
     )
 

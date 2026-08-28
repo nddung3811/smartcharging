@@ -8,18 +8,11 @@ from langchain_core.messages import HumanMessage
 
 from src.agents.dialogue import clarification_update
 from src.agents.nodes import charging_request, station_assistance
-from src.agents.text_heuristics import _relative_departure_time
 from src.agents.tools.station import (
     _rank_nearby_station_items,
     _station_similarity,
     _station_terms,
 )
-
-
-def test_relative_pickup_duration_is_deterministic() -> None:
-    now = datetime.fromisoformat("2026-08-26T18:00:00+07:00")
-    parsed = _relative_departure_time("đúng 2 tiếng nữa lấy", now)
-    assert parsed == datetime.fromisoformat("2026-08-26T20:00:00+07:00")
 
 
 def test_create_idempotency_key_survives_adjacent_agent_turns(monkeypatch) -> None:
@@ -159,3 +152,16 @@ async def test_station_assistance_filters_connector_and_explains_estimate(monkey
     assert "14.5 kWh/100 km" in result["messages"][0].content
     assert "thông số tiêu thụ của mẫu xe" in result["messages"][0].content
     assert "khoảng 5 phút" in result["messages"][0].content
+def test_repeated_clarification_does_not_demand_an_example_format() -> None:
+    result = clarification_update(
+        {
+            "active_capability": "create_charging_request",
+            "clarification_attempts": {"departure_time": 1},
+            "dialogue_frame": {"expected_fields": ["departure_time"]},
+        },  # type: ignore[arg-type]
+        ["departure_time"],
+        "Bạn muốn lấy xe lúc nào?",
+    )
+
+    assert "đúng định dạng" not in result["message"]
+    assert result["message"] == "Bạn muốn lấy xe lúc nào?"

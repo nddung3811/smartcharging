@@ -4,6 +4,8 @@ import { normalizeApiError } from "@/lib/api/client";
 import { validCoordinate } from "@/lib/map";
 import { resolveSessionEquipment, VISIBLE_SESSION_STATUSES } from "@/lib/charging-session";
 import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
+import { preferLocation } from "@/lib/location";
+import { safeMessageHtml } from "@/lib/message-markup";
 
 describe("frontend contract helpers",()=>{
   it("converts datetime-local to an ISO timestamp with timezone",()=>{
@@ -37,5 +39,25 @@ describe("frontend contract helpers",()=>{
     expect(equipment.chargerName).toBe("DC 150");
     expect(equipment.chargerPowerKw).toBe("150");
     expect(VISIBLE_SESSION_STATUSES.has("charging")).toBe(true);
+  });
+  it("keeps a recent reliable location when a noisy GPS sample jumps away",()=>{
+    const current={latitude:21.028,longitude:105.834,accuracy_m:20,observed_at:new Date().toISOString()};
+    const noisy={latitude:21.2,longitude:106.1,accuracy_m:400,observed_at:new Date().toISOString()};
+    expect(preferLocation(current,noisy)).toBe(current);
+    expect(preferLocation(current,{...noisy,latitude:21.0281,longitude:105.8341})).not.toBe(current);
+  });
+  it("renders common Markdown and removes unsafe HTML",()=>{
+    const html=safeMessageHtml("**Trạm gần nhất**\n\n<script>alert(1)</script><a href=\"javascript:alert(1)\">x</a>");
+    expect(html).toContain("<strong>Trạm gần nhất</strong>");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("javascript:");
+  });
+  it("keeps numbered stations in one ordered list when each has bullet details",()=>{
+    const html=safeMessageHtml("1. Trạm A\n\n- 1 km\n- 5 phút\n\n1. Trạm B\n\n- 2 km\n\n1. Trạm C");
+    const document=new DOMParser().parseFromString(html,"text/html");
+    const list=document.body.querySelector("ol");
+    expect(document.body.querySelectorAll("ol")).toHaveLength(1);
+    expect(list.children).toHaveLength(3);
+    expect([...list.children].map((item)=>item.childNodes[0].textContent)).toEqual(["Trạm A","Trạm B","Trạm C"]);
   });
 });

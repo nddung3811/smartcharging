@@ -21,7 +21,6 @@ from src.agents.schemas import (
     StationInformationExtraction,
     StationResultSelection,
 )
-from src.agents.text_heuristics import _explicit_soc_pair
 from src.agents.tools import (
     cancel_charging_request,
     find_nearby_charging_stations,
@@ -99,6 +98,7 @@ get_station_realtime_node = _node_wrapper("station", "get_station_realtime_node"
 handle_error_node = _node_wrapper("responses", "handle_error_node")
 list_user_vehicles_node = _node_wrapper("charging_request", "list_user_vehicles_node")
 optimize_charging_request_node = _node_wrapper("schedule", "optimize_charging_request_node")
+select_verified_offer_node = _node_wrapper("schedule", "select_verified_offer_node")
 reject_action_node = _node_wrapper("approval", "reject_action_node")
 request_approval_node = _node_wrapper("approval", "request_approval_node")
 resolve_cancel_charging_request_node = _node_wrapper("cancel_request", "resolve_cancel_charging_request_node")
@@ -120,7 +120,6 @@ __all__ = [
     "SensitiveActionExtraction",
     "StationInformationExtraction",
     "StationResultSelection",
-    "_explicit_soc_pair",
     "_llm",
     "_structured",
     "cancel_charging_request",
@@ -151,6 +150,7 @@ __all__ = [
     "handle_error_node",
     "list_user_vehicles_node",
     "optimize_charging_request_node",
+    "select_verified_offer_node",
     "reject_action_node",
     "request_approval_node",
     "resolve_cancel_charging_request_node",

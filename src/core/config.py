@@ -27,7 +27,15 @@ class Settings(BaseSettings):
         ]
     )
 
-    openai_api_key: SecretStr = Field(validation_alias="OPENAI_API_KEY")
+    llm_provider: Literal["deepseek", "openai"] = Field(default="deepseek")
+    deepseek_api_key: SecretStr | None = Field(
+        default=None, validation_alias="DEEPSEEK_API_KEY"
+    )
+    deepseek_model: str = Field(default="deepseek-v4-flash", min_length=1)
+    deepseek_base_url: str = Field(default="https://api.deepseek.com/")
+    openai_api_key: SecretStr | None = Field(
+        default=None, validation_alias="OPENAI_API_KEY"
+    )
     openai_model: str = Field(default="gpt-4o-mini", min_length=1)
     openai_temperature: float = Field(default=0, ge=0, le=2)
 
@@ -63,7 +71,19 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def reject_insecure_production_secret(self) -> "Settings":
+    def validate_runtime_secrets(self) -> "Settings":
+        provider_key = (
+            self.deepseek_api_key
+            if self.llm_provider == "deepseek"
+            else self.openai_api_key
+        )
+        if provider_key is None or not provider_key.get_secret_value().strip():
+            variable = (
+                "DEEPSEEK_API_KEY"
+                if self.llm_provider == "deepseek"
+                else "OPENAI_API_KEY"
+            )
+            raise ValueError(f"{variable} must be configured for LLM_PROVIDER")
         if (
             self.app_env == "production"
             and self.jwt_secret_key.get_secret_value()

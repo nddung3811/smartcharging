@@ -30,11 +30,6 @@ from src.agents.prompts import (
 )
 from src.agents.schemas import ChargingRequestExtraction
 from src.agents.state import AgentState
-from src.agents.text_heuristics import (
-    _explicit_charging_preference,
-    _explicit_soc_values,
-    _relative_departure_time,
-)
 from src.agents.tools import (
     create_charging_request,
     get_realtime_station_information,
@@ -126,24 +121,6 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
             exclude_none=True,
             exclude={"use_selected_station", "station_constraint_strength"},
         )
-        latest_answer = _latest_user_content(state)
-        explicit_soc_values = _explicit_soc_values(
-            latest_answer,
-            state.get("missing_fields", []),
-        )
-        if explicit_soc_values:
-            newest_values.pop("current_soc", None)
-            newest_values.pop("target_soc", None)
-            newest_values.update(explicit_soc_values)
-        relative_departure = _relative_departure_time(latest_answer, current_time)
-        if relative_departure is not None:
-            newest_values["departure_time"] = relative_departure
-        explicit_preference = _explicit_charging_preference(
-            latest_answer,
-            state.get("missing_fields", []),
-        )
-        if explicit_preference is not None:
-            newest_values["charge_immediately"] = explicit_preference
         if newest_values.get("departure_time") is not None:
             newest_values["charge_immediately"] = False
         extracted.update(newest_values)
@@ -343,9 +320,16 @@ async def validate_required_data_node(state: AgentState, config: Optional[Runnab
         extracted.pop("target_soc", None)
         if "target_soc" not in missing:
             missing.append("target_soc")
-        validation_message = (
-            f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. " "Bạn muốn sạc lên bao nhiêu phần trăm?"
-        )
+        if Decimal(str(current_soc)) >= Decimal("100"):
+            validation_message = (
+                "Xe hiện đã đầy pin 100%, nên chưa cần tạo yêu cầu sạc mới. "
+                "Bạn có thể thử lại khi mức pin giảm xuống dưới 100%."
+            )
+        else:
+            validation_message = (
+                f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. "
+                "Bạn muốn sạc lên bao nhiêu phần trăm?"
+            )
     return {
         "extracted_data": extracted,
         "missing_fields": missing,

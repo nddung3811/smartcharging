@@ -43,7 +43,6 @@ from src.agents.prompts import (
 )
 from src.agents.schemas import ScheduleQueryExtraction
 from src.agents.state import AgentState
-from src.agents.text_heuristics import _compact_vehicle_text
 from src.agents.tools import (
     get_charging_schedule,
     list_updatable_charging_requests,
@@ -69,20 +68,11 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
             contextual_vehicle = state.get("vehicle_id")
             if contextual_vehicle is not None:
                 candidates = [item for item in candidates if str(item.get("vehicle_id")) == str(contextual_vehicle)]
-            latest = _latest_user_content(state).casefold().strip()
-            compact = _compact_vehicle_text(latest)
             if len(candidates) > 1:
                 matching: list[Mapping[str, Any]] = []
+                latest = _latest_user_content(state).strip()
                 if latest.isdigit() and 1 <= int(latest) <= len(candidates):
                     matching = [candidates[int(latest) - 1]]
-                else:
-                    for item in candidates:
-                        compact_label = _compact_vehicle_text(_vehicle_label(item))
-                        compact_plate = _compact_vehicle_text(item.get("license_plate") or "")
-                        if (compact_plate and (compact_plate in compact or compact in compact_plate)) or (
-                            compact_label and (compact_label in compact or compact in compact_label)
-                        ):
-                            matching.append(item)
                 if len(matching) == 1:
                     candidates = matching
             if len(candidates) != 1:
@@ -151,7 +141,8 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
             "optimization_result": result,
             "tool_result": result,
             "map_station_ids": [str(item["station_id"]) for item in offers if item.get("station_id")],
-            "map_station_focus_id": (str(offers[0]["station_id"]) if offers else None),
+            "map_station_focus_id": None,
+            "map_presentation": "recommendations" if offers else None,
             "verified_offers": [
                 {
                     "id": item.get("id"),
@@ -188,6 +179,63 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
         }
     except Exception as exc:
         return _unexpected_error(exc)
+
+
+async def select_verified_offer_node(
+    state: AgentState,
+    config: Optional[RunnableConfig] = None,
+) -> dict[str, Any]:
+    """Focus one existing verified offer without accepting or recomputing it."""
+
+    del config
+    planned = planned_arguments(state, "select_verified_offer") or {}
+    ordinal = planned.get("offer_ordinal")
+    offers = list(state.get("verified_offers") or [])
+    if ordinal is None:
+        return {
+            "messages": [AIMessage(content="Bạn muốn chọn phương án số mấy?")],
+            "missing_fields": ["offer_ordinal"],
+            "next_action": "wait_for_user",
+        }
+    index = int(ordinal) - 1
+    if index < 0 or index >= len(offers):
+        return {
+            "messages": [
+                AIMessage(
+                    content=(f"Danh sách hiện có {len(offers)} phương án. " "Bạn hãy chọn một số trong danh sách này.")
+                )
+            ],
+            "missing_fields": ["offer_ordinal"],
+            "next_action": "wait_for_user",
+        }
+    offer = offers[index]
+    station_id = str(offer.get("station_id") or "")
+    if not station_id:
+        return {
+            "error_code": "verified_offer_station_missing",
+            "error_message": "Phương án đã chọn không còn thông tin trạm hợp lệ.",
+            "retryable": False,
+            "next_action": "handle_error",
+        }
+    station_name = offer.get("station_name") or "trạm sạc"
+    return {
+        "messages": [
+            AIMessage(
+                content=(
+                    f"Mình đã mở phương án số {ordinal}: **{station_name}**. "
+                    "Bạn có thể xem đường đi và chọn phương án này trên bản đồ; "
+                    "lịch sạc chỉ được tạo sau khi bạn xác nhận."
+                )
+            )
+        ],
+        "tool_result": {"ok": True, "data": {"selected_offer": offer}},
+        "map_station_ids": [station_id],
+        "map_station_focus_id": station_id,
+        "map_presentation": "directions",
+        "verified_offers": [offer],
+        "missing_fields": [],
+        "next_action": "end",
+    }
 
 
 async def get_charging_schedule_node(state: AgentState, config: Optional[RunnableConfig] = None) -> dict[str, Any]:
@@ -285,9 +333,13 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                     f"mục tiêu {_display_number(request_summary.get('target_soc'))}%, "
                     f"cần xe trước {_display_schedule_time(request_summary.get('departure_time'))}.\n\n"
                 )
-            message = request_context + "Các trạm sạc phù hợp:\n\n" + "\n\n".join(
-                f"{index}. {lines[0]}\n" + "\n".join(f"   - {line}" for line in lines[1:])
-                for index, lines in enumerate(descriptions, start=1)
+            message = (
+                request_context
+                + "Các trạm sạc phù hợp:\n\n"
+                + "\n\n".join(
+                    f"{index}. {lines[0]}\n" + "\n".join(f"   - {line}" for line in lines[1:])
+                    for index, lines in enumerate(descriptions, start=1)
+                )
             )
             partial = next(
                 (offer for offer in offers if offer.get("is_partial_fulfillment")),

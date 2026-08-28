@@ -123,6 +123,7 @@ def _wait_for_station_input(
         # station while the requested station is still unresolved.
         "map_station_ids": [],
         "map_station_focus_id": None,
+        "map_presentation": None,
         "selected_station_id": None,
         "missing_fields": ["station_query"],
         "dialogue_frame": dialogue_frame(
@@ -284,6 +285,7 @@ async def find_nearby_stations_node(state: AgentState, config: Optional[Runnable
             "tool_result": visible_result,
             "map_station_ids": station_ids,
             "map_station_focus_id": station_ids[0] if single_result_requested and station_ids else None,
+            "map_presentation": "recommendations" if station_ids else None,
             "selected_station_id": (uuid.UUID(station_ids[0]) if single_result_requested and station_ids else None),
             "missing_fields": [],
             "pending_location_confirmation": None,
@@ -375,6 +377,7 @@ async def get_station_realtime_node(state: AgentState, config: Optional[Runnable
             "tool_result": result,
             "map_station_ids": [station_id],
             "map_station_focus_id": station_id,
+            "map_presentation": "station",
             "selected_station_id": uuid.UUID(station_id),
             "missing_fields": [],
             "pending_station_candidates": [],
@@ -497,6 +500,7 @@ async def get_directions_node(state: AgentState, config: Optional[RunnableConfig
             },
             "map_station_ids": [resolved_id],
             "map_station_focus_id": resolved_id,
+            "map_presentation": "directions",
             "selected_station_id": uuid.UUID(resolved_id),
             "missing_fields": [],
             "pending_station_candidates": [],
