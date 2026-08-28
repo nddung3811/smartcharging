@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -336,14 +337,169 @@ def test_trusted_context_exposes_pending_capability_without_intent() -> None:
 class _ScriptedPlanner:
     def __init__(self, outputs: list[object]) -> None:
         self.outputs = outputs
+        self.calls = []
 
     def with_structured_output(self, schema, **kwargs):
         del schema, kwargs
         return self
 
     async def ainvoke(self, messages):
-        del messages
+        self.calls.append(messages)
         return self.outputs.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_planner_receives_authoritative_current_time(monkeypatch) -> None:
+    fixed_now = datetime.fromisoformat("2026-08-28T09:26:00+07:00")
+    monkeypatch.setattr("src.agents.planning.local_now", lambda: fixed_now)
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "create_charging_request",
+                "arguments": {"departure_time": "2026-08-28T10:00:00+07:00"},
+            }
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="10h lấy")],
+            "trigger_source": "user",
+            "active_capability": "create_charging_request",
+            "next_action": "wait_for_user",
+            "missing_fields": ["departure_time"],
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    system_prompt = llm.calls[0][0].content
+    assert "2026-08-28T09:26:00+07:00" in system_prompt
+    assert "Asia/Ho_Chi_Minh" in system_prompt
+    assert '"10h lấy" không phải "10 giờ nữa"' in system_prompt
+    assert '"tìm trạm trong bán kính 2km"' in system_prompt
+    assert "không đặt limit" in system_prompt
+    assert '"tôi cần tìm trạm để sạc"' in system_prompt
+    assert "thể hiện ý định tạo yêu cầu sạc" in system_prompt
+    assert update["agent_decision"]["arguments"]["departure_time"] == "2026-08-28T10:00:00+07:00"
+
+
+@pytest.mark.asyncio
+async def test_planner_coheres_explicit_find_station_to_charge_intent() -> None:
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "find_nearby_stations",
+                "arguments": {},
+            }
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="tôi cần tìm trạm để sạc")],
+            "trigger_source": "user",
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert update["agent_decision"]["tool_name"] == "create_charging_request"
+
+
+@pytest.mark.asyncio
+async def test_planner_drops_search_only_arguments_when_cohering_charge_intent() -> None:
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "find_nearby_stations",
+                "arguments": {"radius_km": 2, "limit": 1},
+            }
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="tìm trạm trong 2 km để sạc xe")],
+            "trigger_source": "user",
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert update["agent_decision"]["tool_name"] == "create_charging_request"
+    assert update["agent_decision"]["arguments"] == {}
+
+
+@pytest.mark.asyncio
+async def test_planner_retries_a_stale_model_departure(monkeypatch) -> None:
+    fixed_now = datetime.fromisoformat("2026-08-28T09:48:00+07:00")
+    monkeypatch.setattr("src.agents.planning.local_now", lambda: fixed_now)
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "create_charging_request",
+                "arguments": {"departure_time": "2026-08-28T09:30:00+07:00"},
+            },
+            {
+                "kind": "tool_call",
+                "tool_name": "create_charging_request",
+                "arguments": {"departure_time": "2026-08-28T09:30:00+07:00"},
+            },
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="9h30 lấy xe")],
+            "trigger_source": "user",
+            "active_capability": "create_charging_request",
+            "next_action": "wait_for_user",
+            "missing_fields": ["departure_time"],
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert len(llm.calls) == 2
+    assert "không tự chuyển sang ngày mai" in llm.calls[1][0].content
+    assert update["agent_decision"]["kind"] == "clarification"
+    assert "đã qua" in update["agent_decision"]["message"]
+    assert "9:30 p.m." in update["agent_decision"]["message"]
+    assert "gửi nhầm giờ" in update["agent_decision"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_planner_suggests_extracted_stale_hour_in_the_evening(monkeypatch) -> None:
+    fixed_now = datetime.fromisoformat("2026-08-28T11:00:00+07:00")
+    monkeypatch.setattr("src.agents.planning.local_now", lambda: fixed_now)
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "create_charging_request",
+                "arguments": {"departure_time": "2026-08-28T10:00:00+07:00"},
+            },
+            {
+                "kind": "tool_call",
+                "tool_name": "create_charging_request",
+                "arguments": {"departure_time": "2026-08-28T10:00:00+07:00"},
+            },
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="10h lấy xe")],
+            "trigger_source": "user",
+            "active_capability": "create_charging_request",
+            "next_action": "wait_for_user",
+            "missing_fields": ["departure_time"],
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert "10 p.m." in update["agent_decision"]["message"]
 
 
 @pytest.mark.asyncio
@@ -486,7 +642,14 @@ async def test_repeated_successful_history_can_finalize_over_4000_characters() -
 
 @pytest.mark.asyncio
 async def test_capability_help_question_is_answered_without_clarification() -> None:
-    llm = _ScriptedPlanner([])
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "final_answer",
+                "message": "Mình có thể hỗ trợ tìm trạm, quản lý yêu cầu và lịch sạc.",
+            }
+        ]
+    )
 
     update = await agent_planner_node(
         {
@@ -497,13 +660,20 @@ async def test_capability_help_question_is_answered_without_clarification() -> N
     )
 
     assert update["agent_decision"]["kind"] == "final_answer"
-    assert "không cần xác nhận lại" in update["agent_decision"]["message"]
+    assert "tìm trạm" in update["agent_decision"]["message"]
     assert llm.outputs == []
 
 
 @pytest.mark.asyncio
 async def test_current_location_question_uses_trusted_browser_location() -> None:
-    llm = _ScriptedPlanner([])
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "final_answer",
+                "message": "Mình đã nhận được vị trí hiện tại từ trình duyệt.",
+            }
+        ]
+    )
 
     update = await agent_planner_node(
         {
@@ -515,13 +685,21 @@ async def test_current_location_question_uses_trusted_browser_location() -> None
     )
 
     assert update["agent_decision"]["kind"] == "final_answer"
-    assert "20.123457, 105.765432" in update["agent_decision"]["message"]
+    assert "vị trí hiện tại" in update["agent_decision"]["message"]
     assert llm.outputs == []
 
 
 @pytest.mark.asyncio
 async def test_current_battery_question_reads_vehicle_data() -> None:
-    llm = _ScriptedPlanner([])
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "list_user_vehicles",
+                "arguments": {},
+            }
+        ]
+    )
 
     update = await agent_planner_node(
         {

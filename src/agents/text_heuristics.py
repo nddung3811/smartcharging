@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Sequence
-from datetime import datetime, timedelta
 from typing import Any
 
 
@@ -24,10 +23,6 @@ SOC_ANSWER_PATTERN = re.compile(r"^\s*\d{1,3}(?:[.,]\d+)?\s*%?\s*$")
 SOC_BARE_RANGE_PATTERN = re.compile(
     r"^\s*(\d{1,3})\s*%?\s*(?:-|–|—|den|toi|len)\s*"
     r"(\d{1,3})\s*%?(?:\s*[,;].*)?$"
-)
-RELATIVE_DEPARTURE_PATTERN = re.compile(
-    r"\b(?:dung\s+|khoang\s+|co\s+|tam\s+)?(\d+(?:[.,]\d+)?)\s*"
-    r"(?:tieng|gio|h)\s*(?:nua|sau)?(?:\s+(?:lay|can xe))?\b"
 )
 
 
@@ -58,18 +53,6 @@ def _explicit_soc_values(content: str, missing_fields: Sequence[str]) -> dict[st
     if "target_soc" in missing_fields:
         return {"target_soc": numeric}
     return {}
-
-
-def _relative_departure_time(content: str, now: datetime) -> datetime | None:
-    """Parse a bounded numeric relative pickup duration."""
-
-    match = RELATIVE_DEPARTURE_PATTERN.search(normalize_text(content))
-    if match is None:
-        return None
-    hours = float(match.group(1).replace(",", "."))
-    if not 0 < hours <= 168:
-        return None
-    return now + timedelta(hours=hours)
 
 
 def _explicit_charging_preference(

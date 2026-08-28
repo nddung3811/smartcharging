@@ -630,6 +630,7 @@ async def test_find_nearest_station_returns_and_focuses_only_first_result(monkey
 
     assert result["map_station_ids"] == [str(nearest_id)]
     assert result["map_station_focus_id"] == str(nearest_id)
+    assert result["map_presentation"] == "recommendations"
     assert result["selected_station_id"] == nearest_id
     assert result["tool_result"]["data"]["stations"] == [stations[0]]
     assert result["messages"][0].content.startswith(
@@ -698,6 +699,7 @@ async def test_find_two_nearest_stations_returns_exact_cardinality(monkeypatch) 
 
     assert result["map_station_ids"] == [str(first_id), str(second_id)]
     assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] == "recommendations"
     assert result["selected_station_id"] is None
     assert result["tool_result"]["data"]["stations"] == stations
     assert result["messages"][0].content.startswith(
@@ -1042,6 +1044,7 @@ async def test_station_realtime_returns_focus_for_map(monkeypatch) -> None:
     )
 
     assert result["map_station_focus_id"] == str(station_id)
+    assert result["map_presentation"] == "station"
     assert result["map_station_ids"] == [str(station_id)]
     assert "preferred_station_id" not in result
     assert result["selected_station_id"] == station_id
@@ -1747,6 +1750,8 @@ async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> Non
 
     assert result["charging_request_id"] == request_id
     assert result["verified_offers"][0]["id"] == str(offer_id)
+    assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] == "recommendations"
 
 
 @pytest.mark.asyncio

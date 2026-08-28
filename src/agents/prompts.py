@@ -97,6 +97,12 @@ Quy tắc:
    Các cụm "trong vòng", "nhiều nhất N tiếng nữa", "chậm nhất N tiếng nữa"
    đều có nghĩa departure_time là thời điểm hiện tại cộng N giờ. Cụm "ít nhất
    N tiếng nữa" nghĩa là xe không cần sẵn sàng trước thời điểm hiện tại cộng N giờ.
+   Cụm giờ đồng hồ không có ngày như "10h lấy" hoặc "9h30 lấy xe" là giờ
+   tuyệt đối của hôm nay nếu giờ đó còn ở tương lai, không phải số giờ cộng từ
+   hiện tại. Nếu giờ đó đã qua thì không tự chuyển sang ngày mai; để
+   departure_time=null để workflow hỏi lại người dùng. Chỉ
+   diễn giải tương đối khi có dấu hiệu rõ ràng như "nữa", "sau", "trong vòng"
+   hoặc "kể từ bây giờ". Không dùng ngày mẫu hoặc ngày trong quá khứ.
 7. Không tự chọn bộ sạc hoặc trạm nếu người dùng chưa chỉ định.
 8. Không tự lập lịch sạc.
 9. Không tự tối ưu công suất sạc.

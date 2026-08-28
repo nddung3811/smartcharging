@@ -33,7 +33,6 @@ from src.agents.state import AgentState
 from src.agents.text_heuristics import (
     _explicit_charging_preference,
     _explicit_soc_values,
-    _relative_departure_time,
 )
 from src.agents.tools import (
     create_charging_request,
@@ -135,9 +134,6 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
             newest_values.pop("current_soc", None)
             newest_values.pop("target_soc", None)
             newest_values.update(explicit_soc_values)
-        relative_departure = _relative_departure_time(latest_answer, current_time)
-        if relative_departure is not None:
-            newest_values["departure_time"] = relative_departure
         explicit_preference = _explicit_charging_preference(
             latest_answer,
             state.get("missing_fields", []),

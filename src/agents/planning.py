@@ -9,7 +9,6 @@ existing deterministic workflows are entered.
 import hashlib
 import json
 import logging
-import unicodedata
 from typing import Any, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -27,9 +26,9 @@ from src.agents.state import AgentState, reset_workflow_state
 from src.agents.text_heuristics import (
     _explicit_charging_preference,
     _explicit_soc_values,
-    _relative_departure_time,
+    normalize_text,
 )
-from src.core.timezone import local_now
+from src.core.timezone import APP_TIMEZONE_NAME, ensure_app_timezone, local_now
 
 logger = logging.getLogger(__name__)
 
@@ -37,15 +36,7 @@ MAX_TOOL_RESULT_ITEMS = 10
 MAX_TOOL_RESULT_DEPTH = 4
 MAX_TOOL_RESULT_TEXT = 500
 
-CAPABILITY_HELP_MESSAGE = (
-    "Mình có thể xem danh sách xe và mức pin hiện có trong tài khoản; tìm trạm, "
-    "xem cổng trống và chỉ đường; tạo, cập nhật, tối ưu hoặc hủy yêu cầu sạc; "
-    "xem lịch hiện tại/lịch sử sạc; và hỗ trợ các thao tác với phiên sạc đang chạy. "
-    "Bạn chỉ cần nói thẳng việc muốn làm, không cần xác nhận lại câu hỏi này."
-)
-
-
-AGENT_PLANNER_SYSTEM_PROMPT = """Bạn là bộ lập kế hoạch có giới hạn cho Smart City EV Charging Agent.
+AGENT_PLANNER_SYSTEM_PROMPT = """Bạn là SmartCharging Bot - bộ lập kế hoạch có giới hạn cho Smart City EV Charging Agent.
 
 Bạn không phân loại intent và không tự quyết định business logic. Ở mỗi bước chỉ
 được chọn đúng một trong ba decision theo schema:
@@ -82,6 +73,16 @@ Quy tắc an toàn:
    bằng đúng ý câu hỏi đó và không gọi thêm tool.
 6. Không gọi lại cùng capability với cùng arguments trong một lượt.
 7. Trả lời người dùng bằng tiếng Việt tự nhiên; không nhắc tên field nội bộ.
+8. Khi đưa departure_time vào arguments, luôn diễn giải theo thời điểm hiện tại
+   và múi giờ ứng dụng được cung cấp ở cuối prompt, rồi trả datetime kèm offset
+   +07:00. Cụm giờ đồng hồ không có ngày như "10h lấy", "9h30 lấy xe" hoặc
+   "10 giờ sáng" là giờ tuyệt đối của hôm nay nếu giờ đó còn ở tương lai. Nếu
+   giờ đã qua, không tự chuyển sang ngày mai: không đưa departure_time và hỏi
+   người dùng xác nhận họ muốn giờ buổi tối, một ngày khác hay đã gửi nhầm giờ.
+   Chỉ hiểu là khoảng thời gian cộng từ
+   hiện tại khi người dùng nói rõ dấu hiệu tương đối như "nữa", "sau", "trong
+   vòng" hoặc "kể từ bây giờ". Ví dụ "10h lấy" không phải "10 giờ nữa". Không
+   dùng ngày mẫu, ngày huấn luyện hoặc một ngày trong quá khứ.
 
 Quy tắc chọn decision:
 - Khi đã xác định được capability, luôn trả tool_call, kể cả khi arguments còn
@@ -105,6 +106,16 @@ Ví dụ:
   create_charging_request với current_soc=10, target_soc=100.
 - "tìm trạm sạc gần nhất", "tìm trạm sạc gần đây nhất" -> tool_call
   find_nearby_stations với limit=1; "tìm 2 trạm gần nhất" -> limit=2.
+- "tìm trạm trong bán kính 2km", "tìm trạm quanh đây" -> tool_call
+  find_nearby_stations với radius_km tương ứng nhưng không đặt limit nếu người
+  dùng không nói "gần nhất", một số lượng cụ thể hoặc thứ tự cụ thể. Yêu cầu
+  chỉ tìm trạm là find_nearby_stations; chỉ dùng create_charging_request khi
+  người dùng muốn sạc xe hoặc xếp lịch.
+- Phân biệt mục đích: "tôi cần tìm trạm sạc" chỉ là tìm kiếm ->
+  find_nearby_stations; "tôi cần tìm trạm để sạc", "tìm trạm để sạc xe" hoặc
+  "tôi muốn sạc xe" thể hiện ý định tạo yêu cầu sạc ->
+  create_charging_request. Workflow sẽ hỏi xe, SoC, mức pin mục tiêu và deadline
+  còn thiếu trước khi đề xuất các trạm khả thi.
 - "trạm gần thứ 2" -> find_nearby_stations với result_selection.ordinal=2.
 - "trạm xa nhất trong 3km" -> find_nearby_stations với radius_km=3,
   limit=1 và result_selection.sort_by="distance", sort_order="desc".
@@ -125,64 +136,6 @@ def _turn_key(state: AgentState) -> str:
     identity = getattr(latest, "id", None) if latest is not None else None
     material = f"{len(humans)}:{identity or _latest_user_content(state)}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
-
-
-def _normalized_user_text(value: str) -> str:
-    decomposed = unicodedata.normalize("NFD", value.casefold())
-    return " ".join(
-        "".join(character for character in decomposed if not unicodedata.combining(character))
-        .replace("đ", "d")
-        .split()
-    )
-
-
-def _direct_conversation_decision(state: AgentState) -> AgentDecision | None:
-    """Handle safe conversational questions that do not need model routing."""
-
-    latest = _normalized_user_text(_latest_user_content(state))
-    if any(
-        marker in latest
-        for marker in (
-            "co the lam gi",
-            "lam duoc gi",
-            "ho tro gi",
-            "co chuc nang gi",
-            "nhung chuc nang",
-        )
-    ):
-        return AgentDecision(kind="final_answer", message=CAPABILITY_HELP_MESSAGE)
-
-    if "vi tri hien tai" in latest and ("o dau" in latest or "la gi" in latest):
-        location = state.get("current_location") or {}
-        latitude = location.get("latitude")
-        longitude = location.get("longitude")
-        if latitude is None or longitude is None:
-            message = (
-                "Mình chưa nhận được vị trí hiện tại từ trình duyệt. "
-                "Bạn hãy cấp quyền vị trí hoặc nhập địa chỉ/khu vực hiện tại."
-            )
-        elif location.get("display_name"):
-            message = f"Vị trí hiện tại trình duyệt cung cấp là {location['display_name']}."
-        else:
-            message = (
-                "Trình duyệt đang cung cấp vị trí gần tọa độ "
-                f"{float(latitude):.6f}, {float(longitude):.6f}."
-            )
-        return AgentDecision(kind="final_answer", message=message)
-
-    battery_markers = ("pin hien tai", "trang thai pin", "muc pin")
-    if any(marker in latest for marker in battery_markers):
-        if "biet" in latest and any(marker in latest for marker in ("sao", "tai sao", "nguon")):
-            return AgentDecision(
-                kind="final_answer",
-                message=(
-                    "Mình chỉ đọc mức pin hiện tại đã được lưu cho xe trong tài khoản của bạn; "
-                    "nếu hệ thống chưa nhận được dữ liệu SoC thì mình sẽ nói rõ là chưa có dữ liệu, "
-                    "không suy ra từ dung lượng pin kWh."
-                ),
-            )
-        return AgentDecision(kind="tool_call", tool_name="list_user_vehicles")
-    return None
 
 
 def _bounded_tool_value(value: Any, *, depth: int = 0) -> Any:
@@ -244,10 +197,6 @@ def _recover_pending_charging_decision(state: AgentState) -> AgentDecision | Non
     latest = _latest_user_content(state)
     missing = state.get("missing_fields", [])
     arguments: dict[str, Any] = dict(_explicit_soc_values(latest, missing))
-    departure = _relative_departure_time(latest, local_now())
-    if departure is not None:
-        arguments["departure_time"] = departure
-        arguments["charge_immediately"] = False
     preference = _explicit_charging_preference(latest, missing)
     if preference is not None:
         arguments["charge_immediately"] = preference
@@ -258,6 +207,64 @@ def _recover_pending_charging_decision(state: AgentState) -> AgentDecision | Non
         tool_name="create_charging_request",
         arguments=AgentToolArguments.model_validate(arguments),
     )
+
+
+def _validate_planned_departure(decision: AgentDecision, current_time) -> None:
+    """Reject stale model-produced deadlines before they enter a workflow."""
+
+    if decision.kind != "tool_call" or decision.tool_name not in {
+        "create_charging_request",
+        "update_charging_request",
+    }:
+        return
+    departure = decision.arguments.departure_time
+    if departure is not None and ensure_app_timezone(departure) <= current_time:
+        raise ValueError("planner produced a departure_time that is not in the future")
+
+
+def _format_evening_departure_suggestion(departure) -> str:
+    """Render the stale clock time as the corresponding evening time."""
+
+    local_departure = ensure_app_timezone(departure)
+    hour = local_departure.hour
+    if hour < 12:
+        hour += 12
+    minute = f":{local_departure.minute:02d}" if local_departure.minute else ""
+    return f"{hour - 12 or 12}{minute} p.m."
+
+
+def _cohere_explicit_station_charging_intent(
+    decision: AgentDecision,
+    user_content: str,
+) -> AgentDecision:
+    """Protect the explicit search-vs-charge distinction from model drift."""
+
+    normalized = normalize_text(user_content)
+    wants_charge_workflow = "tim tram" in normalized and "de sac" in normalized
+    if (
+        wants_charge_workflow
+        and decision.kind == "tool_call"
+        and decision.tool_name == "find_nearby_stations"
+    ):
+        arguments = decision.arguments.model_dump(mode="python", exclude_none=True)
+        charging_arguments = {
+            key: arguments[key]
+            for key in (
+                "station_id",
+                "station_query",
+                "current_soc",
+                "target_soc",
+                "departure_time",
+                "charge_immediately",
+            )
+            if arguments.get(key) is not None
+        }
+        return AgentDecision(
+            kind="tool_call",
+            tool_name="create_charging_request",
+            arguments=AgentToolArguments.model_validate(charging_arguments),
+        )
+    return decision
 
 
 def _finalize_repeated_success(
@@ -313,34 +320,60 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
         working_state["agent_tool_steps"] = 0
         working_state["agent_tool_history"] = []
         working_state["tool_result"] = None
+    current_time = local_now()
     prompt = (
         AGENT_PLANNER_SYSTEM_PROMPT
+        + "\n\nThời điểm hiện tại authoritative của hệ thống là "
+        + current_time.isoformat()
+        + f" ({APP_TIMEZONE_NAME}). Mọi departure_time phải được tính từ chính mốc này."
         + "\n\nTrusted state do hệ thống cung cấp:\n"
         + json.dumps(trusted_planner_context(working_state), ensure_ascii=False, default=str)
     )
-    decision = _direct_conversation_decision(working_state) if is_new_turn else None
-    if decision is None:
-        for attempt in range(2):
+    decision = None
+    stale_departure = None
+    for attempt in range(2):
+        try:
+            candidate = await _structured(working_state, config, prompt, AgentDecision)
+            candidate = _cohere_explicit_station_charging_intent(
+                candidate,
+                _latest_user_content(working_state),
+            )
             try:
-                decision = await _structured(working_state, config, prompt, AgentDecision)
-                break
-            except Exception as exc:
-                details = None
-                if isinstance(exc, ValidationError):
-                    details = [
-                        {"location": list(error["loc"]), "type": error["type"]}
-                        for error in exc.errors(include_input=False)
-                    ]
-                logger.warning(
-                    "Agent planner structured output failed (attempt %s/2, %s, details=%s)",
-                    attempt + 1,
-                    type(exc).__name__,
-                    details,
-                )
-                prompt += (
-                    "\n\nOutput trước không hợp lệ. Hãy thử lại đúng schema và các "
-                    "ràng buộc output; không thêm field ngoài schema."
-                )
+                _validate_planned_departure(candidate, current_time)
+            except ValueError:
+                stale_departure = candidate.arguments.departure_time
+                raise
+            decision = candidate
+            break
+        except Exception as exc:
+            details = None
+            if isinstance(exc, ValidationError):
+                details = [
+                    {"location": list(error["loc"]), "type": error["type"]}
+                    for error in exc.errors(include_input=False)
+                ]
+            logger.warning(
+                "Agent planner structured output failed (attempt %s/2, %s, details=%s)",
+                attempt + 1,
+                type(exc).__name__,
+                details,
+            )
+            prompt += (
+                "\n\nOutput trước không hợp lệ. Hãy thử lại đúng schema và các "
+                "ràng buộc output; không thêm field ngoài schema. Nếu departure_time "
+                "không nằm sau thời điểm hiện tại authoritative thì bỏ departure_time "
+                "để workflow hỏi lại; không tự chuyển sang ngày mai."
+            )
+    if decision is None and stale_departure is not None:
+        evening_suggestion = _format_evening_departure_suggestion(stale_departure)
+        decision = AgentDecision(
+            kind="clarification",
+            message=(
+                "Giờ lấy xe bạn vừa nêu đã qua theo giờ hiện tại. "
+                f"Bạn muốn {evening_suggestion}, một ngày khác, hay vừa gửi nhầm giờ? "
+                "Vui lòng xác nhận lại thời điểm lấy xe."
+            ),
+        )
     if decision is None:
         decision = _recover_pending_charging_decision(working_state)
     if decision is None:

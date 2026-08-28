@@ -30,7 +30,8 @@ export function ChatWidget({ open, conversationId, onClose }) {
       if (data.verified_offers?.length) {
         const selection = {
           stationIds: data.station_ids || data.verified_offers.map((item) => item.station_id),
-          focusId: data.station_focus_id || data.verified_offers[0].station_id,
+          focusId: data.station_focus_id || null,
+          presentation: data.map_presentation || "recommendations",
           verifiedOffers: data.verified_offers,
           conversationId: data.conversation_id || chat.conversationId,
         };
@@ -39,7 +40,9 @@ export function ChatWidget({ open, conversationId, onClose }) {
       } else if (data.station_ids?.length) {
         // A resolved station should update the map immediately, while the chat
         // remains open so the user can continue reading or asking follow-ups.
-        highlightStations(data.station_ids, data.station_focus_id);
+        highlightStations(data.station_ids, data.station_focus_id, false, [], data.map_presentation);
+      } else {
+        highlightStations([], null, false, [], null);
       }
     },
   });
@@ -141,11 +144,12 @@ export function ChatWidget({ open, conversationId, onClose }) {
     chat.send(value);
   }
 
-  function highlightStations(stationIds, focusId = null, navigate = false, verifiedOffers = []) {
+  function highlightStations(stationIds, focusId = null, navigate = false, verifiedOffers = [], presentation = "recommendations") {
     const selection = {
       stationIds,
       focusId,
       verifiedOffers,
+      presentation,
       conversationId: chat.conversationId,
     };
     localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
@@ -185,7 +189,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
-        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.stationIds?.length > 0 && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [])}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
+        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span><div>{message.content || <span className="typing"><i /><i /><i /></span>}</div>{message.stationIds?.length > 0 && message.mapPresentation === "recommendations" && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [], message.mapPresentation)}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
         {chat.streamError && <div className="alert alert-error">{chat.streamError}</div>}

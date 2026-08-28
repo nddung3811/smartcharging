@@ -151,7 +151,8 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
             "optimization_result": result,
             "tool_result": result,
             "map_station_ids": [str(item["station_id"]) for item in offers if item.get("station_id")],
-            "map_station_focus_id": (str(offers[0]["station_id"]) if offers else None),
+            "map_station_focus_id": None,
+            "map_presentation": "recommendations" if offers else None,
             "verified_offers": [
                 {
                     "id": item.get("id"),

@@ -21,6 +21,7 @@ export default function ResidentMapPage() {
   const [agentStationIds, setAgentStationIds] = useState([]);
   const [verifiedOffers, setVerifiedOffers] = useState([]);
   const [offerConversationId, setOfferConversationId] = useState(null);
+  const [mapPresentation, setMapPresentation] = useState(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +46,7 @@ export default function ResidentMapPage() {
         setAgentStationIds(storedStations.stationIds);
         setVerifiedOffers(storedStations.verifiedOffers || []);
         setOfferConversationId(storedStations.conversationId || null);
+        setMapPresentation(storedStations.presentation || null);
         if (storedStations.focusId) setSelectedId(storedStations.focusId);
       }
     } catch {
@@ -80,12 +82,13 @@ export default function ResidentMapPage() {
       setAgentStationIds(event.detail?.stationIds || []);
       setVerifiedOffers(event.detail?.verifiedOffers || []);
       setOfferConversationId(event.detail?.conversationId || null);
+      setMapPresentation(event.detail?.presentation || null);
       setSheetExpanded(false);
       setNearbyOpen(false);
       if (event.detail?.focusId) {
         setSelectedId(event.detail.focusId);
         setNearbyOpen(false);
-      } else if (!(event.detail?.stationIds || []).length) {
+      } else {
         setSelectedId(null);
       }
     };
@@ -116,10 +119,10 @@ export default function ResidentMapPage() {
     [nearby],
   );
   const agentStations = useMemo(
-    () => agentStationIds
+    () => mapPresentation === "recommendations" ? agentStationIds
       .map((id) => mergedStations.find((station) => station.id === id))
-      .filter(Boolean),
-    [agentStationIds, mergedStations],
+      .filter(Boolean) : [],
+    [agentStationIds, mapPresentation, mergedStations],
   );
   const highlightedIds = [...new Set([
     ...agentStationIds,
@@ -147,6 +150,7 @@ export default function ResidentMapPage() {
       setAgentStationIds([]);
       setVerifiedOffers([]);
       setOfferConversationId(null);
+      setMapPresentation(null);
       setSelectedId(null);
       localStorage.removeItem("smartcharging:agent-stations");
       window.dispatchEvent(new CustomEvent("smartcharging:station-confirmed", {
@@ -166,6 +170,7 @@ export default function ResidentMapPage() {
     setAgentStationIds([]);
     setVerifiedOffers([]);
     setOfferConversationId(null);
+    setMapPresentation(null);
     setSelectedId(null);
     setSheetExpanded(false);
     localStorage.removeItem("smartcharging:agent-stations");
@@ -206,7 +211,7 @@ export default function ResidentMapPage() {
             selectedStationId={selectedId}
             highlightedStationIds={highlightedIds}
             routeOrigin={location}
-            routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
+            routeDestination={mapPresentation === "directions" && selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
           />
           <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
           {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={() => setSelectedId(null)} />}
