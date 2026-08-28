@@ -18,6 +18,7 @@ from src.agents.nodes.schedule import (
     explain_schedule_node,
     get_charging_schedule_node,
     optimize_charging_request_node,
+    select_verified_offer_node,
 )
 from src.agents.nodes.station import (
     find_nearby_stations_node,
@@ -201,6 +202,7 @@ def build_graph() -> StateGraph:
     graph.add_node("create_approval_request", create_approval_request_node)
     graph.add_node("extract_sensitive_action", extract_sensitive_action_node)
     graph.add_node("optimize_charging_request", optimize_charging_request_node)
+    graph.add_node("select_verified_offer", select_verified_offer_node)
     graph.add_node("get_charging_schedule", get_charging_schedule_node)
     graph.add_node("find_nearby_stations", find_nearby_stations_node)
     graph.add_node("get_station_realtime", get_station_realtime_node)
@@ -235,6 +237,7 @@ def build_graph() -> StateGraph:
             "create_charging_request": "charging_request_flow",
             "update_charging_request": "update_request_flow",
             "optimize_charging_request": "optimize_charging_request",
+            "select_verified_offer": "select_verified_offer",
             "view_charging_schedule": "get_charging_schedule",
             "find_nearby_stations": "find_nearby_stations",
             "get_station_realtime": "get_station_realtime",
@@ -311,6 +314,7 @@ def build_graph() -> StateGraph:
         _schedule_route,
         {"explain_schedule": "explain_schedule", "handle_error": "handle_error"},
     )
+    graph.add_edge("select_verified_offer", END)
 
     # A successful observation returns to the planner, enabling multi-tool
     # requests without a special compound-request classifier or workflow.

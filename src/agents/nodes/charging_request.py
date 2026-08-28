@@ -320,9 +320,16 @@ async def validate_required_data_node(state: AgentState, config: Optional[Runnab
         extracted.pop("target_soc", None)
         if "target_soc" not in missing:
             missing.append("target_soc")
-        validation_message = (
-            f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. " "Bạn muốn sạc lên bao nhiêu phần trăm?"
-        )
+        if Decimal(str(current_soc)) >= Decimal("100"):
+            validation_message = (
+                "Xe hiện đã đầy pin 100%, nên chưa cần tạo yêu cầu sạc mới. "
+                "Bạn có thể thử lại khi mức pin giảm xuống dưới 100%."
+            )
+        else:
+            validation_message = (
+                f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. "
+                "Bạn muốn sạc lên bao nhiêu phần trăm?"
+            )
     return {
         "extracted_data": extracted,
         "missing_fields": missing,
