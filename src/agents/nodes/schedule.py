@@ -43,7 +43,6 @@ from src.agents.prompts import (
 )
 from src.agents.schemas import ScheduleQueryExtraction
 from src.agents.state import AgentState
-from src.agents.text_heuristics import _compact_vehicle_text
 from src.agents.tools import (
     get_charging_schedule,
     list_updatable_charging_requests,
@@ -69,20 +68,11 @@ async def optimize_charging_request_node(state: AgentState, config: Optional[Run
             contextual_vehicle = state.get("vehicle_id")
             if contextual_vehicle is not None:
                 candidates = [item for item in candidates if str(item.get("vehicle_id")) == str(contextual_vehicle)]
-            latest = _latest_user_content(state).casefold().strip()
-            compact = _compact_vehicle_text(latest)
             if len(candidates) > 1:
                 matching: list[Mapping[str, Any]] = []
+                latest = _latest_user_content(state).strip()
                 if latest.isdigit() and 1 <= int(latest) <= len(candidates):
                     matching = [candidates[int(latest) - 1]]
-                else:
-                    for item in candidates:
-                        compact_label = _compact_vehicle_text(_vehicle_label(item))
-                        compact_plate = _compact_vehicle_text(item.get("license_plate") or "")
-                        if (compact_plate and (compact_plate in compact or compact in compact_plate)) or (
-                            compact_label and (compact_label in compact or compact in compact_label)
-                        ):
-                            matching.append(item)
                 if len(matching) == 1:
                     candidates = matching
             if len(candidates) != 1:

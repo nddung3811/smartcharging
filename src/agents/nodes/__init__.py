@@ -21,7 +21,6 @@ from src.agents.schemas import (
     StationInformationExtraction,
     StationResultSelection,
 )
-from src.agents.text_heuristics import _explicit_soc_pair
 from src.agents.tools import (
     cancel_charging_request,
     find_nearby_charging_stations,
@@ -120,7 +119,6 @@ __all__ = [
     "SensitiveActionExtraction",
     "StationInformationExtraction",
     "StationResultSelection",
-    "_explicit_soc_pair",
     "_llm",
     "_structured",
     "cancel_charging_request",

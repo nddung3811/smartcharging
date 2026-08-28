@@ -53,7 +53,7 @@ https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
 ## Yêu cầu môi trường
 
 - Docker Engine và Docker Compose plugin.
-- OpenAI API key hợp lệ.
+- DeepSeek API key hợp lệ (hoặc OpenAI API key khi chọn provider `openai`).
 - Public Mapbox access token có quyền dùng Maps và Directions/Matrix API.
 - Các cổng mặc định còn trống: `3000`, `8000`, `5433` hoặc `5432`.
 
@@ -67,8 +67,12 @@ cp .env.example .env
 
 | Biến | Bắt buộc | Mục đích | Giá trị local gợi ý |
 |---|:---:|---|---|
-| `OPENAI_API_KEY` | Có | LLM cho Agent | Không commit giá trị thật |
-| `OPENAI_MODEL` | Có | Model chat | `gpt-4o-mini` |
+| `LLM_PROVIDER` | Không | Provider LLM cho Agent | `deepseek` |
+| `DEEPSEEK_API_KEY` | Khi dùng DeepSeek | Credential DeepSeek | Không commit giá trị thật |
+| `DEEPSEEK_MODEL` | Không | Model DeepSeek | `deepseek-v4-flash` |
+| `DEEPSEEK_BASE_URL` | Không | OpenAI-compatible API base | `https://api.deepseek.com/` |
+| `OPENAI_API_KEY` | Khi `LLM_PROVIDER=openai` | Credential OpenAI | Không commit giá trị thật |
+| `OPENAI_MODEL` | Không | Model OpenAI | `gpt-4o-mini` |
 | `OPENAI_TEMPERATURE` | Không | Độ ngẫu nhiên | `0` |
 | `MAPBOX_API_KEY` | Có | Mapbox GL và routing | Public token `pk...` |
 | `POSTGRES_DB` | Có với Compose | Tên database | `ev_charging` |

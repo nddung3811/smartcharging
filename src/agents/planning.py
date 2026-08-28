@@ -9,6 +9,7 @@ existing deterministic workflows are entered.
 import hashlib
 import json
 import logging
+import re
 from typing import Any, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -23,11 +24,6 @@ from src.agents.policy import (
     AgentToolPolicy,
 )
 from src.agents.state import AgentState, reset_workflow_state
-from src.agents.text_heuristics import (
-    _explicit_charging_preference,
-    _explicit_soc_values,
-    normalize_text,
-)
 from src.core.timezone import APP_TIMEZONE_NAME, ensure_app_timezone, local_now
 
 logger = logging.getLogger(__name__)
@@ -72,7 +68,8 @@ Quy tắc an toàn:
 5. Nếu tool vừa tạo một câu hỏi làm rõ (next_action=wait_for_user), hãy final_answer
    bằng đúng ý câu hỏi đó và không gọi thêm tool.
 6. Không gọi lại cùng capability với cùng arguments trong một lượt.
-7. Trả lời người dùng bằng tiếng Việt tự nhiên; không nhắc tên field nội bộ.
+7. Luôn trả lời người dùng bằng tiếng Việt tự nhiên; không đổi sang ngôn ngữ
+   khác kể cả khi người dùng yêu cầu. Không nhắc tên field nội bộ.
 8. Khi đưa departure_time vào arguments, luôn diễn giải theo thời điểm hiện tại
    và múi giờ ứng dụng được cung cấp ở cuối prompt, rồi trả datetime kèm offset
    +07:00. Cụm giờ đồng hồ không có ngày như "10h lấy", "9h30 lấy xe" hoặc
@@ -187,28 +184,6 @@ def trusted_planner_context(state: AgentState) -> dict[str, Any]:
     }
 
 
-def _recover_pending_charging_decision(state: AgentState) -> AgentDecision | None:
-    """Resume a known charging workflow from high-confidence scalar answers."""
-
-    if not (
-        state.get("active_capability") == "create_charging_request" and state.get("next_action") == "wait_for_user"
-    ):
-        return None
-    latest = _latest_user_content(state)
-    missing = state.get("missing_fields", [])
-    arguments: dict[str, Any] = dict(_explicit_soc_values(latest, missing))
-    preference = _explicit_charging_preference(latest, missing)
-    if preference is not None:
-        arguments["charge_immediately"] = preference
-    if not arguments:
-        return None
-    return AgentDecision(
-        kind="tool_call",
-        tool_name="create_charging_request",
-        arguments=AgentToolArguments.model_validate(arguments),
-    )
-
-
 def _validate_planned_departure(decision: AgentDecision, current_time) -> None:
     """Reject stale model-produced deadlines before they enter a workflow."""
 
@@ -231,40 +206,6 @@ def _format_evening_departure_suggestion(departure) -> str:
         hour += 12
     minute = f":{local_departure.minute:02d}" if local_departure.minute else ""
     return f"{hour - 12 or 12}{minute} p.m."
-
-
-def _cohere_explicit_station_charging_intent(
-    decision: AgentDecision,
-    user_content: str,
-) -> AgentDecision:
-    """Protect the explicit search-vs-charge distinction from model drift."""
-
-    normalized = normalize_text(user_content)
-    wants_charge_workflow = "tim tram" in normalized and "de sac" in normalized
-    if (
-        wants_charge_workflow
-        and decision.kind == "tool_call"
-        and decision.tool_name == "find_nearby_stations"
-    ):
-        arguments = decision.arguments.model_dump(mode="python", exclude_none=True)
-        charging_arguments = {
-            key: arguments[key]
-            for key in (
-                "station_id",
-                "station_query",
-                "current_soc",
-                "target_soc",
-                "departure_time",
-                "charge_immediately",
-            )
-            if arguments.get(key) is not None
-        }
-        return AgentDecision(
-            kind="tool_call",
-            tool_name="create_charging_request",
-            arguments=AgentToolArguments.model_validate(charging_arguments),
-        )
-    return decision
 
 
 def _finalize_repeated_success(
@@ -310,6 +251,46 @@ def _normalize_station_decision(decision: AgentDecision) -> AgentDecision:
     )
 
 
+_CHARGING_REQUEST_ARGUMENTS = frozenset(
+    {
+        "station_id",
+        "station_query",
+        "current_soc",
+        "target_soc",
+        "departure_time",
+        "charge_immediately",
+    }
+)
+_HAN_SCRIPT = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def _normalize_waiting_workflow_decision(state: AgentState, decision: AgentDecision) -> AgentDecision:
+    """Keep an unambiguous typed follow-up inside its pending workflow."""
+
+    if not (
+        state.get("active_capability") == "create_charging_request"
+        and state.get("next_action") == "wait_for_user"
+        and decision.kind == "tool_call"
+        and decision.tool_name != "create_charging_request"
+    ):
+        return decision
+    arguments = decision.arguments.model_dump(mode="python", exclude_none=True)
+    if not arguments or not set(arguments).issubset(_CHARGING_REQUEST_ARGUMENTS):
+        return decision
+    return AgentDecision(
+        kind="tool_call",
+        tool_name="create_charging_request",
+        arguments=AgentToolArguments.model_validate(arguments),
+    )
+
+
+def _validate_vietnamese_response(decision: AgentDecision) -> None:
+    """Reject an obvious non-Vietnamese response before it reaches the user."""
+
+    if decision.kind != "tool_call" and _HAN_SCRIPT.search(str(decision.message)):
+        raise ValueError("planner response contains Han-script text")
+
+
 async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig] = None) -> dict[str, Any]:
     """Ask the LLM for one typed next action; execution happens elsewhere."""
 
@@ -334,10 +315,8 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
     for attempt in range(2):
         try:
             candidate = await _structured(working_state, config, prompt, AgentDecision)
-            candidate = _cohere_explicit_station_charging_intent(
-                candidate,
-                _latest_user_content(working_state),
-            )
+            candidate = _normalize_waiting_workflow_decision(working_state, candidate)
+            _validate_vietnamese_response(candidate)
             try:
                 _validate_planned_departure(candidate, current_time)
             except ValueError:
@@ -363,6 +342,8 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
                 "ràng buộc output; không thêm field ngoài schema. Nếu departure_time "
                 "không nằm sau thời điểm hiện tại authoritative thì bỏ departure_time "
                 "để workflow hỏi lại; không tự chuyển sang ngày mai."
+                " Mọi clarification/final_answer bắt buộc viết bằng tiếng Việt và "
+                "không được chứa câu trả lời bằng ngôn ngữ khác."
             )
     if decision is None and stale_departure is not None:
         evening_suggestion = _format_evening_departure_suggestion(stale_departure)
@@ -374,8 +355,6 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
                 "Vui lòng xác nhận lại thời điểm lấy xe."
             ),
         )
-    if decision is None:
-        decision = _recover_pending_charging_decision(working_state)
     if decision is None:
         decision = AgentDecision(
             kind="final_answer",

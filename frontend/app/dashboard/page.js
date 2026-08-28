@@ -42,12 +42,14 @@ export default function ResidentMapPage() {
   useEffect(() => {
     try {
       const storedStations = JSON.parse(localStorage.getItem("smartcharging:agent-stations") || "null");
-      if (storedStations?.stationIds) {
+      if (storedStations?.stationIds && storedStations.presentation === "recommendations") {
         setAgentStationIds(storedStations.stationIds);
         setVerifiedOffers(storedStations.verifiedOffers || []);
         setOfferConversationId(storedStations.conversationId || null);
         setMapPresentation(storedStations.presentation || null);
         if (storedStations.focusId) setSelectedId(storedStations.focusId);
+      } else if (storedStations) {
+        localStorage.removeItem("smartcharging:agent-stations");
       }
     } catch {
       // Invalid client cache is ignored.
@@ -180,6 +182,19 @@ export default function ResidentMapPage() {
     window.history.replaceState({}, "", "/dashboard");
   }
 
+  function closeStationDetail() {
+    setSelectedId(null);
+    if (mapPresentation !== "station" && mapPresentation !== "directions") return;
+    setAgentStationIds([]);
+    setVerifiedOffers([]);
+    setOfferConversationId(null);
+    setMapPresentation(null);
+    localStorage.removeItem("smartcharging:agent-stations");
+    window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", {
+      detail: { stationIds: [], focusId: null, presentation: null },
+    }));
+  }
+
   function startSheetDrag(event) {
     sheetTouchStart.current = event.touches?.[0]?.clientY ?? null;
   }
@@ -211,10 +226,10 @@ export default function ResidentMapPage() {
             selectedStationId={selectedId}
             highlightedStationIds={highlightedIds}
             routeOrigin={location}
-            routeDestination={mapPresentation === "directions" && selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
+            routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
           />
           <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
-          {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={() => setSelectedId(null)} />}
+          {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={closeStationDetail} />}
           <div className={`map-overlay-stack${sheetExpanded ? " sheet-expanded" : ""}`}>
             {agentStations.length > 0 && <section className="station-list map-corner-popup recommendation-sheet"><button type="button" className="sheet-drag-handle" aria-label={sheetExpanded ? "Thu gọn danh sách" : "Mở rộng danh sách"} onTouchStart={startSheetDrag} onTouchEnd={finishSheetDrag} onClick={() => setSheetExpanded((value) => !value)} /><div className="recommendation-sticky-header"><div className="station-list-heading"><h2>Trạm trợ lý đề xuất</h2><span><small>{agentStations.length} trạm</small><button type="button" className="map-popup-close" aria-label="Đóng danh sách đề xuất" onClick={closeRecommendationMode}>×</button></span></div></div><div className="recommendation-scroll-body">{agentStations.map((station, index) => { const ports = (station.chargers || []).flatMap((charger) => charger.connectors || []); const free = ports.filter((connector) => connector.status === "available").length; const stationMaxPower = Math.max(0, ...ports.map((connector) => Number(connector.max_power_kw || 0))); return <button type="button" key={station.id} className={`station-list-item${station.id === selectedId ? " active" : ""}`} onClick={() => setSelectedId(station.id)}><span className={`station-availability${free ? "" : " full"}`}>{index + 1}</span><span><strong>{station.name}</strong><small>{formatNumber(stationMaxPower, " kW")} · {station.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(station.route_distance_km, " km")} · ${formatNumber(station.route_duration_minutes, " phút")}`}</small></span><span>{free}/{ports.length} cổng trống</span></button>; })}</div></section>}
 

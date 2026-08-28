@@ -35,7 +35,11 @@ export function ChatWidget({ open, conversationId, onClose }) {
           verifiedOffers: data.verified_offers,
           conversationId: data.conversation_id || chat.conversationId,
         };
-        localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+        if (selection.presentation === "recommendations") {
+          localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+        } else {
+          localStorage.removeItem("smartcharging:agent-stations");
+        }
         window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
       } else if (data.station_ids?.length) {
         // A resolved station should update the map immediately, while the chat
@@ -152,7 +156,11 @@ export function ChatWidget({ open, conversationId, onClose }) {
       presentation,
       conversationId: chat.conversationId,
     };
-    localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+    if (presentation === "recommendations") {
+      localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+    } else {
+      localStorage.removeItem("smartcharging:agent-stations");
+    }
     window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
     if (navigate) {
       onClose();

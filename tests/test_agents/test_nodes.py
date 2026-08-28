@@ -43,14 +43,17 @@ async def test_charge_extraction_reads_only_latest_user_message(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_explicit_soc_range_overrides_stale_or_incomplete_extraction(
+async def test_structured_soc_extraction_is_authoritative_without_keyword_override(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
         nodes,
         "_structured",
         AsyncMock(
-            return_value=nodes.ChargingRequestExtraction(target_soc=70)
+            return_value=nodes.ChargingRequestExtraction(
+                current_soc=50,
+                target_soc=70,
+            )
         ),
     )
 
@@ -291,14 +294,14 @@ async def test_plain_soc_pair_does_not_imply_immediate_charging(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_single_soc_answer_fills_only_the_field_currently_missing(
+async def test_structured_single_soc_answer_fills_the_field_currently_missing(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
         nodes,
         "_structured",
         AsyncMock(
-            return_value=nodes.ChargingRequestExtraction(current_soc=50)
+            return_value=nodes.ChargingRequestExtraction(target_soc=50)
         ),
     )
 
@@ -1844,7 +1847,7 @@ async def test_direct_optimize_deduplicates_requests_for_same_vehicle(
 
 
 @pytest.mark.asyncio
-async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
+async def test_optimize_vehicle_choice_accepts_number_without_keyword_alias(
     monkeypatch,
 ) -> None:
     first_request_id = uuid.uuid4()
@@ -1880,7 +1883,7 @@ async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
     result = await nodes.optimize_charging_request_node(
         {
             "user_id": uuid.uuid4(),
-            "messages": [nodes.HumanMessage(content="VF7")],
+            "messages": [nodes.HumanMessage(content="2")],
         },
         {"configurable": {"db": object()}},
     )

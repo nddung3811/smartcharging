@@ -22,6 +22,26 @@ from src.services.telemetry import TelemetryService
 logger = logging.getLogger(__name__)
 
 
+def _create_agent_llm() -> ChatOpenAI:
+    """Build the configured OpenAI-compatible chat model."""
+
+    if settings.llm_provider == "deepseek":
+        return ChatOpenAI(
+            api_key=settings.deepseek_api_key.get_secret_value(),
+            model=settings.deepseek_model,
+            base_url=settings.deepseek_base_url,
+            temperature=settings.openai_temperature,
+            # DeepSeek thinking mode rejects the forced tool choice emitted by
+            # LangChain's function-calling structured output.
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+    return ChatOpenAI(
+        api_key=settings.openai_api_key.get_secret_value(),
+        model=settings.openai_model,
+        temperature=settings.openai_temperature,
+    )
+
+
 async def _scheduled_session_worker(graph, llm) -> None:
     while True:
         try:
@@ -99,11 +119,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     async with open_checkpointer(settings.database_url) as checkpointer:
         app.state.agent_graph = workflow.compile(checkpointer=checkpointer)
-        app.state.agent_llm = ChatOpenAI(
-            api_key=settings.openai_api_key.get_secret_value(),
-            model=settings.openai_model,
-            temperature=settings.openai_temperature,
-        )
+        app.state.agent_llm = _create_agent_llm()
         app.state.langgraph_checkpointer = checkpointer
         worker = asyncio.create_task(
             _scheduled_session_worker(app.state.agent_graph, app.state.agent_llm)

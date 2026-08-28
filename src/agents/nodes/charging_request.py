@@ -30,10 +30,6 @@ from src.agents.prompts import (
 )
 from src.agents.schemas import ChargingRequestExtraction
 from src.agents.state import AgentState
-from src.agents.text_heuristics import (
-    _explicit_charging_preference,
-    _explicit_soc_values,
-)
 from src.agents.tools import (
     create_charging_request,
     get_realtime_station_information,
@@ -125,21 +121,6 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
             exclude_none=True,
             exclude={"use_selected_station", "station_constraint_strength"},
         )
-        latest_answer = _latest_user_content(state)
-        explicit_soc_values = _explicit_soc_values(
-            latest_answer,
-            state.get("missing_fields", []),
-        )
-        if explicit_soc_values:
-            newest_values.pop("current_soc", None)
-            newest_values.pop("target_soc", None)
-            newest_values.update(explicit_soc_values)
-        explicit_preference = _explicit_charging_preference(
-            latest_answer,
-            state.get("missing_fields", []),
-        )
-        if explicit_preference is not None:
-            newest_values["charge_immediately"] = explicit_preference
         if newest_values.get("departure_time") is not None:
             newest_values["charge_immediately"] = False
         extracted.update(newest_values)

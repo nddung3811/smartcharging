@@ -385,7 +385,7 @@ async def test_planner_receives_authoritative_current_time(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_planner_coheres_explicit_find_station_to_charge_intent() -> None:
+async def test_planner_keeps_structured_model_intent_without_keyword_override() -> None:
     llm = _ScriptedPlanner(
         [
             {
@@ -404,11 +404,11 @@ async def test_planner_coheres_explicit_find_station_to_charge_intent() -> None:
         {"configurable": {"llm": llm}},
     )
 
-    assert update["agent_decision"]["tool_name"] == "create_charging_request"
+    assert update["agent_decision"]["tool_name"] == "find_nearby_stations"
 
 
 @pytest.mark.asyncio
-async def test_planner_drops_search_only_arguments_when_cohering_charge_intent() -> None:
+async def test_planner_keeps_structured_model_arguments_without_keyword_override() -> None:
     llm = _ScriptedPlanner(
         [
             {
@@ -427,8 +427,8 @@ async def test_planner_drops_search_only_arguments_when_cohering_charge_intent()
         {"configurable": {"llm": llm}},
     )
 
-    assert update["agent_decision"]["tool_name"] == "create_charging_request"
-    assert update["agent_decision"]["arguments"] == {}
+    assert update["agent_decision"]["tool_name"] == "find_nearby_stations"
+    assert update["agent_decision"]["arguments"] == {"radius_km": "2", "limit": 1}
 
 
 @pytest.mark.asyncio
@@ -528,7 +528,7 @@ async def test_planner_retries_one_invalid_structured_output() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pending_soc_pair_recovers_after_planner_provider_failure() -> None:
+async def test_pending_soc_pair_returns_safe_answer_after_planner_provider_failure() -> None:
     llm = _ScriptedPlanner([{"kind": "invalid"}, {"kind": "invalid"}])
 
     update = await agent_planner_node(
@@ -542,11 +542,67 @@ async def test_pending_soc_pair_recovers_after_planner_provider_failure() -> Non
         {"configurable": {"llm": llm}},
     )
 
+    assert update["agent_decision"]["kind"] == "final_answer"
+    assert "diễn đạt lại" in update["agent_decision"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_pending_charging_follow_up_repairs_mismatched_capability() -> None:
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "get_station_realtime",
+                "arguments": {
+                    "current_soc": 10,
+                    "target_soc": 100,
+                    "departure_time": "2026-08-29T11:00:00+07:00",
+                },
+            }
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="10-100, 11h lấy")],
+            "trigger_source": "user",
+            "active_capability": "create_charging_request",
+            "next_action": "wait_for_user",
+            "missing_fields": ["current_soc", "target_soc", "departure_time"],
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
     assert update["agent_decision"] == {
         "kind": "tool_call",
         "tool_name": "create_charging_request",
-        "arguments": {"current_soc": 10, "target_soc": 100},
+        "arguments": {
+            "current_soc": 10,
+            "target_soc": 100,
+            "departure_time": "2026-08-29T11:00:00+07:00",
+        },
     }
+
+
+@pytest.mark.asyncio
+async def test_planner_retries_non_vietnamese_final_answer() -> None:
+    llm = _ScriptedPlanner(
+        [
+            {"kind": "final_answer", "message": "\u4f1a\u7684\uff01\u6211\u53ef\u4ee5\u7528\u4e2d\u6587\u4e3a\u60a8\u670d\u52a1\u3002"},
+            {"kind": "final_answer", "message": "Mình chỉ hỗ trợ trả lời bằng tiếng Việt."},
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="\u4f60\u4f1a\u8bf4\u4e2d\u6587\u5417")],
+            "trigger_source": "user",
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert update["agent_decision"]["message"] == "Mình chỉ hỗ trợ trả lời bằng tiếng Việt."
+    assert llm.outputs == []
 
 
 @pytest.mark.asyncio

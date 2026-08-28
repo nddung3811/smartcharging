@@ -116,6 +116,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapbox-station-marker.highlighted .station-marker-image,
 .mapbox-station-marker.selected .station-marker-image { animation: station-bounce 1.05s ease-in-out infinite; }
 .mapbox-station-marker.selected { z-index: 3; }
+.mapbox-current-location-marker { z-index: 1000 !important; }
 .mapboxgl-popup-content { border-color: #dbe3de; background: white; color: #26372e; font-family: "DM Sans", sans-serif; box-shadow: var(--shadow); }
 .mapboxgl-popup-tip { border-top-color: white !important; }
 .mapboxgl-ctrl-group { border-color: #d7dfda; background: white; }
@@ -472,7 +473,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
   .map-mode .sheet-drag-handle:after { content: ""; display: block; width: 40px; height: 4px; margin: auto; border-radius: 99px; background: #cbd4ce; }
   .map-mode .station-detail-popup { z-index: 12; top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: 72%; padding: 18px 18px calc(20px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; box-shadow: 0 -12px 38px rgba(24,45,32,.24); }
   .map-mode .station-detail-popup:before { content: ""; display: block; width: 40px; height: 4px; margin: -5px auto 10px; border-radius: 99px; background: #cbd4ce; }
-  .map-mode .map-nearby-toggle { margin: 0 12px calc(12px + env(safe-area-inset-bottom)) auto; }
+  .map-mode .map-nearby-toggle { margin: 0 12px calc(12px + env(safe-area-inset-bottom)) auto; padding: 7px 10px; border-radius: 8px; font-size: 10px; }
   .charge-status-stack { left: 14px; top: 62px; }
   .charge-status-orb { width: 48px; height: 48px; }
   .charge-status-orb-core { width: 38px; height: 38px; }
