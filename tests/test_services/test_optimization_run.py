@@ -77,6 +77,49 @@ async def test_failed_recommendation_finishes_durable_audit_run() -> None:
 
 
 @pytest.mark.asyncio
+async def test_offer_flush_failure_never_marks_run_succeeded() -> None:
+    request = SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        vehicle_id=uuid.uuid4(),
+        current_soc=Decimal("30"),
+        target_soc=Decimal("80"),
+        required_energy_kwh=Decimal("20"),
+        earliest_start_time=datetime(2026, 8, 29, 8, tzinfo=UTC),
+        departure_time=datetime(2026, 8, 29, 10, tzinfo=UTC),
+        connector_capabilities=[{"connector_type": "ccs2", "max_power_kw": "120"}],
+        max_search_radius_km=Decimal("5"),
+    )
+    run = SimpleNamespace(id=uuid.uuid4())
+    service = VerifiedDecisionService(SimpleNamespace())
+    service._request_for_actor = AsyncMock(return_value=request)
+    service._validate_request = lambda _: None
+    service._recommend_with_audit = AsyncMock(
+        side_effect=RuntimeError("simulated verified offer flush failure")
+    )
+
+    with (
+        patch(
+            "src.services.verified_decision.OptimizationRunService.start_durable",
+            AsyncMock(return_value=run),
+        ),
+        patch(
+            "src.services.verified_decision.OptimizationRunService.finish_durable",
+            AsyncMock(),
+        ) as durable_finish,
+        patch(
+            "src.services.verified_decision.OptimizationRunService.finish_in_transaction",
+            AsyncMock(),
+        ) as success_finish,
+        pytest.raises(RuntimeError, match="flush failure"),
+    ):
+        await service.recommend(request.id, SimpleNamespace())
+
+    success_finish.assert_not_awaited()
+    assert durable_finish.await_args.kwargs["status"] == "failed"
+
+
+@pytest.mark.asyncio
 async def test_success_finish_uses_the_business_transaction_session() -> None:
     run = SimpleNamespace(id=uuid.uuid4())
     session = SimpleNamespace(get=AsyncMock(return_value=run))
