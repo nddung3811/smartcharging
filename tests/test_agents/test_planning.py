@@ -273,7 +273,7 @@ def test_out_of_scope_uses_fixed_response_instead_of_model_content() -> None:
 
     message = str(result["messages"][0].content)
     assert "Đây là bài thơ" not in message
-    assert "xe, sạc xe điện" in message
+    assert "điều phối sạc xe điện" in message
     assert result["next_action"] == "end"
 
 
