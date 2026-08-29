@@ -79,25 +79,27 @@ class ProactiveNotificationService:
         )
         created = 0
         for schedule, user_id in result.all():
-            notification = await self.notifications.create_once(
-                NotificationCreate(
-                    user_id=user_id,
+            notification = await self.notifications.create_from_facts(
+                user_id=user_id,
+                bundle=NotificationFactBundle(
+                    event="schedule_start_reminder",
+                    entity_key="schedule_id",
+                    entity_id=str(schedule.id),
                     notification_type=NotificationType.SCHEDULE_CHANGED,
                     title="Lịch sạc sắp bắt đầu",
-                    content=(
+                    fallback_content=(
                         f"Lịch sạc sẽ bắt đầu trong tối đa "
                         f"{settings.schedule_reminder_minutes} phút. "
                         "Hãy bảo đảm xe đã sẵn sàng tại đúng trạm."
                     ),
-                    payload={
-                        "event": "schedule_start_reminder",
+                    facts={
+                        "remaining_minutes": settings.schedule_reminder_minutes,
+                    },
+                    evidence={
                         "schedule_id": str(schedule.id),
                         "station_id": str(schedule.station_id),
                     },
                 ),
-                event="schedule_start_reminder",
-                entity_key="schedule_id",
-                entity_id=str(schedule.id),
             )
             created += int(notification is not None)
         return created
