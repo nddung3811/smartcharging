@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`PLAN_REVIEWED — IMPLEMENTATION_NOT_STARTED`
+`M0_COMPLETED — M1_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -426,7 +426,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M0 — Baseline và test debt xác định được
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -775,7 +775,10 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
 | W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | OPEN |
 | W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | OPEN |
-| W-012 | Baseline agent test dùng deadline thời gian cố định | Full suite hỏng theo thời điểm chạy | M0 | OPEN |
+| W-012 | Baseline agent test dùng deadline thời gian cố định | Full suite hỏng theo thời điểm chạy | M0 | RESOLVED |
+| W-013 | `AGENTS.md` tham chiếu `CONTRIBUTING.md`, PRODUCT_SPEC/M1 và `.codex-local/*` nhưng các file này không tồn tại trong worktree `final` | Không thể đối chiếu milestone phụ theo hướng dẫn cũ; execution spec hiện tại phải là phạm vi điều hành trực tiếp của phiên | M0 | OPEN |
+| W-014 | Baseline `mypy src` có 57 lỗi/25 file và `ruff format --check src tests` muốn format 95 file | Đã cô lập khỏi patch M0–M3; owner là repository maintenance backlog trước M15, không mở rộng refactor trong phiên này | M0/M15 | ACCEPTED_BASELINE |
+| W-015 | `npm ci` báo 2 dependency vulnerability mức high | Cần security triage độc lập; không dùng `npm audit fix --force` trong phase nền tảng | M0/M13 | OPEN |
 
 ---
 
@@ -826,6 +829,19 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Rủi ro còn lại: license dataset chưa xác định; chưa benchmark frontend/API với 19.181 dòng; chưa triển khai code.
 - Commit: chưa commit.
 - Trạng thái cuối phiên: `PLAN_REVIEWED — IMPLEMENTATION_NOT_STARTED`.
+
+### 2026-08-29 — Phase M0 — Baseline và deterministic time test
+
+- Base commit: product baseline `final 75c590f`; execution-plan snapshot `e795317`.
+- Branch/worktree: `feature/m0-m3-foundations` tại `D:\Vin\PRJ\P-036-final-plan`.
+- Trạng thái đầu phiên: sạch sau khi bảo toàn execution spec review bằng commit riêng.
+- Phạm vi thực hiện: cố định clock của test agent bị phụ thuộc ngày chạy; xác minh backend, Ruff, mypy, frontend test/build và Alembic head; không đổi production behavior.
+- Test đã chạy: agent planning `39 passed`; backend full suite `589 passed`; Ruff lint toàn repo pass; Ruff format file thay đổi pass; frontend Vitest `13 passed`; Next.js production build pass; Alembic một head `f03600000004`; OpenAPI baseline chỉ có `/` và `/health` ở system surface trước M3.
+- Baseline debt đã cô lập: Ruff format toàn repo muốn format 95 file; mypy 1.14.1 báo 57 lỗi trong 25 file; npm audit báo 2 vulnerability mức high. Các lỗi này không phát sinh từ patch M0 và được ghi W-014/W-015.
+- Discrepancy trước sửa: W-013 đến W-015; backend baseline xác nhận đúng `588 passed, 1 failed`, lỗi duy nhất tại `test_pending_charging_follow_up_repairs_mismatched_capability`.
+- Migration: không.
+- Commit: `test(agent): freeze planner deadline regression clock`.
+- Trạng thái cuối phiên: `COMPLETED`; đủ điều kiện chuyển M1 vì lỗi upstream format/type-check đã được cô lập và có follow-up owner tại W-014.
 
 ---
 
