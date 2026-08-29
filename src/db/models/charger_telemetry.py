@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
@@ -11,6 +12,8 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -41,15 +44,16 @@ class ChargerTelemetry(Base):
             name="soc_range",
         ),
         Index(
-            "ix_charger_telemetry_charger_measured_at",
+            "ix_charger_telemetry_charger_occurred_at",
             "charger_id",
-            "measured_at",
+            "occurred_at",
         ),
         Index(
-            "ix_charger_telemetry_session_measured_at",
+            "ix_charger_telemetry_session_occurred_at",
             "charging_session_id",
-            "measured_at",
+            "occurred_at",
         ),
+        UniqueConstraint("source", "source_event_id", name="uq_charger_telemetry_source_event"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -79,10 +83,24 @@ class ChargerTelemetry(Base):
         nullable=True,
     )
 
-    measured_at: Mapped[datetime] = mapped_column(
+    occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
     )
+
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    source: Mapped[str] = mapped_column(String(50), nullable=False)
+
+    source_event_id: Mapped[str] = mapped_column(String(120), nullable=False)
+
+    processing_status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="pending", server_default="pending"
+    )
+
+    processing_reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
     status: Mapped[str | None] = mapped_column(
         String(30),
@@ -119,9 +137,10 @@ class ChargerTelemetry(Base):
         nullable=True,
     )
 
-    raw_payload: Mapped[dict[str, Any] | None] = mapped_column(
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
-        nullable=True,
+        nullable=False,
+        default=dict,
     )
 
     charger: Mapped["Charger"] = relationship(
@@ -131,3 +150,14 @@ class ChargerTelemetry(Base):
     charging_session: Mapped["ChargingSession | None"] = relationship(
         back_populates="telemetry_records",
     )
+
+
+class TelemetryProcessingStatus(StrEnum):
+    PENDING = "pending"
+    APPLIED = "applied"
+    APPLIED_LEGACY = "applied_legacy"
+    IGNORED_OUT_OF_ORDER = "ignored_out_of_order"
+    REJECTED_INVALID_STATUS = "rejected_invalid_status"
+    REJECTED_POWER_LIMIT = "rejected_power_limit"
+    REJECTED_METER_REGRESSION = "rejected_meter_regression"
+    REJECTED_TELEMETRY_GAP = "rejected_telemetry_gap"

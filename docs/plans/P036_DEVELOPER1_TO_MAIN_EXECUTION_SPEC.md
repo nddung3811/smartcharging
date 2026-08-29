@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M4_M6_CLOSEOUT_COMPLETED — M7_READY`
+`M7_COMPLETED — M8_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -759,6 +759,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-018 | 2026-08-29 | Giữ CI workflow hiện tại chỉ trigger pull request vào `main`; bỏ yêu cầu thêm nhánh `final` | Quyết định trực tiếp của owner sau M6; không thay đổi các gate kiểm thử local hoặc nội dung M3 seed guard | ACTIVE — SUPERSEDES M3 CLOSEOUT CI TRIGGER |
 | D-019 | 2026-08-29 | Mỗi `ChargingRequest` giữ immutable JSONB capability snapshot gồm nhiều canonical connector và công suất tương ứng; cột connector/power đơn trên `Vehicle` chỉ còn là legacy/preferred compatibility snapshot | Feasibility phải tái lập theo input tại thời điểm tạo request, không đổi theo catalog về sau; một request được đánh giá qua union capability nhưng chỉ tạo một offer tốt nhất mỗi station và một schedule/session | ACTIVE — EXTENDS D-014 |
 | D-020 | 2026-08-29 | Discovery giữ nguyên tọa độ raw đến scale 7; khi materialize sang operational schema scale 6 thì dùng `ROUND_HALF_EVEN` và lưu coordinate projection provenance | Không làm mất raw/audit identity nhưng vẫn giữ contract tọa độ hiện hữu của `ChargingStation`; tránh importer conflict và provisioning failure | ACTIVE |
+| D-021 | 2026-08-29 | `ChargerTelemetry` là immutable observation/audit log có identity `(source, source_event_id)`; `Charger` và `ChargingSession` tiếp tục là current-state source of truth và chỉ nhận observation mới hơn, hợp lệ | Retry/out-of-order phải được audit mà không nhân đôi transition hoặc làm lùi trạng thái; không tạo telemetry state machine song song | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -801,6 +802,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-028 | Alembic và import/provision CLI dùng `asyncio.run()` với psycopg async trên Windows nhưng không chọn selector event loop | Fresh PostgreSQL migration/import command lỗi `Psycopg cannot use the 'ProactorEventLoop'` dù Docker database hoạt động | M4–M6 closeout | RESOLVED — selector policy chỉ tại async CLI/migration boundaries |
 | W-029 | Discovery schema lưu tọa độ ở scale 6 nhưng raw source có một record dùng scale 7 (`vn-c-dni10724`) | PostgreSQL làm tròn tọa độ, khiến lần import thứ hai báo `1 conflicted` dù checksum không đổi | M4–M6 closeout | RESOLVED — migration `f03600000008` khôi phục từ `raw_payload` |
 | W-030 | Operational `ChargingStation` contract chỉ nhận tọa độ scale 6 trong khi discovery projection phải giữ scale 7 của raw source | Full provisioning dừng tại `vn-c-dni10724` sau 18.000 record; cần phép chiếu deterministic có provenance, không được sửa raw field | M4–M6 closeout | RESOLVED — D-020 |
+| W-031 | Charger telemetry chỉ có `measured_at`/raw payload, chưa có source event identity/received time; ingest luôn cập nhật charger trước khi xét ordering và session tick rollback observation khi meter regression | Retry có thể lặp transition, event cũ làm lùi fault/recovery/current power, observation không hợp lệ mất audit | M7 | RESOLVED — D-021, migration `f03600000009` |
 
 ---
 
@@ -1005,6 +1007,19 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Test: backend full `659 passed, 3 skipped, 1 warning`; Ruff scope thay đổi pass; frontend full `3 files, 21 passed`; ESLint pass; Next.js production build pass; Playwright network fixture desktop/mobile `6 passed` bao phủ viewport, rapid pan, cluster expansion, lazy detail, recommendation reload/highlight và provider unavailable; `git diff --check` pass.
 - Giới hạn kiểm chứng: Mapbox E2E dùng network fixture và fake public token, không gọi provider trả phí; số liệu provisioning là validation trên PostgreSQL Docker cô lập, không phải benchmark production/AWS.
 - Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M7, chưa triển khai M7 trong commit closeout này.
+
+### 2026-08-29 — Phase M7 — Telemetry integrity
+
+- Base commit: `2074ea4`.
+- Audit: `charger_telemetry` chưa có `(source, source_event_id)`, `received_at` hoặc processing outcome; `measured_at` đang đồng thời đóng vai event time nhưng tên chưa rõ; ingest cập nhật current charger state kể cả event cũ và duplicate chỉ bị chặn muộn bởi session timestamp.
+- Discovered Work: W-031.
+- Decision: D-021 giữ telemetry là observation log, không tạo current-state source of truth thứ hai; charger/session mutation phải monotonic và idempotent.
+- Phạm vi dự kiến: additive/corrective migration, event identity + provenance contract, charger row locking, duplicate replay, audit outcome cho out-of-order/meter regression/invalid status, fault→recovery ordering và PostgreSQL concurrency test.
+- Implementation: charger observation dùng `(source, source_event_id)` unique, `occurred_at`, DB `received_at`, raw payload non-null và processing outcome. Legacy `measured_at` vẫn được nhận tại API alias nhưng normalize thành `occurred_at`; Operator hiển thị event time mới.
+- State rule: lock charger trước dedupe; duplicate trả observation cũ; event cũ, invalid status/power, meter regression và gap quá 300 giây được lưu audit nhưng không mutate charger/session. Newer fault đặt power 0 và recovery mới hơn được áp dụng theo thứ tự; current state vẫn nằm ở `Charger`/`ChargingSession`.
+- PostgreSQL cô lập: fresh migration đến `f03600000009`; concurrent retry bằng hai async session trả cùng observation ID, chỉ một row `applied`. Downgrade về `f03600000008`, chèn legacy observation rồi upgrade giữ event time và backfill `source=legacy`, deterministic event ID, `received_at`, `applied_legacy`, raw `{}`.
+- Test: focused telemetry/session/billing/overload `29 passed`; PostgreSQL M7 `4 passed`; backend full `667 passed, 4 skipped, 1 warning` (PostgreSQL case được chạy riêng với gate env); Ruff pass; frontend `21 passed`, ESLint pass, Next.js production build pass; `git diff --check` pass.
+- Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M8.
 
 ---
 
