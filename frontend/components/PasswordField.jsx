@@ -1,26 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { NavIcon } from "@/components/Icons";
 
 export function PasswordField({ label, className = "", ...inputProps }) {
   const [visible, setVisible] = useState(false);
+  const inputId = useId();
 
   return (
-    <label className={className}>
-      {label}
+    <div className={className}>
+      <label htmlFor={inputId}>{label}</label>
       <span className="password-input-wrap">
-        <input {...inputProps} type={visible ? "text" : "password"} />
+        <input {...inputProps} id={inputId} type={visible ? "text" : "password"} />
         <button
           type="button"
           className="password-visibility"
-          aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-          title={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+          aria-label={visible ? "Ẩn ký tự đã nhập" : "Hiện ký tự đã nhập"}
+          title={visible ? "Ẩn ký tự đã nhập" : "Hiện ký tự đã nhập"}
           onClick={() => setVisible((current) => !current)}
         >
           <NavIcon name={visible ? "eyeOff" : "eye"} />
         </button>
       </span>
-    </label>
+    </div>
   );
 }
