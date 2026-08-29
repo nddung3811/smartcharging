@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.core.connectors import ConnectorType
 from src.db.base import Base
 
 if TYPE_CHECKING:
@@ -68,7 +69,7 @@ class VehicleModel(Base):
     battery_capacity_kwh: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     max_ac_power_kw: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
     max_dc_power_kw: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
-    connector_types: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    connector_types: Mapped[list[ConnectorType]] = mapped_column(JSONB, nullable=False, default=list)
     charging_efficiency: Mapped[Decimal] = mapped_column(
         Numeric(5, 4), nullable=False, default=Decimal("0.9000"), server_default="0.9000"
     )
@@ -112,7 +113,7 @@ class ChargerType(Base):
     )
     rated_power_kw: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     connector_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    connector_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    connector_type: Mapped[ConnectorType] = mapped_column(String(30), nullable=False)
     connector_max_power_kw: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     power_sharing_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     source: Mapped[str] = mapped_column(String(255), nullable=False)

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from sqlalchemy import delete, select
 
+from src.core.connectors import normalize_connector
 from src.core.database import AsyncSessionLocal
 from src.db.models.catalog import CatalogStatus, VehicleModel
 from src.db.models.electricity_tariff import ElectricityTariff
@@ -54,8 +55,8 @@ async def import_reference_data(*, dry_run: bool = False) -> dict[str, int]:
                 "max_ac_power_kw": Decimal(str(item["max_ac_charge_kw"])),
                 "max_dc_power_kw": Decimal(str(item["max_dc_charge_kw"])),
                 "connector_types": [
-                    item["connector_dc"].lower(),
-                    "type_2" if item["connector_ac"] == "TYPE2" else item["connector_ac"].lower(),
+                    normalize_connector(item["connector_dc"], field_name="connector_dc").value,
+                    normalize_connector(item["connector_ac"], field_name="connector_ac").value,
                 ],
                 "source": f"{IMPORT_PREFIX} {vehicles['dataset_version']}",
                 "status": CatalogStatus.PUBLISHED,

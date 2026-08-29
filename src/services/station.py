@@ -4,7 +4,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus, ConnectorType
+from src.core.connectors import ConnectorContractError, normalize_connector
+from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
@@ -44,16 +45,26 @@ class StationService:
                     "At least one charger is required",
                     detail_code="station_charger_required",
                 )
+            resolved_mixes = []
+            for mix in mixes:
+                charger_type = await self.charger_types.get_published(mix.charger_type_id)
+                if charger_type is None:
+                    raise ResourceNotFoundError("Published charger type not found")
+                try:
+                    connector_type = normalize_connector(charger_type.connector_type)
+                except ConnectorContractError as exc:
+                    raise BusinessRuleError(
+                        str(exc),
+                        detail_code=exc.reason_code,
+                    ) from exc
+                resolved_mixes.append((mix, charger_type, connector_type))
             station_values = payload.model_dump(
                 exclude={"charger_mix", "idempotency_key"}
             )
             station_values.update(code=code, provisioning_key=payload.idempotency_key)
             station = await self.stations.create(station_values)
             sequence = 1
-            for mix in mixes:
-                charger_type = await self.charger_types.get_published(mix.charger_type_id)
-                if charger_type is None:
-                    raise ResourceNotFoundError("Published charger type not found")
+            for mix, charger_type, connector_type in resolved_mixes:
                 for _ in range(mix.quantity):
                     charger = Charger(
                         station_id=station.id,
@@ -61,7 +72,7 @@ class StationService:
                         code=f"{code}-{charger_type.code}-{sequence:03d}",
                         name=f"{charger_type.display_name} #{sequence}",
                         status=ChargerStatus.AVAILABLE,
-                        connector_type=ConnectorType(charger_type.connector_type),
+                        connector_type=connector_type,
                         # Catalog power is per connector. The parent charger
                         # stores the aggregate ceiling used by allocation and
                         # telemetry across all of its independent ports.
@@ -79,7 +90,7 @@ class StationService:
                             ChargerConnector(
                                 charger_id=charger.id,
                                 connector_number=connector_no,
-                                connector_type=ConnectorType(charger_type.connector_type),
+                                connector_type=connector_type,
                                 max_power_kw=charger_type.connector_max_power_kw,
                                 status=ConnectorStatus.AVAILABLE,
                             )

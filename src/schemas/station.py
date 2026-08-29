@@ -5,7 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from src.db.models.charger import ConnectorStatus, ConnectorType
+from src.core.connectors import ConnectorType
+from src.db.models.charger import ConnectorStatus
 from src.db.models.station import StationStatus
 from src.schemas.catalog import ChargerTypeResponse
 from src.schemas.common import ORMModel

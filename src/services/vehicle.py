@@ -1,8 +1,10 @@
 import uuid
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.charger import ConnectorType
+from src.core.connectors import ConnectorType, normalize_connector
+from src.db.models.catalog import VehicleModel
 from src.db.models.vehicle import Vehicle
 from src.repositories.catalog import VehicleModelRepository
 from src.repositories.vehicle import VehicleRepository
@@ -25,14 +27,18 @@ class VehicleService:
             model = await self.vehicle_models.get_published(payload.vehicle_model_id)
             if model is None:
                 raise ResourceNotFoundError("Published vehicle model not found")
-            if model.max_dc_power_kw is None:
-                raise ResourceNotFoundError("Vehicle model has no published DC specification")
+            capability = _preferred_verified_capability(model)
+            if capability is None:
+                raise ResourceNotFoundError(
+                    "Vehicle model has no declared connector supported by the verified engine"
+                )
+            connector_type, max_power_kw = capability
             values = payload.model_dump()
             values.update(
                 user_id=user_id,
                 battery_capacity_kwh=model.battery_capacity_kwh,
-                max_charging_power_kw=model.max_dc_power_kw,
-                connector_type=ConnectorType.CCS2,
+                max_charging_power_kw=max_power_kw,
+                connector_type=connector_type,
                 charging_efficiency=model.charging_efficiency,
                 energy_consumption_kwh_per_100_km=(
                     model.energy_consumption_kwh_per_100_km
@@ -86,3 +92,17 @@ class VehicleService:
                 raise ConflictError("License plate already exists for this user")
             await self.vehicles.update(vehicle, values)
             return await self.get_for_user(vehicle.id, user_id)
+
+
+def _preferred_verified_capability(
+    model: VehicleModel,
+) -> tuple[ConnectorType, Decimal] | None:
+    """Choose a declared fast-charge capability without inventing CCS2 support."""
+
+    if model.max_dc_power_kw is None:
+        return None
+    for raw_connector in model.connector_types or []:
+        connector = normalize_connector(raw_connector)
+        if connector in {ConnectorType.CCS2, ConnectorType.CHADEMO}:
+            return connector, model.max_dc_power_kw
+    return None

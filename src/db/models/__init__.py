@@ -1,3 +1,4 @@
+from src.core.connectors import ConnectorType
 from src.db.models.approval_request import (
     ApprovalActionType,
     ApprovalRequest,
@@ -10,7 +11,6 @@ from src.db.models.charger import (
     ChargerConnector,
     ChargerStatus,
     ConnectorStatus,
-    ConnectorType,
 )
 from src.db.models.charger_telemetry import ChargerTelemetry
 from src.db.models.charging_request import (

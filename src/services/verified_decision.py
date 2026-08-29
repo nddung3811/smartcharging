@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
+from src.core.connectors import ConnectorContractError
 from src.db.models.charger import Charger, ChargerConnector
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_schedule import (
@@ -26,6 +27,7 @@ from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
+from src.integrations.connectors import to_verified_connector
 from src.integrations.economics import VerifiedEconomicsAdapter
 from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
@@ -794,14 +796,19 @@ class VerifiedDecisionService:
             raise BusinessRuleError("Charging deadline must be in the future")
         if request.required_energy_kwh is None:
             raise BusinessRuleError("Charging request has no computed energy demand")
-        if _connector_type(request) is None:
-            raise BusinessRuleError("Verified engine currently supports CCS2 and CHAdeMO vehicles")
+        try:
+            _connector_type(request)
+        except ConnectorContractError as exc:
+            raise BusinessRuleError(
+                str(exc),
+                detail_code=exc.reason_code,
+            ) from exc
 
     async def _snapshot(self, request: ChargingRequest) -> SnapshotBundle:
         try:
             return await PostgreSQLVerifiedStateAdapter(self.session).load_for_request(request)
         except VerifiedStateAdapterError as exc:
-            raise BusinessRuleError(str(exc)) from exc
+            raise BusinessRuleError(str(exc), detail_code=exc.detail_code) from exc
 
     async def _lock_network_state(self) -> None:
         """Serialize verified commits before taking their authoritative snapshot."""
@@ -871,7 +878,7 @@ class VerifiedDecisionService:
         required_energy_kwh: Decimal | None = None,
     ) -> tuple[tuple[str, Any], ...]:
         connector = _connector_type(request)
-        if connector is None or request.required_energy_kwh is None:
+        if request.required_energy_kwh is None:
             raise BusinessRuleError("Request is not supported by the verified engine")
         return (
             ("connector_type", connector.value),
@@ -910,13 +917,8 @@ class VerifiedDecisionService:
         )
 
 
-def _connector_type(request: ChargingRequest) -> ConnectorType | None:
-    value = request.vehicle.connector_type.value
-    if value == "ccs2":
-        return ConnectorType.CCS2
-    if value == "chademo":
-        return ConnectorType.CHADEMO
-    return None
+def _connector_type(request: ChargingRequest) -> ConnectorType:
+    return to_verified_connector(request.vehicle.connector_type)
 
 
 def _from_minute(value: int) -> datetime:

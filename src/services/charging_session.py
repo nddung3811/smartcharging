@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.connectors import ConnectorType, normalize_connector
 from src.db.models.catalog import VehicleModel
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
@@ -216,7 +217,7 @@ class ChargingSessionService:
                 ),
                 "idle_fee_tiers": policy.idle_fee_tiers if policy else DEFAULT_IDLE_FEE_TIERS,
                 "idle_fee_enabled": not (
-                    connector.connector_type.value == "type_2"
+                    connector.connector_type is ConnectorType.TYPE_2
                     and connector.max_power_kw <= Decimal("11")
                 ),
                 "currency": policy.currency if policy else "VND",
@@ -309,7 +310,7 @@ class ChargingSessionService:
                 ),
                 "idle_fee_tiers": policy.idle_fee_tiers if policy else DEFAULT_IDLE_FEE_TIERS,
                 "idle_fee_enabled": not (
-                    connector.connector_type.value == "type_2"
+                    connector.connector_type is ConnectorType.TYPE_2
                     and connector.max_power_kw <= Decimal("11")
                 ),
                 "currency": policy.currency if policy else "VND",
@@ -973,14 +974,15 @@ class ChargingSessionService:
         model = await self.session.get(VehicleModel, vehicle.vehicle_model_id)
         if model is None:
             return vehicle.max_charging_power_kw
-        connector_type = connector.connector_type.value
-        if connector_type not in set(model.connector_types or []):
+        connector_type = normalize_connector(connector.connector_type)
+        model_connectors = {
+            normalize_connector(item) for item in model.connector_types or []
+        }
+        if connector_type not in model_connectors:
             return Decimal("0")
-        if connector_type == "type_2":
+        if connector_type is ConnectorType.TYPE_2:
             return Decimal(model.max_ac_power_kw or 0)
-        if connector_type == "ccs2":
-            return Decimal(model.max_dc_power_kw or 0)
-        return vehicle.max_charging_power_kw
+        return Decimal(model.max_dc_power_kw or 0)
 
     async def _refresh_charger_power(self, charger_id: uuid.UUID, measured_at) -> None:
         charger = await self.chargers.get_by_id(charger_id)

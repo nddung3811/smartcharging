@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from src.core.connectors import ConnectorType
 from src.schemas.catalog import VehicleModelResponse
 from src.schemas.common import ORMModel
 
@@ -48,7 +49,7 @@ class VehicleResponse(ORMModel):
     # Immutable snapshots retained for deterministic optimization/history.
     battery_capacity_kwh: Decimal
     max_charging_power_kw: Decimal
-    connector_type: str
+    connector_type: ConnectorType
     charging_efficiency: Decimal
     energy_consumption_kwh_per_100_km: Decimal
 def _normalize_license_plate(value: str | None) -> str | None:

@@ -16,8 +16,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ENUM, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.core.connectors import ConnectorType
 from src.db.base import Base
-from src.db.models.charger import ConnectorType
 
 if TYPE_CHECKING:
     from src.db.models.catalog import VehicleModel

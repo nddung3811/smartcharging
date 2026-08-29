@@ -12,19 +12,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
+from src.core.connectors import ConnectorContractError
 from src.db.models.charger import Charger as DBCharger
 from src.db.models.charger import ChargerConnector as DBChargerConnector
 from src.db.models.charger import ChargerStatus as DBChargerStatus
 from src.db.models.charger import ConnectorStatus as DBConnectorStatus
-from src.db.models.charger import ConnectorType as DBConnectorType
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.station import ChargingStation, StationStatus
 from src.db.models.vehicle import Vehicle
+from src.integrations.connectors import to_verified_connector
 from src.services.base import utc_now
 from src.services.routing import RouteMetric, RoutingService
-from src.verified_charging.domain.charging import Charger, ChargerStatus, ConnectorType, Station
+from src.verified_charging.domain.charging import (
+    Charger,
+    ChargerStatus,
+    ConnectorType,
+    Station,
+)
 from src.verified_charging.network_offers.contracts import NetworkSnapshotInput, StationTravelTime
 from src.verified_charging.runtime.models import (
     GuaranteeStatus,
@@ -41,6 +47,10 @@ from src.verified_decision_agent.authoritative_state import AuthoritativeNetwork
 
 class VerifiedStateAdapterError(ValueError):
     """Database or routing state cannot form a verified authoritative snapshot."""
+
+    def __init__(self, message: str, *, detail_code: str | None = None) -> None:
+        self.detail_code = detail_code
+        super().__init__(message)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +89,11 @@ class PostgreSQLVerifiedStateAdapter:
 
         compatible = [station for station in stations if self._station_has_supported_charger(station)]
         if not compatible:
-            raise VerifiedStateAdapterError("no active station has a connector supported by the verified engine")
+            raise VerifiedStateAdapterError(
+                "no active station has a connector supported by the verified engine; "
+                "supported connectors: ccs2, chademo; no implicit mapping is applied",
+                detail_code="verified_connector_unsupported",
+            )
 
         metrics = await self._routing.matrix(
             (request.origin_latitude, request.origin_longitude),
@@ -260,9 +274,13 @@ class PostgreSQLVerifiedStateAdapter:
 
     @staticmethod
     def _connector_charger(charger: DBCharger, physical: DBChargerConnector) -> Charger:
-        connector_type = _connector(physical.connector_type)
-        if connector_type is None:
-            raise VerifiedStateAdapterError("unsupported charger connector")
+        try:
+            connector_type = to_verified_connector(physical.connector_type)
+        except ConnectorContractError as exc:
+            raise VerifiedStateAdapterError(
+                str(exc),
+                detail_code=exc.reason_code,
+            ) from exc
         available = (
             charger.is_enabled
             and charger.status
@@ -351,12 +369,13 @@ class PostgreSQLVerifiedStateAdapter:
         )
 
 
-def _connector(value: DBConnectorType | None) -> ConnectorType | None:
-    if value is DBConnectorType.CCS2:
-        return ConnectorType.CCS2
-    if value is DBConnectorType.CHADEMO:
-        return ConnectorType.CHADEMO
-    return None
+def _connector(value: object | None) -> ConnectorType | None:
+    if value is None:
+        return None
+    try:
+        return to_verified_connector(value)
+    except ConnectorContractError:
+        return None
 
 
 def _minute(value: datetime) -> int:

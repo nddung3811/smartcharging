@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.core.connectors import ConnectorType
 from src.db.models.verified_decision import VerifiedOffer
 from src.schemas.verified_decision import VerifiedOfferResponse
 from src.services.base import BusinessRuleError
@@ -162,7 +163,7 @@ def test_required_station_is_grounded_as_hard_solver_constraint() -> None:
         required_energy_kwh=Decimal("42"),
         departure_time=datetime.now(UTC) + timedelta(hours=2),
         vehicle=SimpleNamespace(
-            connector_type=SimpleNamespace(value="ccs2"),
+            connector_type=ConnectorType.CCS2,
             max_charging_power_kw=Decimal("150"),
         ),
     )

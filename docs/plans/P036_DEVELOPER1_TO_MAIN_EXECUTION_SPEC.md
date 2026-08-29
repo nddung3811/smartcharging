@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_COMPLETED — M1_NOT_STARTED`
+`M0_M1_COMPLETED — M2_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -443,7 +443,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M1 — Canonical connector boundary
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -842,6 +842,21 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Migration: không.
 - Commit: `test(agent): freeze planner deadline regression clock`.
 - Trạng thái cuối phiên: `COMPLETED`; đủ điều kiện chuyển M1 vì lỗi upstream format/type-check đã được cô lập và có follow-up owner tại W-014.
+
+### 2026-08-29 — Phase M1 — Canonical connector boundary
+
+- Base commit: `ba67bb6`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch; `src/optimization` không tồn tại.
+- Phạm vi thực hiện: canonical enum/normalizer trung lập, typed verified adapter, API/catalog/reference normalization, pre-validation charger mix và vehicle fast-charge snapshot; không tạo generic optimizer.
+- Code `final` đã audit trước `developer1`: DB enum nằm trong charger model; catalog dùng string tự do; mapping CCS2/CHADEMO lặp ở state/verified service; station provision tra charger type sau khi đã tạo station trong unit of work; vehicle snapshot hard-code CCS2.
+- File đã sửa/thêm: `src/core/connectors.py`, `src/integrations/connectors.py`, DB models/schemas/catalog services, verified state/decision adapters, station/vehicle/session services, reference boundary và connector tests.
+- Kết quả: canonical persistence/API values vẫn là lowercase; chỉ CCS2/CHADEMO map sang verified enum; Type 2/GB-T/Other trả `verified_connector_unsupported`; station mix được resolve/validate toàn bộ trước create; vehicle snapshot chọn capability verified thực sự được model khai báo.
+- Test đã chạy: connector unit `25 passed`; verified/runtime/agent regression `409 passed`; backend full suite `614 passed`; Ruff lint toàn repo pass; mypy isolated cho hai module mới pass với `--follow-imports=skip`.
+- Formatter: module/test mới đạt; 10 file legacy thuộc baseline format debt W-014 vẫn sẽ bị Ruff reformat toàn file nên không tạo diff cơ học.
+- Migration: không; persistence enum name/value không đổi và Alembic vẫn một head.
+- Commit: `feat(connectors): enforce canonical verified connector boundary`.
+- Trạng thái cuối phiên: `COMPLETED`.
 
 ---
 

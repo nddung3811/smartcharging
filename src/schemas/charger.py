@@ -2,9 +2,10 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from src.db.models.charger import ChargerStatus, ConnectorType
+from src.core.connectors import ConnectorType, normalize_connector
+from src.db.models.charger import ChargerStatus
 from src.schemas.common import ORMModel
 
 
@@ -14,6 +15,11 @@ class ChargerBase(BaseModel):
     connector_type: ConnectorType = ConnectorType.TYPE_2
     max_power_kw: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
     location: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("connector_type", mode="before")
+    @classmethod
+    def normalize_connector_type(cls, value: object) -> ConnectorType:
+        return normalize_connector(value)
 
     @model_validator(mode="before")
     @classmethod
