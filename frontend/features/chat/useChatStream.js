@@ -5,6 +5,7 @@ import { API_BASE_URL } from "@/lib/api/config";
 import { apiRequest, normalizeApiError } from "@/lib/api/client";
 import { getAccessToken } from "@/lib/auth/storage";
 import { createSSEParser } from "@/lib/sse/parser";
+import { locationFromPosition, preferLocation } from "@/lib/location";
 
 const progressLabels = {
   resolve_vehicle: "Đang kiểm tra phương tiện…",
@@ -61,7 +62,7 @@ export function useChatStream({ onCompleted } = {}) {
       apiRequest(`/chat/${id}/pending-approval`),
     ]);
     setConversationId(id);
-    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null,verifiedOffers:message.message_metadata?.verified_offers||[]})));
+    setMessages(conversation.messages.map((message) => ({...message,status:"completed",chargingScheduleId:message.message_metadata?.charging_schedule_id,stationIds:message.message_metadata?.station_ids||[],stationFocusId:message.message_metadata?.station_focus_id||null,mapPresentation:message.message_metadata?.map_presentation||null,verifiedOffers:message.message_metadata?.verified_offers||[]})));
     setPendingApproval(pending.approval);
   }, [abort]);
 
@@ -101,7 +102,7 @@ export function useChatStream({ onCompleted } = {}) {
           setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||"Hành động cần bạn xác nhận.",status:"completed"}:message));
         }
         if(event==="message_end"){
-          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null,verifiedOffers:data.verified_offers||[]}:message));
+          terminal=true; setMessages(current=>current.map(message=>message.id===`assistant-${localId}`?{...message,id:data.message_id||message.id,content:data.message||message.content,status:"completed",chargingScheduleId:data.charging_schedule_id,stationIds:data.station_ids||[],stationFocusId:data.station_focus_id||null,mapPresentation:data.map_presentation||null,verifiedOffers:data.verified_offers||[]}:message));
           setProgress(""); onCompleted?.(data);
         }
         if(event==="error"){terminal=true;throw new Error(data.message||"Luồng phản hồi gặp lỗi");}
@@ -135,9 +136,13 @@ export function useChatStream({ onCompleted } = {}) {
 
   const requestLocation = useCallback(() => new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(new Error("Trình duyệt không hỗ trợ định vị")); return; }
-    navigator.geolocation.getCurrentPosition(({coords,timestamp}) => {
-      const location={latitude:coords.latitude,longitude:coords.longitude,accuracy_m:coords.accuracy,observed_at:new Date(timestamp).toISOString()};
-      setCurrentLocation(location); setLocationPermissionDenied(false); resolve(location);
+    navigator.geolocation.getCurrentPosition((position) => {
+      const candidate=locationFromPosition(position);
+      setCurrentLocation((current) => {
+        const location=preferLocation(current,candidate);
+        resolve(location); return location;
+      });
+      setLocationPermissionDenied(false);
     }, reject, {enableHighAccuracy:true,maximumAge:30000,timeout:10000});
   }),[]);
   return {conversationId,messages,isStreaming,progress,streamError,pendingApproval,currentLocation,setCurrentLocation,locationPermissionDenied,setLocationPermissionDenied,preferredStationId,setPreferredStationId,maxSearchRadiusKm,setMaxSearchRadiusKm,selectedVehicleId,setSelectedVehicleId,requestLocation,send,decide,abort,selectConversation,appendAssistantMessage};

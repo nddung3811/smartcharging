@@ -194,6 +194,7 @@ class AgentState(TypedDict, total=False):
     schedule_result: Optional[dict[str, Any]]
     map_station_ids: list[str]
     map_station_focus_id: Optional[str]
+    map_presentation: Optional[str]
     verified_offers: list[dict[str, Any]]
 
     # Human-in-the-loop
@@ -263,6 +264,7 @@ WORKFLOW_RESET_GROUPS: dict[str, dict[str, Any]] = {
     "presentation": {
         "map_station_ids": [],
         "map_station_focus_id": None,
+        "map_presentation": None,
         "verified_offers": [],
     },
 }

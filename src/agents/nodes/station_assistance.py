@@ -172,6 +172,7 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
             "tool_result": stations_result,
             "map_station_ids": [station_id],
             "map_station_focus_id": station_id,
+            "map_presentation": "station",
             "selected_station_id": UUID(station_id),
             "missing_fields": [],
             "next_action": "end",

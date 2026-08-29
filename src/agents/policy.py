@@ -20,6 +20,7 @@ AgentToolName = Literal[
     "create_charging_request",
     "update_charging_request",
     "optimize_charging_request",
+    "select_verified_offer",
     "view_charging_schedule",
     "find_nearby_stations",
     "get_station_realtime",
@@ -49,6 +50,7 @@ class AgentToolArguments(BaseModel):
     charge_immediately: bool | None = None
     radius_km: Decimal | None = Field(default=None, gt=0, le=200)
     limit: int | None = Field(default=None, ge=1, le=10)
+    offer_ordinal: int | None = Field(default=None, ge=1, le=10)
     result_selection: StationResultSelection | None = None
     scope: Literal["current", "history"] | None = None
     action_type: Literal["reduce_power", "pause_charging", "stop_charging", "reschedule"] | None = None
@@ -62,7 +64,7 @@ class AgentDecision(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["tool_call", "clarification", "final_answer"]
+    kind: Literal["tool_call", "clarification", "final_answer", "out_of_scope"]
     tool_name: AgentToolName | None = None
     arguments: AgentToolArguments = Field(default_factory=AgentToolArguments)
     # Deterministic read workflows may legitimately return a multi-item
@@ -79,9 +81,11 @@ class AgentDecision(BaseModel):
         payload["arguments"] = payload.get("arguments") or {}
         if payload.get("kind") == "tool_call":
             payload["message"] = None
-        elif payload.get("kind") in {"clarification", "final_answer"}:
+        elif payload.get("kind") in {"clarification", "final_answer", "out_of_scope"}:
             payload["tool_name"] = None
             payload["arguments"] = {}
+            if payload.get("kind") == "out_of_scope":
+                payload["message"] = None
         return payload
 
     @model_validator(mode="after")
@@ -91,11 +95,13 @@ class AgentDecision(BaseModel):
                 raise ValueError("tool_call requires tool_name")
             if self.message is not None:
                 raise ValueError("tool_call must not carry a user-facing message")
-        else:
+        elif self.kind in {"clarification", "final_answer"}:
             if self.tool_name is not None:
                 raise ValueError("only tool_call may carry tool_name")
             if not self.message or not self.message.strip():
                 raise ValueError(f"{self.kind} requires a non-empty message")
+        elif self.tool_name is not None or self.message is not None:
+            raise ValueError("out_of_scope must not carry model-authored content")
         return self
 
 
@@ -115,6 +121,7 @@ _ALLOWED_ARGUMENTS: dict[str, frozenset[str]] = {
     ),
     "update_charging_request": frozenset({"charging_request_id", "target_soc", "departure_time"}),
     "optimize_charging_request": frozenset({"charging_request_id"}),
+    "select_verified_offer": frozenset({"offer_ordinal"}),
     "view_charging_schedule": frozenset({"charging_request_id", "charging_schedule_id", "scope"}),
     "find_nearby_stations": frozenset({"radius_km", "limit", "result_selection"}),
     "get_station_realtime": frozenset({"station_id", "station_query"}),

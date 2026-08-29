@@ -146,6 +146,7 @@ async def stream_chat_events(
                     ),
                     "station_ids": state.get("map_station_ids") or [],
                     "station_focus_id": state.get("map_station_focus_id"),
+                    "map_presentation": state.get("map_presentation"),
                     "verified_offers": state.get("verified_offers") or [],
                 },
             ),
@@ -163,6 +164,7 @@ async def stream_chat_events(
                 "charging_schedule_id": _stringify(state.get("charging_schedule_id")),
                 "station_ids": state.get("map_station_ids") or [],
                 "station_focus_id": state.get("map_station_focus_id"),
+                "map_presentation": state.get("map_presentation"),
                 "verified_offers": state.get("verified_offers") or [],
             },
         )

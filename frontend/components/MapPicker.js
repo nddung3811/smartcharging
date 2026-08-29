@@ -6,6 +6,20 @@ import { validCoordinate } from "@/lib/map";
 
 // Neutral Vietnam overview until the browser returns a real position.
 const DEFAULT_CENTER = [108.2772, 14.0583];
+const CURRENT_LOCATION_RADIUS_KM = 2;
+
+function fitCurrentLocation(map, latitude, longitude) {
+  const latitudeDelta = CURRENT_LOCATION_RADIUS_KM / 110.574;
+  const longitudeScale = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  const longitudeDelta = CURRENT_LOCATION_RADIUS_KM / (111.32 * longitudeScale);
+  map.fitBounds(
+    [
+      [longitude - longitudeDelta, latitude - latitudeDelta],
+      [longitude + longitudeDelta, latitude + latitudeDelta],
+    ],
+    { padding: 48, duration: 500 },
+  );
+}
 
 export function MapPicker({
   latitude,
@@ -33,9 +47,11 @@ export function MapPicker({
   const editableRef = useRef(editable);
   const selectedMarkerRef = useRef(null);
   const stationMarkersRef = useRef([]);
+  const viewportIntentRef = useRef("automatic");
   const [error, setError] = useState("");
   const [mapReady, setMapReady] = useState(false);
   const highlightedKey = highlightedStationIds.join(",");
+  const previousFocusRef = useRef({ highlightedKey, selectedStationId });
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -91,6 +107,8 @@ export function MapPicker({
     if (!map || !mapReady) return;
     stationMarkersRef.current.forEach((marker) => marker.remove());
     const highlighted = new Set(highlightedKey ? highlightedKey.split(",") : []);
+    const focused = new Set(highlighted);
+    if (selectedStationId) focused.add(String(selectedStationId));
     stationMarkersRef.current = stations.map((station) => {
       const element = document.createElement("button");
       element.type = "button";
@@ -106,6 +124,7 @@ export function MapPicker({
       element.innerHTML = `<img class="station-marker-image" src="${markerAsset}" alt="" draggable="false">`;
       element.addEventListener("click", (event) => {
         event.stopPropagation();
+        viewportIntentRef.current = "station";
         onStationSelectRef.current?.(station);
       });
       return new mapboxgl.Marker({
@@ -116,12 +135,16 @@ export function MapPicker({
         .setLngLat([Number(station.longitude), Number(station.latitude)])
         .addTo(map);
     });
-    if (highlighted.size) {
+    const focusChanged = previousFocusRef.current.highlightedKey !== highlightedKey
+      || String(previousFocusRef.current.selectedStationId || "") !== String(selectedStationId || "");
+    previousFocusRef.current = { highlightedKey, selectedStationId };
+    if (focusChanged) viewportIntentRef.current = "station";
+    if (focusChanged && focused.size && viewportIntentRef.current !== "location") {
       const bounds = new mapboxgl.LngLatBounds();
       const userCoordinate = validCoordinate(latitude, longitude);
       if (userCoordinate) bounds.extend([userCoordinate.lon, userCoordinate.lat]);
       stations
-        .filter((station) => highlighted.has(String(station.id)))
+        .filter((station) => focused.has(String(station.id)))
         .forEach((station) => {
           const lat = Number(station.latitude);
           const lon = Number(station.longitude);
@@ -162,10 +185,10 @@ export function MapPicker({
       selectedMarkerRef.current = new mapboxgl.Marker({ color: "#c8f55a" })
         .setLngLat([lon, lat])
         .addTo(map);
+      selectedMarkerRef.current.getElement().classList.add("mapbox-current-location-marker");
     } else {
       selectedMarkerRef.current.setLngLat([lon, lat]);
     }
-    map.easeTo({ center: [lon, lat], duration: 350 });
   }, [latitude, longitude, mapReady]);
 
   useEffect(() => {
@@ -195,7 +218,9 @@ export function MapPicker({
         map.addLayer({ id: "resident-route", type: "line", source: "resident-route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#166534", "line-width": 5, "line-opacity": 0.82 } });
         const bounds = new mapboxgl.LngLatBounds();
         payload.routes[0].geometry.coordinates.forEach((point) => bounds.extend(point));
-        map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+        if (viewportIntentRef.current !== "location") {
+          map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+        }
       } catch (routeError) {
         if (routeError.name !== "AbortError") setError("Chưa thể hiển thị đường đi. Thông tin khoảng cách của hệ thống vẫn được giữ nguyên.");
       }
@@ -213,7 +238,11 @@ export function MapPicker({
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         setError("");
-        onChangeRef.current?.({ lat: coords.latitude, lon: coords.longitude });
+        viewportIntentRef.current = "location";
+        onChangeRef.current?.({ lat: coords.latitude, lon: coords.longitude, accuracy_m: coords.accuracy });
+        if (mapRef.current) {
+          fitCurrentLocation(mapRef.current, coords.latitude, coords.longitude);
+        }
       },
       (locationError) => setError(locationError.message),
       { enableHighAccuracy: true, maximumAge: 30_000, timeout: 10_000 },

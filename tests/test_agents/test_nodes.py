@@ -43,14 +43,17 @@ async def test_charge_extraction_reads_only_latest_user_message(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_explicit_soc_range_overrides_stale_or_incomplete_extraction(
+async def test_structured_soc_extraction_is_authoritative_without_keyword_override(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
         nodes,
         "_structured",
         AsyncMock(
-            return_value=nodes.ChargingRequestExtraction(target_soc=70)
+            return_value=nodes.ChargingRequestExtraction(
+                current_soc=50,
+                target_soc=70,
+            )
         ),
     )
 
@@ -130,9 +133,7 @@ async def test_context_station_query_is_not_resolved_as_literal_name(
             )
         ),
     )
-    station_tool = AsyncMock(
-        side_effect=AssertionError("must use the station stored in graph state")
-    )
+    station_tool = AsyncMock(side_effect=AssertionError("must use the station stored in graph state"))
     monkeypatch.setattr(
         nodes,
         "get_realtime_station_information",
@@ -291,15 +292,13 @@ async def test_plain_soc_pair_does_not_imply_immediate_charging(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_single_soc_answer_fills_only_the_field_currently_missing(
+async def test_structured_single_soc_answer_fills_the_field_currently_missing(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
         nodes,
         "_structured",
-        AsyncMock(
-            return_value=nodes.ChargingRequestExtraction(current_soc=50)
-        ),
+        AsyncMock(return_value=nodes.ChargingRequestExtraction(target_soc=50)),
     )
 
     result = await nodes.extract_charging_request_node(
@@ -369,6 +368,31 @@ async def test_validation_rejects_target_not_above_current_soc() -> None:
 
 
 @pytest.mark.asyncio
+async def test_validation_explains_when_vehicle_is_already_fully_charged() -> None:
+    result = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "current_location": {"latitude": 21.0, "longitude": 105.8},
+            "extracted_data": {
+                "current_soc": 100,
+                "target_soc": 100,
+                "charge_immediately": True,
+            },
+        }
+    )
+
+    assert result["missing_fields"] == ["target_soc"]
+    assert "target_soc" not in result["extracted_data"]
+    assert "đã đầy pin 100%" in result["validation_message"]
+    assert "Bạn muốn sạc lên bao nhiêu phần trăm?" not in result["validation_message"]
+    assert result["next_action"] == "ask_missing_information"
+
+    response = await nodes.ask_missing_information_node(result)
+    assert "đã đầy pin 100%" in response["messages"][0].content
+    assert "Bạn muốn sạc lên bao nhiêu phần trăm?" not in response["messages"][0].content
+
+
+@pytest.mark.asyncio
 async def test_get_schedule_propagates_request_id_for_follow_up_actions(
     monkeypatch,
 ) -> None:
@@ -408,13 +432,13 @@ async def test_cancel_active_request_requires_approval_before_stopping(
         return_value={
             "ok": True,
             "data": [
-                    {
-                        "id": str(session_id),
-                        "request_id": str(request_id),
-                        "schedule_id": str(uuid.uuid4()),
-                        "status": "charging",
-                        "current_power_kw": "7.5",
-                    }
+                {
+                    "id": str(session_id),
+                    "request_id": str(request_id),
+                    "schedule_id": str(uuid.uuid4()),
+                    "status": "charging",
+                    "current_power_kw": "7.5",
+                }
             ],
         }
     )
@@ -438,9 +462,7 @@ async def test_cancel_active_request_requires_approval_before_stopping(
 async def test_cancel_starting_reservation_does_not_require_approval(monkeypatch) -> None:
     request_id = uuid.uuid4()
     session_id = uuid.uuid4()
-    cancel_tool = AsyncMock(
-        return_value={"ok": True, "data": {"id": str(request_id), "status": "cancelled"}}
-    )
+    cancel_tool = AsyncMock(return_value={"ok": True, "data": {"id": str(request_id), "status": "cancelled"}})
     monkeypatch.setattr(
         nodes,
         "get_active_charging_session",
@@ -460,9 +482,7 @@ async def test_cancel_starting_reservation_does_not_require_approval(monkeypatch
             )
         ),
     )
-    monkeypatch.setattr(
-        nodes, "cancel_charging_request", SimpleNamespace(ainvoke=cancel_tool)
-    )
+    monkeypatch.setattr(nodes, "cancel_charging_request", SimpleNamespace(ainvoke=cancel_tool))
 
     result = await nodes.cancel_charging_request_node(
         {"user_id": uuid.uuid4(), "charging_request_id": request_id},
@@ -630,11 +650,10 @@ async def test_find_nearest_station_returns_and_focuses_only_first_result(monkey
 
     assert result["map_station_ids"] == [str(nearest_id)]
     assert result["map_station_focus_id"] == str(nearest_id)
+    assert result["map_presentation"] == "recommendations"
     assert result["selected_station_id"] == nearest_id
     assert result["tool_result"]["data"]["stations"] == [stations[0]]
-    assert result["messages"][0].content.startswith(
-        "Trạm sạc gần nhất theo quãng đường lái xe là Trạm Gần"
-    )
+    assert result["messages"][0].content.startswith("Trạm sạc gần nhất theo quãng đường lái xe là Trạm Gần")
     assert "Trạm Xa" not in result["messages"][0].content
 
 
@@ -698,11 +717,10 @@ async def test_find_two_nearest_stations_returns_exact_cardinality(monkeypatch) 
 
     assert result["map_station_ids"] == [str(first_id), str(second_id)]
     assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] == "recommendations"
     assert result["selected_station_id"] is None
     assert result["tool_result"]["data"]["stations"] == stations
-    assert result["messages"][0].content.startswith(
-        "2 trạm sạc gần nhất, xếp theo quãng đường lái xe"
-    )
+    assert result["messages"][0].content.startswith("2 trạm sạc gần nhất, xếp theo quãng đường lái xe")
     assert "Trạm Một" in result["messages"][0].content
     assert "Trạm Hai" in result["messages"][0].content
 
@@ -918,9 +936,7 @@ async def test_typed_location_is_geocoded_and_confirmed_once(monkeypatch) -> Non
         {
             "messages": [nodes.HumanMessage(content="Đúng rồi")],
             "missing_fields": ["location_confirmation"],
-            "pending_location_confirmation": proposed[
-                "pending_location_confirmation"
-            ],
+            "pending_location_confirmation": proposed["pending_location_confirmation"],
         }
     )
 
@@ -1031,9 +1047,7 @@ async def test_station_realtime_returns_focus_for_map(monkeypatch) -> None:
     monkeypatch.setattr(
         nodes,
         "_structured",
-        AsyncMock(
-            return_value=nodes.StationInformationExtraction(station_query="Hồ Gươm")
-        ),
+        AsyncMock(return_value=nodes.StationInformationExtraction(station_query="Hồ Gươm")),
     )
 
     result = await nodes.get_station_realtime_node(
@@ -1042,6 +1056,7 @@ async def test_station_realtime_returns_focus_for_map(monkeypatch) -> None:
     )
 
     assert result["map_station_focus_id"] == str(station_id)
+    assert result["map_presentation"] == "station"
     assert result["map_station_ids"] == [str(station_id)]
     assert "preferred_station_id" not in result
     assert result["selected_station_id"] == station_id
@@ -1070,11 +1085,7 @@ async def test_station_realtime_clarification_clears_stale_map_selection(
     monkeypatch.setattr(
         nodes,
         "_structured",
-        AsyncMock(
-            return_value=nodes.StationInformationExtraction(
-                station_query="thăng long"
-            )
-        ),
+        AsyncMock(return_value=nodes.StationInformationExtraction(station_query="thăng long")),
     )
 
     result = await nodes.get_station_realtime_node(
@@ -1213,16 +1224,12 @@ async def test_explain_schedule_reports_backend_total_without_hourly_breakdown()
         }
     )
 
-    assert result["messages"][0].content == (
-        "Xe hiện đang sạc với SoC 68%, công suất 22 kW, tổng tạm tính 54.784 VNĐ."
-    )
+    assert result["messages"][0].content == ("Xe hiện đang sạc với SoC 68%, công suất 22 kW, tổng tạm tính 54.784 VNĐ.")
 
 
 @pytest.mark.asyncio
 async def test_explain_urgent_schedule_tells_resident_to_leave_now(monkeypatch) -> None:
-    llm = SimpleNamespace(
-        ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất."))
-    )
+    llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất.")))
     monkeypatch.setattr(nodes, "_llm", lambda config: llm)
 
     result = await nodes.explain_schedule_node(
@@ -1252,9 +1259,7 @@ async def test_explain_urgent_schedule_tells_resident_to_leave_now(monkeypatch) 
 
 @pytest.mark.asyncio
 async def test_explain_recommendation_displays_per_connector_power(monkeypatch) -> None:
-    llm = SimpleNamespace(
-        ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất."))
-    )
+    llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content="Lịch sạc đã được đề xuất.")))
     monkeypatch.setattr(nodes, "_llm", lambda config: llm)
 
     result = await nodes.explain_schedule_node(
@@ -1649,17 +1654,13 @@ async def test_cancel_without_stale_state_resolves_single_current_request(
 @pytest.mark.asyncio
 async def test_update_request_mutates_same_id_then_reoptimizes(monkeypatch) -> None:
     request_id = uuid.uuid4()
-    update_tool = AsyncMock(
-        return_value={"ok": True, "data": {"id": str(request_id), "status": "waiting"}}
-    )
+    update_tool = AsyncMock(return_value={"ok": True, "data": {"id": str(request_id), "status": "waiting"}})
     monkeypatch.setattr(
         nodes,
         "get_active_charging_session",
         SimpleNamespace(ainvoke=AsyncMock(return_value={"ok": True, "data": []})),
     )
-    monkeypatch.setattr(
-        nodes, "update_charging_request", SimpleNamespace(ainvoke=update_tool)
-    )
+    monkeypatch.setattr(nodes, "update_charging_request", SimpleNamespace(ainvoke=update_tool))
 
     result = await nodes.update_charging_request_node(
         {
@@ -1729,13 +1730,13 @@ async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> Non
             )
         ),
     )
-    optimize_tool = AsyncMock(return_value={
-        "ok": True,
-        "data": {"offers": [{"id": str(offer_id), "station_id": str(uuid.uuid4())}]},
-    })
-    monkeypatch.setattr(
-        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
+    optimize_tool = AsyncMock(
+        return_value={
+            "ok": True,
+            "data": {"offers": [{"id": str(offer_id), "station_id": str(uuid.uuid4())}]},
+        }
     )
+    monkeypatch.setattr(nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool))
 
     result = await nodes.optimize_charging_request_node(
         {
@@ -1747,6 +1748,40 @@ async def test_direct_optimize_resolves_single_owned_request(monkeypatch) -> Non
 
     assert result["charging_request_id"] == request_id
     assert result["verified_offers"][0]["id"] == str(offer_id)
+    assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] == "recommendations"
+
+
+@pytest.mark.asyncio
+async def test_select_verified_offer_focuses_station_and_opens_directions() -> None:
+    first_station_id = uuid.uuid4()
+    selected_station_id = uuid.uuid4()
+    offers = [
+        {"id": str(uuid.uuid4()), "station_id": str(first_station_id), "station_name": "Trạm 1"},
+        {
+            "id": str(uuid.uuid4()),
+            "station_id": str(selected_station_id),
+            "station_name": "Trạm 2",
+        },
+    ]
+
+    result = await nodes.select_verified_offer_node(
+        {
+            "agent_decision": {
+                "kind": "tool_call",
+                "tool_name": "select_verified_offer",
+                "arguments": {"offer_ordinal": 2},
+            },
+            "planned_tool_arguments": {"offer_ordinal": 2},
+            "verified_offers": offers,
+        }
+    )
+
+    assert result["map_station_ids"] == [str(selected_station_id)]
+    assert result["map_station_focus_id"] == str(selected_station_id)
+    assert result["map_presentation"] == "directions"
+    assert result["verified_offers"] == [offers[1]]
+    assert "Trạm 2" in result["messages"][0].content
 
 
 @pytest.mark.asyncio
@@ -1817,14 +1852,10 @@ async def test_direct_optimize_deduplicates_requests_for_same_vehicle(
     monkeypatch.setattr(
         nodes,
         "list_updatable_charging_requests",
-        SimpleNamespace(
-            ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})
-        ),
+        SimpleNamespace(ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})),
     )
     optimize_tool = AsyncMock(return_value={"ok": True, "data": {"offers": []}})
-    monkeypatch.setattr(
-        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
-    )
+    monkeypatch.setattr(nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool))
 
     result = await nodes.optimize_charging_request_node(
         {
@@ -1839,7 +1870,7 @@ async def test_direct_optimize_deduplicates_requests_for_same_vehicle(
 
 
 @pytest.mark.asyncio
-async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
+async def test_optimize_vehicle_choice_accepts_number_without_keyword_alias(
     monkeypatch,
 ) -> None:
     first_request_id = uuid.uuid4()
@@ -1863,19 +1894,15 @@ async def test_optimize_vehicle_choice_accepts_number_and_model_alias(
     monkeypatch.setattr(
         nodes,
         "list_updatable_charging_requests",
-        SimpleNamespace(
-            ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})
-        ),
+        SimpleNamespace(ainvoke=AsyncMock(return_value={"ok": True, "data": candidates})),
     )
     optimize_tool = AsyncMock(return_value={"ok": True, "data": {"offers": []}})
-    monkeypatch.setattr(
-        nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool)
-    )
+    monkeypatch.setattr(nodes, "recommend_verified_charging_request", SimpleNamespace(ainvoke=optimize_tool))
 
     result = await nodes.optimize_charging_request_node(
         {
             "user_id": uuid.uuid4(),
-            "messages": [nodes.HumanMessage(content="VF7")],
+            "messages": [nodes.HumanMessage(content="2")],
         },
         {"configurable": {"db": object()}},
     )
@@ -1895,9 +1922,7 @@ async def test_error_handler_never_exposes_optimizer_english(
     code: str,
     expected: str,
 ) -> None:
-    result = await nodes.handle_error_node(
-        {"error_code": code, "error_message": "backend wording may change"}
-    )
+    result = await nodes.handle_error_node({"error_code": code, "error_message": "backend wording may change"})
 
     assert expected in result["messages"][0].content
     assert "backend wording may change" not in result["messages"][0].content
@@ -1907,9 +1932,7 @@ async def test_error_handler_never_exposes_optimizer_english(
 async def test_error_handler_describes_unresolved_verification_as_retryable() -> None:
     detail = "No solver-verified charging offer: NO_VERIFIED_FEASIBLE_OFFER"
 
-    result = await nodes.handle_error_node(
-        {"error_code": "verification_unresolved", "error_message": detail}
-    )
+    result = await nodes.handle_error_node({"error_code": "verification_unresolved", "error_message": detail})
 
     assert "chưa kịp xác minh" in result["messages"][0].content
     assert detail not in result["messages"][0].content
@@ -1924,9 +1947,7 @@ async def test_error_handler_describes_unresolved_verification_as_retryable() ->
         ("revalidation_required", "không còn vượt qua bước tái kiểm tra"),
     ],
 )
-async def test_error_handler_preserves_decision_verdict_semantics(
-    code: str, expected: str
-) -> None:
+async def test_error_handler_preserves_decision_verdict_semantics(code: str, expected: str) -> None:
     result = await nodes.handle_error_node({"error_code": code})
 
     assert expected in result["messages"][0].content

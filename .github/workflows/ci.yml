@@ -23,7 +23,8 @@ jobs:
       APP_ENV: testing
       APP_DEBUG: "false"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ev_charging_test
-      OPENAI_API_KEY: test-key
+      LLM_PROVIDER: deepseek
+      DEEPSEEK_API_KEY: test-key
       MAPBOX_API_KEY: pk.test-token
       JWT_SECRET_KEY: test-only-secret-that-is-long-enough
 
