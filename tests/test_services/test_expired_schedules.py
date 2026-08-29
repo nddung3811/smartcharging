@@ -53,7 +53,7 @@ async def test_expire_missed_schedule_releases_stale_request() -> None:
     )
     notification = create_once.await_args.args[0]
     assert notification.payload["event"] == "reservation_no_show"
-    assert notification.payload["release_reason"] == "no_show"
+    assert notification.payload["facts"]["release_reason"] == "no_show"
 
 
 @pytest.mark.asyncio

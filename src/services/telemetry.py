@@ -24,10 +24,10 @@ from src.repositories.telemetry import (
 from src.schemas.charger_telemetry import ChargerTelemetryCreate
 from src.schemas.charging_session import SessionTickRequest
 from src.schemas.grid import GridTelemetryCreate
-from src.schemas.notification import NotificationCreate
 from src.services.base import BusinessRuleError, ConflictError, ResourceNotFoundError, transaction
 from src.services.charging_session import ChargingSessionService
 from src.services.notification import NotificationService
+from src.services.notification_rendering import NotificationFactBundle
 
 logger = logging.getLogger(__name__)
 
@@ -254,28 +254,29 @@ class TelemetryService:
             if offer_payload
             else "Trụ đang sạc gặp sự cố. Chưa thể xác minh trạm thay thế; hệ thống sẽ giữ yêu cầu ở trạng thái chờ."
         )
-        await NotificationService(self.session).create_once(
-            NotificationCreate(
-                user_id=actor.id,
+        await NotificationService(self.session).create_from_facts(
+            user_id=actor.id,
+            bundle=NotificationFactBundle(
+                event="verified_charger_fault_reroute",
+                entity_key="charging_session_id",
+                entity_id=str(active.id),
                 notification_type=NotificationType.CHARGER_FAULT,
                 title="Cần chuyển trạm sạc",
-                content=content,
-                payload={
-                    "event": "verified_charger_fault_reroute",
-                    "charging_session_id": str(active.id),
+                fallback_content=content,
+                facts={
+                    "decision_verdict": decision_verdict,
+                    "decision_reason": decision_reason,
+                    "verified_offer_count": len(offer_payload),
+                },
+                evidence={
                     "charging_request_id": str(request.id),
                     "faulted_charger_id": str(charger_id),
                     "occurred_at": occurred_at.isoformat(),
-                    "decision_verdict": decision_verdict,
-                    "decision_reason": decision_reason,
                     "requires_fresh_acceptance": True,
                     "authority": "telemetry_and_verified_m3_m4",
                     "verified_offers": offer_payload,
                 },
             ),
-            event="verified_charger_fault_reroute",
-            entity_key="charging_session_id",
-            entity_id=str(active.id),
         )
 
     async def ingest_grid(self, payload: GridTelemetryCreate) -> GridTelemetry:

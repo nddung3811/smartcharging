@@ -39,6 +39,7 @@ from src.services.base import (
 )
 from src.services.billing import BillingService
 from src.services.notification import NotificationService
+from src.services.notification_rendering import NotificationFactBundle
 
 logger = logging.getLogger(__name__)
 
@@ -171,24 +172,21 @@ class ChargingSessionService:
                 ChargingRequestStatus.WAITING,
             }:
                 await self.requests.update_status(request, ChargingRequestStatus.WAITING)
-                await NotificationService(self.session).create_once(
-                    NotificationCreate(
-                        user_id=request.user_id,
+                await NotificationService(self.session).create_from_facts(
+                    user_id=request.user_id,
+                    bundle=NotificationFactBundle(
+                        event="reservation_no_show",
+                        entity_key="schedule_id",
+                        entity_id=str(schedule.id),
                         notification_type=NotificationType.SCHEDULE_CHANGED,
                         title="Đã giải phóng lịch giữ chỗ",
-                        content=(
+                        fallback_content=(
                             "Bạn chưa check-in trước khi hết thời gian giữ chỗ. "
-                            "Lịch đã được giải phóng; yêu cầu vẫn được giữ để bạn chủ động tìm phương án mới."
+                            "Lịch đã được giải phóng; bạn có thể chủ động tìm phương án mới."
                         ),
-                        payload={
-                            "event": "reservation_no_show",
-                            "schedule_id": str(schedule.id),
-                            "release_reason": "no_show",
-                        },
+                        facts={"release_reason": "no_show"},
+                        evidence={"schedule_id": str(schedule.id)},
                     ),
-                    event="reservation_no_show",
-                    entity_key="schedule_id",
-                    entity_id=str(schedule.id),
                 )
         return len(schedules)
 
@@ -650,41 +648,37 @@ class ChargingSessionService:
             )
             await self.vehicles.update(vehicle, {"current_soc": updated.current_soc})
             if target_reached:
-                await NotificationService(self.session).create(
-                    NotificationCreate(
-                        user_id=vehicle.user_id,
+                await NotificationService(self.session).create_from_facts(
+                    user_id=vehicle.user_id,
+                    bundle=NotificationFactBundle(
+                        event="target_soc_reached",
+                        entity_key="session_id",
+                        entity_id=str(updated.id),
                         notification_type=NotificationType.CHARGING_COMPLETED,
                         title="Xe đã đạt mức pin yêu cầu",
-                        content=(
-                            f"Xe đã đạt {updated.target_soc}% pin và vẫn tiếp tục "
-                            "sạc đến 100% hoặc cho đến khi được rút khỏi trụ."
+                        fallback_content=(
+                            f"Xe đã đạt {updated.target_soc}% pin và vẫn tiếp tục sạc đến 100% "
+                            "hoặc cho đến khi được rút khỏi trụ."
                         ),
-                        payload={
-                            "event": "target_soc_reached",
-                            "session_id": str(updated.id),
-                            "target_soc": str(updated.target_soc),
-                            "current_soc": str(updated.current_soc),
-                        },
-                    )
+                        facts={"target_soc": str(updated.target_soc), "current_soc": str(updated.current_soc)},
+                        evidence={"session_id": str(updated.id)},
+                    ),
                 )
             if finished:
-                await NotificationService(self.session).create_once(
-                    NotificationCreate(
-                        user_id=vehicle.user_id,
+                await NotificationService(self.session).create_from_facts(
+                    user_id=vehicle.user_id,
+                    bundle=NotificationFactBundle(
+                        event="battery_full",
+                        entity_key="session_id",
+                        entity_id=str(updated.id),
                         notification_type=NotificationType.CHARGING_COMPLETED,
                         title="Pin xe đã đầy 100%",
-                        content=(
-                            "Phiên sạc đã dừng cấp điện. Vui lòng rút đầu nối; "
-                            "phí giữ trụ bắt đầu được tính sau 10 phút miễn phí."
+                        fallback_content=(
+                            "Phiên sạc đã dừng cấp điện. Vui lòng rút đầu nối để trả trụ."
                         ),
-                        payload={
-                            "event": "battery_full",
-                            "session_id": str(updated.id),
-                        },
+                        facts={"current_soc": "100"},
+                        evidence={"session_id": str(updated.id)},
                     ),
-                    event="battery_full",
-                    entity_key="session_id",
-                    entity_id=str(updated.id),
                 )
             await self.connectors.update(
                 connector,
