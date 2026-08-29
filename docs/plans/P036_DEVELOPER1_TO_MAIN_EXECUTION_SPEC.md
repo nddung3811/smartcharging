@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M12_IN_PROGRESS — BROWSER_E2E_GATE_PENDING`
+`M12_COMPLETED — M13_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -599,7 +599,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M12 — Driver/Operator UX parity
 
-**Trạng thái:** `IN_PROGRESS`
+**Trạng thái:** `COMPLETED`
 
 - Port từng interaction đã audit: overlay, compact cards, detail modal, directions và Vietnamese formatting.
 - Operator có queue/load/run/event views mang ý nghĩa nghiệp vụ.
@@ -763,6 +763,8 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-022 | 2026-08-29 | `ChargingSchedule` tiếp tục là reservation source of truth và giữ immutable `arrival_due_at`/`hold_until` cùng release audit; session chờ chỉ là durable execution projection, không được tự ghi `plugged_at` hoặc chiếm connector trước check-in thật | Accept cần giữ lịch sử/reload được nhưng no-show phải dựa trên hold policy, không dựa vào việc session row có tồn tại; tránh tạo reservation table hoặc physical-state giả | ACTIVE |
 | D-023 | 2026-08-29 | `OptimizationRun` là immutable audit/evidence record cho một lần gọi verified recommendation; `VerifiedOffer` liên kết run nhưng engine M3 và `VerifiedOffer` vẫn là source of truth cho feasibility/offer | Cần giải thích input, snapshot, solver outcome và KPI mà không dựng optimizer thứ hai hoặc để frontend tự suy luận utilization | ACTIVE |
 | D-024 | 2026-08-29 | Notification mutation nhận fact/evidence bundle từ domain; optional LLM chỉ được render lại khi bảo toàn literal facts, nếu không deterministic fallback | Ngăn LLM tạo thời gian, giá, nguyên nhân hoặc state không có evidence; dedupe vẫn thuộc persistence service | ACTIVE |
+| D-025 | 2026-08-29 | `OptimizationRun` chỉ được đánh dấu `succeeded` trong cùng transaction với `VerifiedOffer`; failure audit dùng transaction độc lập sau rollback | Ngăn audit báo thành công khi offer rollback, vẫn giữ evidence cho infeasible/unresolved/failure | ACTIVE |
+| D-026 | 2026-08-29 | Thay phần free-form rendering của D-024 bằng template selection giới hạn; backend sở hữu toàn bộ title/content/fact interpolation, provider chỉ chọn presentation hợp lệ | Literal-presence không chứng minh absence của claim mới; contract mới loại bỏ khả năng LLM thêm giá, ETA, ưu đãi, trạm, nguyên nhân hoặc action | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -808,6 +810,11 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-031 | Charger telemetry chỉ có `measured_at`/raw payload, chưa có source event identity/received time; ingest luôn cập nhật charger trước khi xét ordering và session tick rollback observation khi meter regression | Retry có thể lặp transition, event cũ làm lùi fault/recovery/current power, observation không hợp lệ mất audit | M7 | RESOLVED — D-021, migration `f03600000009` |
 | W-032 | Fresh PostgreSQL 16 migration thất bại tại `f03600000005` vì `e9b1c3d5f7a9` thêm enum `station_status.busy` nhưng giá trị mới bị dùng trong cùng outer Alembic transaction | Release-candidate fresh schema không thể tạo dù database đã migrate từng giai đoạn có thể không gặp lỗi | M8 closeout | RESOLVED — enum DDL dùng Alembic autocommit block; fresh PostgreSQL 16 pass |
 | W-033 | Alembic offline SQL trên Windows console mặc định `cp1252` không xuất được literal tiếng Việt từ migration legacy | Offline gate fail do output encoding dù online PostgreSQL migration hợp lệ | M8 closeout | RESOLVED_OPERATIONALLY — chạy gate với `PYTHONUTF8=1`; không sửa literal migration lịch sử |
+| W-034 | M11 normalizer có thể lấy số model/SoC/kWh đứng trước biểu thức thời gian làm giờ | Deadline sai nhưng có vẻ hợp lệ | M11 review | RESOLVED — structured time grammar, regression và node test |
+| W-035 | M10 renderer chỉ kiểm tra literal fact xuất hiện, không thể phát hiện claim nghiệp vụ được LLM thêm vào | Notification có thể bịa ưu đãi/nguyên nhân/hành động | M10 review | RESOLVED — LLM chỉ chọn backend template; không trả content tự do |
+| W-036 | M9 finish durable `succeeded` trước commit transaction offer | Audit có thể báo thành công khi `VerifiedOffer` rollback | M9 review | RESOLVED — success finish dùng business transaction, failure giữ durable audit |
+| W-037 | Password input và nút visibility cùng trong `label` | Accessible name của input bị mơ hồ, Playwright không chọn được duy nhất | M12 review | RESOLVED — markup tách label/input, E2E xác nhận một control được `getByLabel("Mật khẩu")` chọn |
+| W-038 | `ruff check src tests migrations scripts` chạm migration/script lịch sử có 28 lỗi style/import từ trước M9–M12 | Full-repository Ruff không phản ánh chất lượng thay đổi M9–M12 và sẽ buộc sửa lịch sử ngoài scope | M12 closeout | OPEN — `ruff check src tests` pass; nợ lịch sử để xử lý trong maintenance riêng |
 
 ---
 
@@ -1055,7 +1062,7 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 
 - Base commit: `baf7c5a`.
 - Implementation: `NotificationFactBundle` carries event, entity identity, facts and evidence. `NotificationService.create_from_facts()` preserves existing recipient/event/entity deduplication and persists the fact bundle with renderer provenance. Hold-expiring notifications now use this boundary.
-- Rendering: optional copy provider receives only the fact bundle; output is accepted only when it preserves every supplied fact literal. Provider failure, missing fact, or invented copy falls back to deterministic Vietnamese content. The renderer has no database/session/mutation capability.
+- Rendering: optional copy provider chỉ chọn template backend-owned (`default`/`brief`); backend tự interpolate toàn bộ facts vào Vietnamese fallback. Provider failure hoặc template không hợp lệ đều fallback, nên provider không thể thêm giá/ETA/trạm/ưu đãi/nguyên nhân/hành động. Renderer không có database/session/mutation capability.
 - Decision: D-024.
 - Test: notification/M8/telemetry focused `11 passed, 2 skipped` (isolated PostgreSQL), 1 Torch/NumPy baseline warning; changed-scope Ruff passed.
 - Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M11.
@@ -1075,6 +1082,16 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Implementation: Operator now shows backend-owned recent optimization-run KPI/evidence without polling it every five seconds. Driver charging history no longer fetches full `/stations`; it lazy-loads only the distinct station IDs referenced by the user’s sessions/history. This preserves equipment labels while avoiding a full network payload.
 - Test: focused frontend Vitest `10 passed`; ESLint pass. Existing M6 Playwright fixture covers desktop/mobile viewport, rapid pan, cluster, lazy detail, recommendation reload/highlight and provider failure. This M12 change is covered by static bounded-fetch assertions; full release E2E is deferred to the single closeout gate.
 - Closeout local: backend full `687 passed, 6 skipped, 1 warning`; frontend full `23 passed`, ESLint và production build pass; Ruff, offline Alembic và diff check pass. Browser E2E đa-project bị terminal giới hạn 30 giây trước khi có exit tổng (case desktop đầu đã pass), nên giữ `IN_PROGRESS` và không chuyển M13 cho đến khi desktop/mobile E2E hoàn tất có kết quả.
+
+### 2026-08-29 — Review closeout M9–M12
+
+- Base review là `d557b9b`; M10 và M11 được mở lại ở trạng thái partial để xử lý W-034/W-035, rồi chỉ đóng lại sau focused regression. M9, M10, M11 và M12 không tạo optimizer/domain/API source of truth thứ hai.
+- M9 (W-036/D-025): `OptimizationRun.succeeded` hiện được cập nhật qua business session cùng lúc với `VerifiedOffer`; outer transaction rollback không thể để lại run thành công giả. Failure/infeasible audit vẫn dùng durable transaction độc lập. Focused M9/M10/M11/M8 regression: `21 passed, 2 skipped, 1 warning`.
+- M10 (W-035): provider không còn trả free-form notification copy; chỉ chọn `default` hoặc `brief` từ copy backend-owned. Regression provider cố thêm “miễn phí sạc” bị fallback. Reservation reminder, hold-expiry/no-show, target reached/full và charger fault/reroute đều đi qua fact/evidence boundary; dedupe persistence giữ nguyên.
+- M11 (W-034): structured Vietnamese time grammar chỉ nhận số đứng trong cụm giờ (`5h`, `5 giờ`, `5 rưỡi`) và giữ Asia/Ho_Chi_Minh. Regression bảo vệ số model, SoC, kWh và giờ quá khứ hôm nay; node multi-turn test xác nhận deadline 17:30.
+- M12 (W-037): `PasswordField` tách `label`/`input` bằng `htmlFor`/`id`; nút visibility có accessible name riêng không chứa “Mật khẩu”. E2E kiểm tra `getByLabel("Mật khẩu", { exact: true })` có đúng một control và scope alert nghiệp vụ, không đụng route announcer của Next.js. Playwright `desktop-chromium` + `mobile-chromium`: `10 passed (39.1s)` với fresh CI dev server.
+- Final gate: backend `694 passed, 6 skipped, 1 warning`; frontend Vitest `23 passed`; ESLint và Next.js production build pass; `ruff check src tests` pass; Alembic một head `f03600000011` và `upgrade head --sql` pass với `PYTHONUTF8=1`; `git diff --check` pass. Full Ruff bao gồm `migrations scripts` vẫn có 28 style/import lỗi lịch sử (W-038), không sửa ngoài scope.
+- Trạng thái cuối: `M12_COMPLETED — M13_READY`. Chưa bắt đầu M13, không push/merge/deploy/AWS và không chạy migration trên database người dùng.
 
 ---
 
