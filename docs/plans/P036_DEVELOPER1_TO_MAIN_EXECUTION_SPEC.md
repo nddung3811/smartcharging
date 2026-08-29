@@ -13,14 +13,15 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`PLANNING_COMPLETE — IMPLEMENTATION_NOT_STARTED`
+`PLAN_REVIEWED — IMPLEMENTATION_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
 - Kiến trúc đích: `main`.
 - Nhánh lưu tài liệu và tích hợp trung gian: `final`.
-- `origin/main`: `8c949de`.
-- `origin/final`: `9112287`.
+- Baseline review mới nhất: `origin/final` tại `75c590f` (`fix(test): fix agent testcase`).
+- Alembic head tại baseline: `f03600000004`.
+- Backend baseline: `588 passed, 1 failed`; lỗi duy nhất là test phụ thuộc thời gian cố định trong `tests/test_agents/test_planning.py`, không phải lỗi connector/catalog/station.
 - Nguồn capability tham khảo: `developer1` tại `4490ae4`.
 
 Commit chỉ là mốc đối chiếu ban đầu. Trước mỗi phase phải fetch và ghi lại commit base thực tế vào nhật ký thực hiện.
@@ -85,6 +86,7 @@ Domain services → transaction, state transition và mutation
 | Tài khoản và phân quyền | `User`, JWT, Argon2, RBAC của `main` |
 | Xe và cấu hình xe | `Vehicle`, `VehicleModel` |
 | Trạm và thiết bị | `ChargingStation → Charger → ChargerConnector` |
+| Dữ liệu khám phá trạm chưa vận hành | `StationDiscoveryRecord` + `DataImportSnapshot` |
 | Nhu cầu sạc | `ChargingRequest` |
 | Lịch và giữ chỗ | `ChargingSchedule` + `ScheduleSlot` |
 | Check-in và phiên sạc | `ChargingSession` |
@@ -113,25 +115,90 @@ Không được tạo model thứ hai có cùng trách nhiệm với các model 
 
 ---
 
-## 3. Dữ liệu đã đối chiếu
+## 3. Dữ liệu và hiện trạng đã đối chiếu
 
-Các file dữ liệu nền của `main` và `developer1` giống nhau:
+### 3.1. Registry trạm
 
-- 10 cấu hình xe;
-- 3 hồ sơ biểu giá;
-- phân bổ biểu giá theo trạm;
-- 5.850 trạm trong `data/runtime/vgreen_station_registry.jsonl`;
-- manifest về nguồn, độ tin cậy và sự cố.
+- Raw source nằm ngoài repository tại `.cache/vgreen/source/clean_supply.csv`: **19.181 dòng**.
+- SHA-256 đã ghi nhận: `703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953`.
+- Runtime subset hiện có: **5.850 dòng** trong `data/runtime/vgreen_station_registry.jsonl`.
+- Phân bố raw source: 13.174 AC-only, 5.850 DC/mixed chưa đủ bằng chứng connector và 157 dòng thiếu site power.
+- Toàn bộ runtime subset hiện được gắn `CCS2`, nhưng connector provenance là `P036_SIMULATED`; không được coi là thiết bị đã xác minh.
+- Nếu bỏ simulated connector override, builder hiện giữ lại 0 dòng. Đây là bằng chứng rằng registry chưa đủ điều kiện đi thẳng vào verified solver.
+- Raw source có ba ký tự Unicode `U+2028`. Loader phải đọc theo record/CSV streaming; không dùng `splitlines()` vì sẽ tạo sai số dòng.
+- License/quyền sử dụng dataset hiện là `unknown`. Không publish production trước khi có quyết định pháp lý/provenance.
 
-Không copy lại các file này. Phần cần tích hợp là pipeline nhập, validation, provenance và cách khai thác dữ liệu.
+**Kết luận:** 19.181 dòng là dữ liệu discovery, không phải 19.181 trạm vận hành. Không import trực tiếp vào `ChargingStation`.
 
-`developer1` có thêm fixture ACN, OSRM và telemetry fault/recovery. Chỉ được đưa chúng vào test; không seed vào production.
+### 3.2. Catalog xe và bộ sạc
 
-Database SQLite local của `developer1` chứa dữ liệu demo/tài khoản thử nghiệm và không được migrate sang PostgreSQL của hệ thống đích.
+- Reference catalog có 10 cấu hình xe; migration hiện hành có tập model/version rộng hơn và dùng mã định danh khác.
+- Importer hiện tra theo reference ID nên có thể tạo model trùng nghĩa thay vì cập nhật đúng canonical identity.
+- Importer đang sửa row/version đã tồn tại tại chỗ; hành vi này có thể làm thay đổi ý nghĩa dữ liệu mà xe hiện hữu đang tham chiếu.
+- Một số thông số VF7 Plus/VF9 giữa migration và reference catalog xung đột; nhiều trường reference mang provenance `P036_SIMULATED`.
+- Charger templates hiện hỗ trợ Type 2 AC và CCS2 theo các mức công suất đã seed; không tự suy ra template CHAdeMO/GB-T/Other từ station registry.
+- Station code được provisioning chuẩn hóa uppercase nhưng tariff override fixture dùng lowercase; lookup phải chuẩn hóa cùng một rule.
+
+### 3.3. Connector contract
+
+- Application/DB enum dùng giá trị lowercase: `type_2`, `ccs2`, `chademo`, `gb_t`, `other`.
+- Verified engine dùng enum riêng và hiện chỉ hỗ trợ `CCS2`, `CHADEMO`.
+- API/catalog vẫn nhận connector dưới dạng string tự do; mapping đang bị lặp ở nhiều service.
+- Generic optimizer cũ dưới `src/optimization` đã bị loại khỏi kiến trúc. Không tạo lại module hoặc adapter không có consumer.
+
+### 3.4. Bootstrap và readiness
+
+- Deployment hiện chỉ chạy Alembic; reference importer và operational station seed không tự chạy.
+- Fresh migration có thể tạo `LEGACY-SITE` active nhưng không có connector nếu bảng charger ban đầu trống.
+- `/health` hiện chỉ phản ánh process liveness. Container có thể healthy trong khi mạng lưới không có connector mà verified engine hỗ trợ.
+- Cần giữ `/health` làm liveness và bổ sung `/readiness` cho business readiness; không dùng thiếu operational station để kích hoạt container restart loop.
+
+### 3.5. Hiệu năng hiện tại
+
+- `GET /stations` không phân trang và trả nested `chargers/connectors` cho toàn bộ trạm.
+- Driver tải toàn bộ trạm khi mở trang và polling lại mỗi 10 giây.
+- Operator tải toàn bộ trạm, session và schedule mỗi 5 giây.
+- `MapPicker` tạo một DOM marker cho mỗi trạm và dựng lại tập marker khi data thay đổi.
+- `/stations/nearby` đọc toàn bộ active station vào Python, lọc Haversine rồi mới gọi routing matrix.
+
+Với 19.181 dòng, thiết kế này gây khuếch đại tải ở database, backend, routing provider, network, React và Mapbox. Phải sửa query/API/render path trước khi import dataset lớn.
+
+`developer1` có thêm fixture ACN, OSRM và telemetry fault/recovery. Chỉ được đưa chúng vào test; không seed production. Database SQLite local của `developer1` chứa dữ liệu demo/tài khoản thử nghiệm và không được migrate sang PostgreSQL đích.
 
 ---
 
 ## 4. Danh sách capability sẽ tích hợp
+
+### 4.0. Các nền tảng phải hoàn thiện trước station registry
+
+#### 4.0.1. Canonical connector boundary
+
+- Đặt canonical `ConnectorType` tại module trung lập, không để enum DB hoặc verified engine trở thành contract cho toàn hệ thống.
+- Chuẩn hóa connector tại biên API/reference/catalog; lưu một biểu diễn canonical nhất quán.
+- Tạo typed adapter duy nhất từ application connector sang verified engine.
+- Chỉ map `CCS2` và `CHADEMO` khi verified engine thực sự hỗ trợ; Type 2/GB-T/Other phải fail sớm bằng reason code có cấu trúc.
+- Validate toàn bộ charger mix trước khi tạo station để transaction không thất bại giữa chừng.
+- Không khôi phục generic optimizer hoặc thêm `to_generic_connector` không có consumer.
+
+`Vehicle` hiện chỉ snapshot một connector và một mức công suất. Trong phạm vi tối thiểu, snapshot này đại diện capability ưu tiên cho verified fast-charge flow; capability AC/DC đầy đủ vẫn đọc từ `VehicleModel`. Không mở rộng schema xe trong cùng phase nếu chưa có use case và migration riêng.
+
+#### 4.0.2. Catalog governance
+
+- Giữ canonical identity đang được migration/main sử dụng để bảo toàn foreign key.
+- Thêm bảng mapping reference ID → canonical code/version trong importer; không tạo model trùng nghĩa.
+- Không sửa technical version đã publish tại chỗ.
+- Cùng thông số thì no-op; khác thông số và đủ authority thì tạo version mới rồi retire version cũ theo transaction.
+- Conflict có provenance mô phỏng hoặc chưa rõ authority phải `SKIPPED/CONFLICT`, không tự publish.
+- Import report phải phân biệt `created`, `unchanged`, `versioned`, `conflict`, `skipped`.
+- Tariff demo tiếp tục mang nhãn `P036_SIMULATED`; chuẩn hóa station code trước lookup.
+
+#### 4.0.3. Truthful bootstrap và readiness
+
+- Corrective migration chỉ chuyển `LEGACY-SITE` không có connector về inactive/draft; không tạo connector giả.
+- Tạo demo seed command riêng, idempotent, opt-in và bị chặn trong production mặc định.
+- `/health` chỉ kiểm tra process liveness.
+- `/readiness` báo rõ: database unavailable, no operational station, no connector, hoặc no verified-engine-supported connector.
+- Docker/ECS liveness không phụ thuộc business readiness để tránh restart loop khi hệ thống chưa provision trạm.
 
 ### 4.1. Nhập registry trạm có snapshot và provenance
 
@@ -146,13 +213,14 @@ Lấy từ `developer1`:
 
 Tích hợp theo `main`:
 
-- `ChargingStation` vẫn là station source of truth;
-- thêm model chung `DataImportSnapshot`, không thêm `StationCatalogRow` song song;
-- map `station_id` vào `ChargingStation.code`;
-- lưu provenance trong `metadata_json`;
-- không ghi đè trường do operator quản lý;
-- mặc định import trạm ở trạng thái candidate/DRAFT;
-- connector có provenance mô phỏng không được coi là thiết bị thật.
+- `ChargingStation → Charger → ChargerConnector` tiếp tục là source of truth **chỉ cho mạng vận hành**.
+- Thêm read model `StationDiscoveryRecord` và `DataImportSnapshot` cho registry chưa được xác minh.
+- Không tạo `Charger`/`ChargerConnector` từ công suất hoặc connector suy đoán.
+- Import vào discovery phải idempotent, streaming, có checksum, dataset version, provenance và report.
+- Operator promotion là command riêng: chỉ record đã đủ identity, tọa độ, equipment evidence và policy mới được chuyển sang operational station.
+- Promotion không ghi đè trường operator-owned và phải có audit/idempotency key.
+- Connector provenance mô phỏng không được gắn nhãn verified equipment hoặc đưa vào verified solver.
+- License gate phải qua trước production publication; staging có thể dùng dữ liệu gắn nhãn hạn chế để kiểm thử hiệu năng.
 
 ### 4.2. Candidate discovery và verified offer
 
@@ -164,6 +232,15 @@ Lấy semantics/UI contract từ `developer1`:
 - frontend không tự suy luận feasibility từ màu, khoảng cách hoặc công suất.
 
 Giữ `VerifiedOffer`, verifier và accept flow của `main`.
+
+Discovery API phải:
+
+- yêu cầu `bbox` hoặc tâm/bán kính, có `cursor` và giới hạn server-side;
+- trả projection nhẹ, không nested toàn bộ charger/connector;
+- lấy chi tiết trạm theo ID khi người dùng chọn;
+- spatial preselect trước, chỉ gửi top-N hợp lý sang routing provider;
+- không gửi toàn bộ registry vào road matrix;
+- phân biệt rõ discovery record, operational candidate và verified offer.
 
 ### 4.3. Telemetry idempotent và đúng thứ tự
 
@@ -268,6 +345,16 @@ Port theo component sau UI parity audit:
 - Driver và Operator hiển thị cùng trạng thái;
 - Operator xem optimization run, hàng chờ, tải và event có ý nghĩa nghiệp vụ.
 
+Quy tắc hiệu năng bắt buộc:
+
+- map chỉ tải discovery/operational station trong viewport hoặc bán kính hiện tại;
+- debounce pan/zoom và hủy request cũ bằng `AbortController`;
+- dùng Mapbox GeoJSON source + clustering cho tập lớn, không tạo một DOM marker cho mỗi record;
+- chỉ tạo marker nổi bật riêng cho trạm đang chọn hoặc verified offers;
+- lazy-load station detail;
+- không polling lại toàn bộ catalog; realtime chỉ tải delta/trạng thái nhỏ qua SSE/WebSocket hoặc polling endpoint chuyên biệt;
+- Operator dùng summary/count endpoint, cursor pagination và filter; không tải toàn bộ network để tính KPI trong browser.
+
 Không thay toàn bộ frontend `main` bằng frontend `developer1`.
 
 ### 4.9. Test assets và test behavior
@@ -331,200 +418,218 @@ Giữ provider hiện tại hoạt động trong từng phase. Thiết kế inte
 
 ## 7. Kế hoạch triển khai
 
-## Phase M0 — Baseline và khóa contract
+Các phase phải thực hiện theo thứ tự. Không import registry lớn trước khi hoàn thành M1–M3; không bật registry trên UI trước khi hoàn thành M4–M6.
+
+## Phase M0 — Baseline và test debt xác định được
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Fetch `origin/main` và `origin/final`; ghi commit base.
-- Tạo feature branch riêng từ integration head đã chọn.
-- Chạy backend tests, Ruff, frontend tests và build.
-- Chốt Alembic head và OpenAPI/API contract liên quan.
-- Bổ sung regression tests cho request → offer → accept → session nếu thiếu.
+- Ghi base commit thực tế; baseline review hiện tại là `75c590f`.
+- Chạy backend full suite, Ruff, frontend tests/build và kiểm tra Alembic head.
+- Sửa test agent phụ thuộc deadline cố định bằng frozen/injected clock; không nới assertion để che lỗi.
+- Chốt OpenAPI contract liên quan trước thay đổi.
 
 ### Tiêu chí hoàn thành
 
-- Có baseline test được ghi trong nhật ký.
-- Worktree sạch trước thay đổi.
-- Không có Alembic multiple heads.
-- Không đổi hành vi sản phẩm.
+- Worktree sạch trước phase; Alembic có đúng một head.
+- Baseline xanh hoặc mọi lỗi upstream còn lại được cô lập và có owner.
+- Không đổi hành vi sản phẩm ngoài việc làm test thời gian deterministic.
 
-## Phase M1 — Station registry và provenance
+## Phase M1 — Canonical connector boundary
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Thêm `DataImportSnapshot` và migration additive.
-- Port validator/loader theo async conventions của `main`.
-- Viết importer có `--dry-run`.
-- Upsert station nhưng bảo vệ dữ liệu operator-owned.
-- Phân loại candidate/DRAFT và verified equipment.
-- Thêm API/contract đọc candidate nếu cần.
+- Tạo canonical connector module + normalizer.
+- Chuẩn hóa API/catalog/reference input.
+- Tạo typed adapter DB/application → verified engine.
+- Loại mapping string lặp trong service; trả structured unsupported reason.
+- Validate charger mix trước mutation; sửa snapshot capability xe theo contract đã chốt.
 
 ### Tiêu chí hoàn thành
 
-- Đọc đủ 5.850 dòng và báo cáo kết quả.
-- Chạy hai lần không tạo duplicate.
-- Trạm thủ công không bị ghi đè.
-- Provenance/checksum truy vết được.
-- Trạm chưa đủ bằng chứng không vào verified solver.
+- Mỗi connector hợp lệ có một biểu diễn canonical.
+- CCS2/CHAdeMO map đúng; Type 2/GB-T/Other không bị map ngầm.
+- Không xuất hiện generic optimizer mới.
+- Test cover casing, alias, invalid và unsupported connector.
 
-## Phase M2 — Candidate discovery và provider boundary
+## Phase M2 — Catalog governance và importer an toàn
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Chuẩn hóa contract candidate/verified offer.
-- Spatial preselect trước road matrix.
-- Tìm bằng browser location hoặc địa chỉ đã xác nhận.
-- Tách `GeocodingProvider` và `RoutingProvider` nếu chưa có boundary rõ.
-- Không fabricate road distance khi provider lỗi.
+- Xây mapping reference identity → canonical model/version.
+- Chuyển importer sang no-op/version/conflict semantics; không overwrite published version.
+- Xử lý rõ VF7 Plus/VF9 conflicts và provenance mô phỏng.
+- Chuẩn hóa connector/tariff station code tại boundary.
+- Thêm dry-run và machine-readable import report.
 
 ### Tiêu chí hoàn thành
 
-- Candidate không thể được chọn giữ chỗ.
-- Verified offer có TTL/source/evidence.
-- Provider lỗi trả trạng thái trung thực.
-- Không gửi toàn bộ registry vào routing provider.
+- Chạy importer hai lần không tạo duplicate hoặc thay đổi ngoài dự kiến.
+- Vehicle hiện hữu giữ nguyên semantic reference.
+- Conflict chưa đủ authority không được publish.
+- Không sinh charger template bằng suy đoán công suất.
 
-## Phase M3 — Telemetry integrity
+## Phase M3 — Truthful bootstrap và business readiness
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Migration `source` và `source_event_id`.
-- Idempotent ingest.
-- Guard dữ liệu out-of-order và meter regression.
-- Port fault/recovery fixtures.
+- Corrective migration cho connectorless `LEGACY-SITE`.
+- Demo seed command riêng, idempotent, opt-in và production-safe.
+- Giữ `/health` liveness; thêm `/readiness` với reason codes.
+- Test fresh database sau migration nhưng không chạy migration trên DB người dùng trong phiên code.
 
 ### Tiêu chí hoàn thành
 
-- Retry tạo một row và một domain transition.
-- Sự kiện cũ không làm lùi trạng thái hiện hành.
-- Fault/recovery giữ đúng audit trail.
+- Fresh DB không tuyên bố có mạng vận hành khi chưa provision connector.
+- Không tạo station/connector giả để làm readiness xanh.
+- Container liveness không phụ thuộc operational readiness.
+- Test đủ no station/no connector/unsupported/supported connector.
 
-## Phase M4 — Reservation/check-in/no-show
+## Phase M4 — Discovery read model, provenance và import
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Mở rộng `ChargingSchedule` bằng các trường giữ chỗ.
-- Tính `hold_until` theo policy cấu hình.
-- Ngừng auto plug-in khi chưa có tín hiệu thực.
-- Worker giải phóng no-show idempotently.
-- Thông báo reminder/expiring/no-show.
-- Đồng bộ Driver và Operator UI.
+- Thêm `DataImportSnapshot`, `StationDiscoveryRecord` và spatial indexes bằng migration additive.
+- Viết streaming importer có `--dry-run`, checksum và Unicode-safe parsing.
+- Import thử subset 5.850, sau đó raw 19.181 trên test/staging.
+- Thêm license/provenance gate và controlled promotion command.
 
 ### Tiêu chí hoàn thành
 
-- Restart không làm mất thời hạn.
-- Check-in đúng hạn không bị giải phóng.
-- No-show giải phóng tài nguyên đúng một lần.
-- Không xóa lịch sử.
-- Không tự tạo reservation mới ngoài quyền người dùng.
+- Import đủ số record kỳ vọng với report hợp lệ/rejected rõ ràng.
+- Chạy hai lần không duplicate.
+- Không tạo operational charger/connector từ simulated evidence.
+- Operator-owned data không bị ghi đè.
 
-## Phase M5 — Optimization observability
+## Phase M5 — Spatial discovery API và provider boundary
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Thêm `OptimizationRun` và link từ `VerifiedOffer`.
-- Instrument success/failure path.
-- Lưu input hash, version, duration và summary.
-- API read-only cho Operator.
-- UI so sánh KPI và giải thích trigger.
+- API viewport/bbox hoặc radius có cursor pagination, filter và hard limit.
+- Tách lightweight list projection khỏi station detail.
+- Spatial preselect trong DB trước routing; chỉ route top-N candidates.
+- Tách `GeocodingProvider`/`RoutingProvider`; không fabricate road distance.
+- Thêm operator aggregate/summary endpoints.
 
 ### Tiêu chí hoàn thành
 
-- Mỗi recommend có đúng một run.
-- Offer truy về đúng run/snapshot.
-- Failure vẫn có error code mà không phá transaction nghiệp vụ.
-- KPI được tính ở backend, frontend không tự suy diễn.
+- Không endpoint/map flow nào cần tải toàn bộ registry.
+- Query plan dùng spatial/indexed preselection.
+- Provider failure trả trạng thái trung thực.
+- Candidate không thể được chọn giữ chỗ; verified offer giữ TTL/source/evidence.
 
-## Phase M6 — Notification và LLM rendering
+## Phase M6 — Frontend bản đồ chịu tải lớn
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Chuẩn hóa fact bundle/evidence payload.
-- Deduplicate notification.
-- LLM renderer bounded + deterministic fallback.
-- Thông báo ETA, completion, fault và reservation.
+- Driver/Operator tải theo viewport, debounce và cancel stale requests.
+- Mapbox GeoJSON clustering; bỏ DOM marker per station cho tập lớn.
+- Lazy-load detail; marker/card/selected offer vẫn đồng bộ.
+- Bỏ polling full station catalog mỗi 5–10 giây; dùng status delta chuyên biệt.
+- Operator dùng filter/cursor/summary thay vì tính toàn network ở browser.
 
 ### Tiêu chí hoàn thành
 
-- Tắt LLM vẫn có thông báo đúng.
-- Nội dung LLM không thêm fact ngoài bundle.
-- Cùng event không tạo nhiều thông báo.
+- Không request `/stations` không giới hạn trong Driver/Operator network view.
+- Pan/zoom nhanh không làm stale response ghi đè state mới.
+- Số marker DOM không tăng tuyến tính theo 19.181 record.
+- E2E giữ được select/detail/recommendation trên desktop và mobile.
 
-## Phase M7 — Hội thoại tiếng Việt
+## Phase M7 — Telemetry integrity
+
+**Trạng thái:** `NOT_STARTED`
+
+- Thêm `source`, `source_event_id`, idempotent ingest và out-of-order guards.
+- Retry chỉ tạo một row/domain transition; meter regression không làm lùi state.
+- Port fault/recovery fixtures và giữ audit trail.
+
+## Phase M8 — Reservation/check-in/no-show
+
+**Trạng thái:** `NOT_STARTED`
+
+- Mở rộng schedule bằng hold/release fields; tính `hold_until` theo policy.
+- Không auto plug-in khi chưa có tín hiệu thực.
+- Release no-show idempotently, không xóa lịch sử và không tự giữ trạm mới.
+- Driver/Operator cùng thấy reminder, expiry, check-in và release state.
+
+## Phase M9 — Optimization observability
+
+**Trạng thái:** `NOT_STARTED`
+
+- Thêm `OptimizationRun`, input hash/version/duration/result/error summary.
+- Link `VerifiedOffer`; KPI tính ở backend.
+- Operator xem trigger, candidate, verified result và before/after metrics.
+
+## Phase M10 — Notification và bounded LLM rendering
+
+**Trạng thái:** `NOT_STARTED`
+
+- Chuẩn hóa fact/evidence bundle, deduplication và deterministic fallback.
+- LLM chỉ viết lại ETA/completion/fault/reservation notification từ facts.
+- Tắt LLM vẫn phải có thông báo đúng; cùng event không tạo duplicate.
+
+## Phase M11 — Hội thoại tiếng Việt nhiều lượt
+
+**Trạng thái:** `NOT_STARTED`
+
+- Structured extraction, timezone-aware temporal normalization và geocode confirmation.
+- Test “5 rưỡi chiều nay”, “quanh Hoàng Mai”, “gần VinUni” và context nhiều lượt.
+- LLM không trực tiếp tạo offer, reservation hoặc mutation vật lý.
+
+## Phase M12 — Driver/Operator UX parity
+
+**Trạng thái:** `NOT_STARTED`
+
+- Port từng interaction đã audit: overlay, compact cards, detail modal, directions và Vietnamese formatting.
+- Operator có queue/load/run/event views mang ý nghĩa nghiệp vụ.
+- Desktop/mobile/accessibility/network-failure E2E và screenshot trước/sau.
+
+## Phase M13 — Benchmark 5.850/19.181 và AWS staging rollout
 
 **Trạng thái:** `NOT_STARTED`
 
 ### Công việc
 
-- Structured extraction cho xe, SoC, ngày/giờ và vị trí.
-- Temporal normalization theo timezone.
-- Geocode confirmation.
-- Multi-turn memory tests.
-- Chia nhỏ agent node nếu file hiện tại tiếp tục phình to.
+- Benchmark DB query, API payload/latency, routing fan-out, frontend render và memory ở 5.850/19.181 record.
+- Chốt performance budget từ baseline đo được; không tự tạo claim thương mại.
+- Tạo import job riêng cho AWS staging; data nằm ở PostgreSQL/RDS, không bundle vào frontend/container.
+- Rehearse migration/import/rollback/backup; kiểm tra observability và chi phí provider.
+- Chỉ production rollout khi license/provenance gate, staging acceptance và backup đạt.
 
 ### Tiêu chí hoàn thành
 
-- Các câu “5 rưỡi chiều nay”, “quanh Hoàng Mai”, “gần VinUni” được hiểu hoặc hỏi lại đúng.
-- Không hỏi lại dữ kiện đã có.
-- LLM không tạo offer hoặc reservation trực tiếp.
+- Initial map không tải toàn bộ dataset hoặc nested equipment.
+- Kết quả benchmark tái lập được và có dataset checksum.
+- Import job idempotent, restartable và có report.
+- Production deployment có rollback, backup và owner phê duyệt.
 
-## Phase M8 — Driver/Operator UX parity
-
-**Trạng thái:** `NOT_STARTED`
-
-### Công việc
-
-- Port từng interaction đã được audit.
-- Recommendation overlay, compact cards và detail modal.
-- Map/card synchronization và Google Maps direction.
-- Vietnamese formatting/copy.
-- Operator run/queue/load/event views.
-
-### Tiêu chí hoàn thành
-
-- Desktop và mobile không chồng layout.
-- Keyboard/accessibility đạt regression test.
-- Không mất chức năng hiện có của `main`.
-- Screenshot trước/sau và E2E happy/failure paths.
-
-## Phase M9 — Tách worker/outbox khi có điều kiện
+## Phase M14 — Tách worker/outbox khi có điều kiện
 
 **Trạng thái:** `DEFERRED`
 
 Không chuyển sang `IN_PROGRESS` nếu chưa ghi rõ điều kiện kích hoạt tại Mục 5 đã xuất hiện.
 
-## Phase M10 — Chứng minh giá trị và đóng tích hợp
+## Phase M15 — Chứng minh giá trị và đóng tích hợp
 
 **Trạng thái:** `NOT_STARTED`
 
-### Công việc
-
-- Chạy regression/full suite.
-- Chạy benchmark có baseline và nguồn dữ liệu rõ.
-- Demo end-to-end Driver → Operator → fault/re-evaluation.
-- Kiểm tra migration upgrade/downgrade trên staging.
-- Rà soát security, backup và failure recovery.
-
-### Tiêu chí hoàn thành
-
-- Không còn hai source of truth.
-- KPI có nguồn và có thể tái lập.
-- Demo không cần dữ liệu giả không được gắn nhãn.
-- Tài liệu vận hành và trạng thái phase đã cập nhật.
+- Chạy regression/full suite và demo Driver → Operator → fault/re-evaluation.
+- Đối chiếu KPI chờ/tải/chi phí/đúng hạn bằng backend evidence.
+- Xác nhận không còn source of truth trùng, dữ liệu giả không bị gắn nhãn thật và tài liệu vận hành đã cập nhật.
 
 ---
 
@@ -550,6 +655,11 @@ Không chuyển sang `IN_PROGRESS` nếu chưa ghi rõ điều kiện kích ho�
 6. Không đổi API contract ngoài phase mà không ghi vào Decision Log.
 7. Nếu phát hiện vấn đề mới, ghi vào Discovered Work trước khi xử lý.
 8. Nếu vấn đề làm thay đổi kiến trúc/source of truth, dừng phase và cập nhật quyết định trước khi code tiếp.
+9. Không thêm endpoint trả toàn bộ discovery registry hoặc nested equipment không giới hạn.
+10. Không tính KPI, feasibility, utilization hoặc aggregate network trong frontend nếu backend có trách nhiệm cung cấp.
+11. Không gọi routing/geocoding cho toàn bộ candidate set; luôn spatial preselect và giới hạn fan-out.
+12. Không import dữ liệu lớn trước khi query path, pagination và benchmark phase tương ứng đã hoàn tất.
+13. Không đưa raw dataset, SQLite demo hoặc generated registry vào frontend bundle.
 
 ### Sau khi sửa
 
@@ -569,6 +679,17 @@ Không chuyển sang `IN_PROGRESS` nếu chưa ghi rõ điều kiện kích ho�
 - Có downgrade hợp lý.
 - Không xóa/đổi nghĩa cột đang dùng trong cùng phase.
 - Migration production cần backup và rehearsal trên staging.
+- Migration chỉ tạo schema/index/backfill xác định được; không tự động import 19.181 discovery records.
+- Không tạo fake operational station/connector để làm test hoặc readiness xanh.
+
+### Quy tắc dữ liệu và AWS
+
+- Raw source → explicit import job → discovery table → controlled promotion; không đi tắt vào operational tables.
+- Mọi import phải có dataset version, checksum, provenance, dry-run và report.
+- License/provenance chưa rõ chỉ được dùng trong phạm vi kiểm thử được phép, không publish production.
+- AWS staging phải chạy trước production; không chạy production migration/import/deploy nếu chưa có yêu cầu rõ và kế hoạch backup/rollback.
+- Dữ liệu nằm ở PostgreSQL/RDS hoặc storage phục vụ import; không bake vào image/container/frontend.
+- Không bật dịch vụ trả phí, tăng tài nguyên hoặc phát sinh chi phí cloud nếu chưa có phê duyệt rõ.
 
 ### Quy tắc Git
 
@@ -595,6 +716,14 @@ Một phase chỉ được coi là hoàn thành khi:
 - rủi ro còn lại được ghi rõ;
 - commit của phase có thể review độc lập.
 
+Các phase M4–M6 và M13 còn phải chứng minh:
+
+- không có full-registry request trong network/map flow;
+- query có hard limit và sử dụng index phù hợp;
+- routing fan-out bị giới hạn;
+- frontend không render DOM marker tuyến tính theo toàn dataset;
+- kết quả benchmark gắn với dataset checksum và cấu hình chạy.
+
 ---
 
 ## 10. Decision Log
@@ -609,6 +738,14 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-004 | 2026-08-25 | Import registry vào canonical station với provenance | Có 5.850 trạm nhưng thiếu pipeline import | ACTIVE |
 | D-005 | 2026-08-25 | Hoãn outbox/job queue/heartbeat đến khi tách worker | Tránh hạ tầng thừa khi worker còn nằm trong FastAPI | ACTIVE |
 | D-006 | 2026-08-25 | LLM không quyết định feasibility hoặc mutation vật lý | Giữ tính đúng và khả năng audit | ACTIVE |
+| D-007 | 2026-08-29 | Dùng canonical connector boundary và typed adapter chỉ cho verified engine hiện hữu | Generic optimizer đã bị loại; ngăn mapping string phân tán và unsupported connector bị map ngầm | ACTIVE |
+| D-008 | 2026-08-29 | Registry đầy đủ đi vào `StationDiscoveryRecord`, chỉ record đủ bằng chứng mới được promote sang operational station | 19.181 dòng chưa phải trạm vận hành; connector runtime có provenance mô phỏng | ACTIVE — SUPERSEDES D-004 |
+| D-009 | 2026-08-29 | Tách `/health` liveness khỏi `/readiness` nghiệp vụ | Không để empty-but-valid bootstrap tạo container restart loop hoặc báo sẵn sàng sai | ACTIVE |
+| D-010 | 2026-08-29 | Network UI/API bắt buộc viewport query, cursor pagination, lightweight projection và clustering | Full-load/polling/DOM-marker hiện tại không chịu được 5.850–19.181 record | ACTIVE |
+| D-011 | 2026-08-29 | Published catalog version là bất biến; conflict tạo version hoặc bị skip | Bảo toàn semantic reference và ngăn simulated data ghi đè canonical data | ACTIVE |
+| D-012 | 2026-08-29 | Import dataset lên AWS bằng explicit staging job sau benchmark; không bundle hoặc startup seed | Rollout có thể kiểm soát, rollback và không làm bẩn production | ACTIVE |
+
+D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 
 ---
 
@@ -618,10 +755,18 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 
 | ID | Phát hiện | Ảnh hưởng | Phase đề xuất | Trạng thái |
 |---|---|---|---|---|
-| W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M4 | OPEN |
-| W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M4 | OPEN |
-| W-003 | Registry có connector provenance mô phỏng ở một số dòng | Không được gắn nhãn verified equipment | M1/M2 | OPEN |
-| W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M9 | DEFERRED |
+| W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M8 | OPEN |
+| W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | OPEN |
+| W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Không được gắn nhãn verified equipment hoặc đưa thẳng vào solver | M4/M5 | OPEN |
+| W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M14 | DEFERRED |
+| W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | OPEN |
+| W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | OPEN |
+| W-007 | `MapPicker` tạo DOM marker cho từng station và rebuild tập marker | Main-thread/DOM lag mạnh với registry lớn | M6 | OPEN |
+| W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | OPEN |
+| W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
+| W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | OPEN |
+| W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | OPEN |
+| W-012 | Baseline agent test dùng deadline thời gian cố định | Full suite hỏng theo thời điểm chạy | M0 | OPEN |
 
 ---
 
@@ -657,6 +802,21 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Migration: không.
 - Test: kiểm tra Markdown bằng `git diff --check`.
 - Trạng thái cuối phiên: `PLANNING_COMPLETE — IMPLEMENTATION_NOT_STARTED`.
+
+### 2026-08-29 — Planning review — Hiệu chỉnh theo kiến trúc `final` và data scale
+
+- Base commit: `origin/final 75c590f`.
+- Branch/worktree: `final` tại `D:\Vin\PRJ\P-036-final-plan`.
+- Trạng thái đầu phiên: worktree sạch; có backup lịch sử tại `stash@{0}`.
+- Phạm vi thực hiện: review read-only code connector/catalog/bootstrap/station API/frontend map; chỉ sửa execution spec, chưa sửa product code.
+- Migration: không chạy; Alembic head quan sát được là `f03600000004`.
+- Test đã chạy trên clean baseline: backend full suite với test environment cục bộ.
+- Kết quả: `588 passed, 1 failed`; lỗi còn lại là test agent phụ thuộc deadline cố định.
+- Phát hiện mới: full station load/polling/DOM marker, all-station nearby scan, registry 19.181 dòng, simulated connector provenance, catalog identity conflict và connectorless bootstrap.
+- Quyết định mới/thay đổi: D-007 đến D-012; D-008 thay thế D-004.
+- Rủi ro còn lại: license dataset chưa xác định; chưa benchmark frontend/API với 19.181 dòng; chưa triển khai code.
+- Commit: chưa commit.
+- Trạng thái cuối phiên: `PLAN_REVIEWED — IMPLEMENTATION_NOT_STARTED`.
 
 ---
 
