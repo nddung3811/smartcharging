@@ -13,7 +13,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TYPE station_status ADD VALUE IF NOT EXISTS 'busy'")
+    # PostgreSQL does not allow a newly added enum value to be used until the
+    # transaction that added it commits. Later migrations reference `busy`, so
+    # this DDL must leave Alembic's outer migration transaction explicitly.
+    with op.get_context().autocommit_block():
+        op.execute("ALTER TYPE station_status ADD VALUE IF NOT EXISTS 'busy'")
 
 
 def downgrade() -> None:

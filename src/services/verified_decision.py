@@ -719,6 +719,7 @@ class VerifiedDecisionService:
         if latest is not None and latest.status in {ChargingScheduleStatus.PROPOSED, ChargingScheduleStatus.CONFIRMED}:
             await self.schedules.update_status(latest, ChargingScheduleStatus.SUPERSEDED)
         route = bundle.routes[str(offer.station_id)]
+        arrival_due_at = offer.arrival_at
         schedule = await self.schedules.create(
             {
                 "request_id": request.id,
@@ -731,6 +732,9 @@ class VerifiedDecisionService:
                 "version": await self.schedules.get_next_version(request.id),
                 "planned_start_time": _from_minute(min(item.start_minute for item in slices)),
                 "planned_end_time": _from_minute(max(item.end_minute for item in slices)),
+                "arrival_due_at": arrival_due_at,
+                "hold_until": arrival_due_at
+                + timedelta(minutes=settings.reservation_hold_minutes),
                 "expected_energy_kwh": (
                     offer.verified_energy_kwh or request.required_energy_kwh
                 ),

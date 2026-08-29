@@ -281,6 +281,7 @@ async def test_accept_commit_keeps_the_exact_reverified_type_2_connector() -> No
         solver_payload={"connector_type": "type_2"},
         economics={},
         is_partial_fulfillment=False,
+        arrival_at=datetime.now(UTC) + timedelta(minutes=5),
     )
     request = SimpleNamespace(
         id=uuid.uuid4(),

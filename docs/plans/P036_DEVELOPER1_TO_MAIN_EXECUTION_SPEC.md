@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M7_COMPLETED — M8_READY`
+`M8_COMPLETED — M9_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -558,7 +558,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M7 — Telemetry integrity
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 - Thêm `source`, `source_event_id`, idempotent ingest và out-of-order guards.
 - Retry chỉ tạo một row/domain transition; meter regression không làm lùi state.
@@ -566,7 +566,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M8 — Reservation/check-in/no-show
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 - Mở rộng schedule bằng hold/release fields; tính `hold_until` theo policy.
 - Không auto plug-in khi chưa có tín hiệu thực.
@@ -760,6 +760,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-019 | 2026-08-29 | Mỗi `ChargingRequest` giữ immutable JSONB capability snapshot gồm nhiều canonical connector và công suất tương ứng; cột connector/power đơn trên `Vehicle` chỉ còn là legacy/preferred compatibility snapshot | Feasibility phải tái lập theo input tại thời điểm tạo request, không đổi theo catalog về sau; một request được đánh giá qua union capability nhưng chỉ tạo một offer tốt nhất mỗi station và một schedule/session | ACTIVE — EXTENDS D-014 |
 | D-020 | 2026-08-29 | Discovery giữ nguyên tọa độ raw đến scale 7; khi materialize sang operational schema scale 6 thì dùng `ROUND_HALF_EVEN` và lưu coordinate projection provenance | Không làm mất raw/audit identity nhưng vẫn giữ contract tọa độ hiện hữu của `ChargingStation`; tránh importer conflict và provisioning failure | ACTIVE |
 | D-021 | 2026-08-29 | `ChargerTelemetry` là immutable observation/audit log có identity `(source, source_event_id)`; `Charger` và `ChargingSession` tiếp tục là current-state source of truth và chỉ nhận observation mới hơn, hợp lệ | Retry/out-of-order phải được audit mà không nhân đôi transition hoặc làm lùi trạng thái; không tạo telemetry state machine song song | ACTIVE |
+| D-022 | 2026-08-29 | `ChargingSchedule` tiếp tục là reservation source of truth và giữ immutable `arrival_due_at`/`hold_until` cùng release audit; session chờ chỉ là durable execution projection, không được tự ghi `plugged_at` hoặc chiếm connector trước check-in thật | Accept cần giữ lịch sử/reload được nhưng no-show phải dựa trên hold policy, không dựa vào việc session row có tồn tại; tránh tạo reservation table hoặc physical-state giả | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -772,8 +773,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 
 | ID | Phát hiện | Ảnh hưởng | Phase đề xuất | Trạng thái |
 |---|---|---|---|---|
-| W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M8 | OPEN |
-| W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | OPEN |
+| W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M8 | RESOLVED — D-022, worker chỉ activate session đã check-in |
+| W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | RESOLVED — hold query xét `plugged_at`, không xét session existence |
 | W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Demo solver chỉ được dùng qua versioned capability snapshot; không được làm mất provenance hoặc coi là external verified equipment | M4/M5 | RESOLVED_M4 |
 | W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M14 | DEFERRED |
 | W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | MITIGATED_M5_M6 — network views không còn gọi endpoint này; endpoint legacy chỉ còn cho luồng CRUD không-network |
@@ -803,6 +804,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-029 | Discovery schema lưu tọa độ ở scale 6 nhưng raw source có một record dùng scale 7 (`vn-c-dni10724`) | PostgreSQL làm tròn tọa độ, khiến lần import thứ hai báo `1 conflicted` dù checksum không đổi | M4–M6 closeout | RESOLVED — migration `f03600000008` khôi phục từ `raw_payload` |
 | W-030 | Operational `ChargingStation` contract chỉ nhận tọa độ scale 6 trong khi discovery projection phải giữ scale 7 của raw source | Full provisioning dừng tại `vn-c-dni10724` sau 18.000 record; cần phép chiếu deterministic có provenance, không được sửa raw field | M4–M6 closeout | RESOLVED — D-020 |
 | W-031 | Charger telemetry chỉ có `measured_at`/raw payload, chưa có source event identity/received time; ingest luôn cập nhật charger trước khi xét ordering và session tick rollback observation khi meter regression | Retry có thể lặp transition, event cũ làm lùi fault/recovery/current power, observation không hợp lệ mất audit | M7 | RESOLVED — D-021, migration `f03600000009` |
+| W-032 | Fresh PostgreSQL 16 migration thất bại tại `f03600000005` vì `e9b1c3d5f7a9` thêm enum `station_status.busy` nhưng giá trị mới bị dùng trong cùng outer Alembic transaction | Release-candidate fresh schema không thể tạo dù database đã migrate từng giai đoạn có thể không gặp lỗi | M8 closeout | RESOLVED — enum DDL dùng Alembic autocommit block; fresh PostgreSQL 16 pass |
+| W-033 | Alembic offline SQL trên Windows console mặc định `cp1252` không xuất được literal tiếng Việt từ migration legacy | Offline gate fail do output encoding dù online PostgreSQL migration hợp lệ | M8 closeout | RESOLVED_OPERATIONALLY — chạy gate với `PYTHONUTF8=1`; không sửa literal migration lịch sử |
 
 ---
 
@@ -1020,6 +1023,20 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - PostgreSQL cô lập: fresh migration đến `f03600000009`; concurrent retry bằng hai async session trả cùng observation ID, chỉ một row `applied`. Downgrade về `f03600000008`, chèn legacy observation rồi upgrade giữ event time và backfill `source=legacy`, deterministic event ID, `received_at`, `applied_legacy`, raw `{}`.
 - Test: focused telemetry/session/billing/overload `29 passed`; PostgreSQL M7 `4 passed`; backend full `667 passed, 4 skipped, 1 warning` (PostgreSQL case được chạy riêng với gate env); Ruff pass; frontend `21 passed`, ESLint pass, Next.js production build pass; `git diff --check` pass.
 - Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M8.
+
+### 2026-08-29 — Phase M8 — Reservation/check-in/no-show
+
+- Base commit: `febd24b`.
+- Audit xác nhận fresh accept đã lock offer/request và toàn network, chụp snapshot mới, re-solve/re-verify trước commit; không cần tạo reservation table hoặc luồng verifier thứ hai.
+- Discrepancy hiện hữu: `create_from_schedule()` có thể tự chuyển sang charging và ghi `plugged_at` ngay khi accept; worker tiếp tục tự kích hoạt session đến hạn. No-show cũ chỉ xét confirmed schedule không có session trong khi accept luôn tạo session chờ (W-001, W-002).
+- Decision D-022: schedule giữ hold/release audit; session chờ không phải bằng chứng physical plug-in và không chiếm connector. Check-in thật là transition duy nhất được phép ghi `plugged_at`.
+- Phạm vi dự kiến: corrective/additive migration, hold/no-show state machine idempotent, reminder/hold-expiring/no-show notifications, API projection thống nhất và test migration/concurrency/restart.
+- PostgreSQL fresh gate phát hiện W-032 trước khi chạy được migration M8: PostgreSQL 16 từ chối dùng enum `busy` vừa thêm trong cùng transaction. Sửa compatibility phải nằm tại migration tạo enum vì corrective migration phía sau không thể chạy tới.
+- Implementation: migration `f03600000010` thêm immutable `arrival_due_at`/`hold_until`, release audit và terminal session status `released`; legacy schedule backfill theo `planned_start_time + 15 minutes`. Accept tạo session `starting` không chiếm connector; check-in sớm chỉ ghi physical plug rồi chờ slot; worker không còn tự điền `plugged_at`.
+- No-show: query confirmed hold đã hết và không có physical plug, lock/transition idempotent sang schedule `cancelled` + session `released`, giữ request ở `waiting`, không tự chọn trạm khác. Reminder sắp đến giờ, sắp hết hold và no-show đều dùng persistent dedupe.
+- PostgreSQL cô lập: fresh PostgreSQL 16 lên `f03600000010`; verified network lock chặn transaction accept thứ hai cho tới khi transaction thứ nhất kết thúc; no-show state còn nguyên qua worker session mới và replay trả `0`. Downgrade về `f03600000009` rồi upgrade lại backfill `1|true|true|true` cho row legacy.
+- Test: focused `22 passed`; PostgreSQL M8 `4 passed`; backend full `674 passed, 6 skipped, 1 warning`; frontend `22 passed`; ESLint pass; Next.js production build pass; Ruff scope thay đổi pass; Alembic offline SQL pass với `PYTHONUTF8=1`; mypy scope báo 11 lỗi baseline hiện hữu trong `config.py`, `charging_session.py`, `verified_decision.py`, không phát sinh tại hunk M8.
+- Trạng thái cuối phase: `COMPLETED`; W-001/W-002/W-032 đã đóng, đủ gate để bắt đầu M9.
 
 ---
 

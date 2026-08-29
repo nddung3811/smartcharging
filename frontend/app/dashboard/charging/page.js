@@ -77,7 +77,7 @@ export default function ChargingPage() {
     <header className="page-header"><div><span className="overline">SMART CHARGING</span><h1>Theo dõi lịch sạc xe</h1><p>Xem lịch, mức pin và trạng thái sạc được cập nhật theo thời gian thực.</p></div><button className="button button-secondary" onClick={load}>↻ Làm mới</button></header>
     {error && <div className="alert alert-error">{error}</div>}
 
-    {!data.sessions.length ? <section className="card empty-state"><h3>Không có xe nào đang giữ cổng sạc</h3><p>Lịch đã xác nhận sẽ xuất hiện tại đây và tự giả lập cắm sạc khi đến giờ.</p></section> : (
+    {!data.sessions.length ? <section className="card empty-state"><h3>Không có xe nào đang giữ cổng sạc</h3><p>Lịch đã xác nhận sẽ xuất hiện tại đây. Phiên sạc chỉ bắt đầu sau khi xe check-in và cắm sạc thực tế.</p></section> : (
       <div className="charging-fleet-grid">
         {data.sessions.map((session) => <SessionCard
           key={session.id}
@@ -92,7 +92,7 @@ export default function ChargingPage() {
       </div>
     )}
 
-    {data.schedules.filter((schedule) => ["proposed", "confirmed"].includes(schedule.status)).map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
+    {data.schedules.filter((schedule) => ["proposed", "confirmed"].includes(schedule.status) || schedule.release_reason === "no_show").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
 
     <section className="charging-history-section">
       <div className="charging-history-heading">
@@ -135,7 +135,7 @@ function SessionCard({ session, vehicle, equipment, summary, busy, onPlug, onUnp
           : reached ? "Đã đạt mức yêu cầu · tiếp tục sạc đến 100%"
           : "Đang sạc tự động";
   const guidance = waiting
-    ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống đang khởi động cấp điện.` : "Bạn có thể cắm ngay để bắt đầu sạc; hệ thống sẽ tự giả lập cắm khi lịch bắt đầu."
+    ? plugged ? `Đã cắm lúc ${formatDateTime(session.plugged_at)}; hệ thống sẽ cấp điện theo khung giờ đã xác nhận.` : "Hãy check-in và cắm xe trước khi hết thời gian giữ chỗ; hệ thống không tự ghi nhận cắm sạc."
     : full ? `Pin đạt 100% lúc ${formatDateTime(session.charging_completed_at)} · Phí giữ trụ ${formatNumber(summary?.idle_fee, " đ")}`
       : stopped ? "Lịch/yêu cầu đã kết thúc; hãy rút đầu nối để trả trụ."
         : reached ? `Đạt mốc ${session.target_soc}% lúc ${formatDateTime(session.target_reached_at)}; tiếp tục sạc đến 100%.`

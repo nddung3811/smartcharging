@@ -3,14 +3,14 @@ import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.connectors import ConnectorType, normalize_connector
 from src.db.models.catalog import VehicleModel
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
-from src.db.models.charging_request import ChargingRequestStatus
-from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
+from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
+from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.notification import NotificationType
 from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS, PricingPolicy
@@ -135,37 +135,61 @@ class ChargingSessionService:
         self.vehicles = VehicleRepository(session)
 
     async def expire_missed_confirmed_schedules(self, moment: datetime) -> int:
-        """Retire legacy/invalid reservations whose window ended without a plug-in."""
+        """Release elapsed holds without treating a durable session row as check-in."""
 
-        schedules = list(
-            (
-                await self.session.scalars(
-                    select(ChargingSchedule)
-                    .where(
-                        ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
-                        ChargingSchedule.planned_end_time <= moment,
-                        ~exists(
-                            select(ChargingSession.id).where(
-                                ChargingSession.schedule_id == ChargingSchedule.id
-                            )
-                        ),
-                    )
-                    .with_for_update(skip_locked=True)
-                )
-            ).all()
-        )
+        schedules = await self.schedules.list_expired_holds(moment)
         for schedule in schedules:
-            await self.schedules.update_status(schedule, ChargingScheduleStatus.CANCELLED)
+            await self.schedules.update(
+                schedule,
+                {
+                    "status": ChargingScheduleStatus.CANCELLED,
+                    "released_at": moment,
+                    "release_reason": "no_show",
+                },
+            )
+            charging_session = await self.sessions.get_active_by_schedule(schedule.id)
+            if charging_session is not None and charging_session.plugged_at is None:
+                await self.sessions.update(
+                    charging_session,
+                    {
+                        "status": ChargingSessionStatus.RELEASED,
+                        "ended_at": moment,
+                        "current_power_kw": Decimal("0"),
+                    },
+                )
             latest = await self.schedules.get_latest_for_request(schedule.request_id)
             if latest is not None and latest.id != schedule.id:
                 continue
-            request = await self.requests.get_by_id(schedule.request_id)
+            request = await self.session.scalar(
+                select(ChargingRequest)
+                .where(ChargingRequest.id == schedule.request_id)
+                .with_for_update()
+            )
             if request is not None and request.status in {
                 ChargingRequestStatus.PENDING,
                 ChargingRequestStatus.SCHEDULED,
                 ChargingRequestStatus.WAITING,
             }:
-                await self.requests.update_status(request, ChargingRequestStatus.CANCELLED)
+                await self.requests.update_status(request, ChargingRequestStatus.WAITING)
+                await NotificationService(self.session).create_once(
+                    NotificationCreate(
+                        user_id=request.user_id,
+                        notification_type=NotificationType.SCHEDULE_CHANGED,
+                        title="Đã giải phóng lịch giữ chỗ",
+                        content=(
+                            "Bạn chưa check-in trước khi hết thời gian giữ chỗ. "
+                            "Lịch đã được giải phóng; yêu cầu vẫn được giữ để bạn chủ động tìm phương án mới."
+                        ),
+                        payload={
+                            "event": "reservation_no_show",
+                            "schedule_id": str(schedule.id),
+                            "release_reason": "no_show",
+                        },
+                    ),
+                    event="reservation_no_show",
+                    entity_key="schedule_id",
+                    entity_id=str(schedule.id),
+                )
         return len(schedules)
 
     async def plug_in(
@@ -281,7 +305,7 @@ class ChargingSessionService:
         *,
         moment=None,
     ) -> ChargingSession:
-        """Create the simulator session selected by a resident from a proposal."""
+        """Create a durable waiting execution row without claiming physical check-in."""
 
         moment = moment or utc_now()
         async with transaction(self.session):
@@ -315,25 +339,6 @@ class ChargingSessionService:
                 ),
                 "currency": policy.currency if policy else "VND",
             }
-            starts_now = (
-                request.charge_immediately or schedule.planned_start_time <= moment
-            )
-            charger_remaining, station_remaining = await self._remaining_power(
-                charger, connector.id
-            )
-            power = (
-                min(
-                    await self._vehicle_power_limit(vehicle, connector),
-                    connector.max_power_kw,
-                    charger_remaining,
-                    station_remaining,
-                    self._scheduled_power(
-                        schedule, max(moment, schedule.planned_start_time)
-                    ),
-                )
-                if starts_now
-                else Decimal("0")
-            )
             charging_session = await self.sessions.create(
                 {
                     "request_id": request.id,
@@ -342,41 +347,24 @@ class ChargingSessionService:
                     "charger_id": schedule.charger_id,
                     "connector_id": schedule.connector_id,
                     "vehicle_id": vehicle.id,
-                    "status": (
-                        ChargingSessionStatus.CHARGING
-                        if starts_now
-                        else ChargingSessionStatus.STARTING
-                    ),
-                    "plugged_at": moment if starts_now else None,
-                    "started_at": moment if starts_now else None,
+                    "status": ChargingSessionStatus.STARTING,
+                    "plugged_at": None,
+                    "started_at": None,
                     "start_soc": request.current_soc,
                     "current_soc": request.current_soc,
                     "target_soc": schedule.expected_final_soc,
-                    "current_power_kw": power,
+                    "current_power_kw": Decimal("0"),
                     "last_meter_value_kwh": Decimal("0"),
-                    "last_meter_at": moment if starts_now else None,
+                    "last_meter_at": None,
                     "pricing_snapshot": snapshot,
-                    "plug_in_event_id": f"schedule:{schedule.id}",
-                    "session_source": "schedule_simulator",
+                    "plug_in_event_id": f"reservation:{schedule.id}",
+                    "session_source": "schedule_reservation",
                 }
             )
-            if starts_now:
-                await self.connectors.update(
-                    connector,
-                    {
-                        "status": ConnectorStatus.OCCUPIED,
-                        "current_power_kw": power,
-                        "last_seen_at": moment,
-                    },
-                )
-                await self._refresh_charger_power(charger.id, moment)
-                await self.requests.update_status(request, ChargingRequestStatus.CHARGING)
-                await self.schedules.update_status(schedule, ChargingScheduleStatus.ACTIVE)
-            else:
-                # A confirmed future schedule reserves its time window in the
-                # scheduler, but must not block this physical connector before
-                # that window begins.
-                await self.requests.update_status(request, ChargingRequestStatus.WAITING)
+            # The schedule reserves its time window in the optimizer. A session
+            # row makes the accepted plan durable across reloads, but only an
+            # explicit physical check-in may occupy the connector.
+            await self.requests.update_status(request, ChargingRequestStatus.WAITING)
             return charging_session
 
     async def plug_scheduled_session(
@@ -386,18 +374,35 @@ class ChargingSessionService:
 
         moment = moment or utc_now()
         async with transaction(self.session):
-            charging_session = await self.sessions.get_for_update(session_id)
-            if charging_session is None:
+            candidate = await self.sessions.get_by_id(session_id)
+            if candidate is None:
                 raise ResourceNotFoundError("Charging session not found")
             vehicle = await self.vehicles.get_by_id_for_user(
-                charging_session.vehicle_id, actor.id
+                candidate.vehicle_id, actor.id
             )
             if vehicle is None:
                 raise ResourceNotFoundError("Charging session not found")
-            if charging_session.status != ChargingSessionStatus.STARTING:
-                raise InvalidStateError("Only a waiting scheduled session can be plugged in")
+            if candidate.schedule_id is None:
+                raise InvalidStateError("Scheduled charging session has no reservation")
+            schedule = await self.schedules.get_for_update(candidate.schedule_id)
+            if (
+                schedule is None
+                or schedule.status != ChargingScheduleStatus.CONFIRMED
+                or schedule.released_at is not None
+            ):
+                raise InvalidStateError("Confirmed reservation is no longer available")
+            if moment > schedule.hold_until:
+                raise InvalidStateError(
+                    "Reservation hold has expired",
+                    detail_code="reservation_hold_expired",
+                )
+            charging_session = await self.sessions.get_for_update(session_id)
+            if charging_session is None:
+                raise ResourceNotFoundError("Charging session not found")
             if charging_session.plugged_at is not None:
                 return charging_session
+            if charging_session.status != ChargingSessionStatus.STARTING:
+                raise InvalidStateError("Only a waiting scheduled session can be plugged in")
             connector = await self.connectors.get_for_update(
                 charging_session.connector_id
             )
@@ -406,7 +411,11 @@ class ChargingSessionService:
             if connector.status != ConnectorStatus.AVAILABLE:
                 raise ConflictError("Scheduled connector is already occupied")
             charging_session = await self.sessions.update(
-                charging_session, {"plugged_at": moment}
+                charging_session,
+                {
+                    "plugged_at": moment,
+                    "plug_in_event_id": f"scheduled-checkin:{schedule.id}",
+                },
             )
             await self.connectors.update(
                 connector,
@@ -417,20 +426,12 @@ class ChargingSessionService:
                 },
             )
             await self._refresh_charger_power(connector.charger_id, moment)
-            if charging_session.schedule_id is not None:
-                schedule = await self.schedules.get_with_slots(
-                    charging_session.schedule_id
-                )
-                if schedule:
-                    # A physical plug-in is an explicit request to start now.
-                    # It takes precedence over a future optimized slot.
-                    await self._activate_due_session(
-                        charging_session, moment, force_start=True
-                    )
+            if schedule.planned_start_time <= moment:
+                await self._activate_due_session(charging_session, moment)
             return charging_session
 
     async def activate_due_scheduled_sessions(self, moment=None) -> int:
-        """Activate confirmed simulator sessions when their first slot becomes due."""
+        """Start only sessions that have a real check-in and whose slot is due."""
 
         moment = moment or utc_now()
         activated = 0
@@ -476,6 +477,8 @@ class ChargingSessionService:
         schedule = await self.schedules.get_with_slots(charging_session.schedule_id)
         if schedule is None or schedule.status != ChargingScheduleStatus.CONFIRMED:
             return False
+        if charging_session.plugged_at is None:
+            return False
         charger_remaining, station_remaining = await self._remaining_power(
             charger, connector.id
         )
@@ -496,7 +499,7 @@ class ChargingSessionService:
             {
                 "status": ChargingSessionStatus.CHARGING,
                 "started_at": moment,
-                "plugged_at": charging_session.plugged_at or moment,
+                "plugged_at": charging_session.plugged_at,
                 "last_meter_at": moment,
                 "current_power_kw": power,
             },

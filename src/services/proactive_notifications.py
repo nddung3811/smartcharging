@@ -1,12 +1,13 @@
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.db.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
+from src.db.models.charging_session import ChargingSession
 from src.db.models.notification import NotificationType
 from src.repositories.charging_session import ChargingSessionRepository
 from src.schemas.notification import NotificationCreate
@@ -26,6 +27,7 @@ class ProactiveNotificationService:
         return (
             await self._notify_idle_fee_started()
             + await self._notify_upcoming_schedules()
+            + await self._notify_expiring_holds()
             + await self._remind_pending_system_approvals()
         )
 
@@ -70,8 +72,8 @@ class ProactiveNotificationService:
             .join(ChargingRequest, ChargingRequest.id == ChargingSchedule.request_id)
             .where(
                 ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
-                ChargingSchedule.planned_start_time > now,
-                ChargingSchedule.planned_start_time <= window_end,
+                ChargingSchedule.arrival_due_at > now,
+                ChargingSchedule.arrival_due_at <= window_end,
             )
         )
         created = 0
@@ -93,6 +95,50 @@ class ProactiveNotificationService:
                     },
                 ),
                 event="schedule_start_reminder",
+                entity_key="schedule_id",
+                entity_id=str(schedule.id),
+            )
+            created += int(notification is not None)
+        return created
+
+    async def _notify_expiring_holds(self) -> int:
+        now = utc_now()
+        window_end = now + timedelta(
+            minutes=settings.hold_expiring_reminder_minutes
+        )
+        result = await self.db.execute(
+            select(ChargingSchedule, ChargingRequest.user_id)
+            .join(ChargingRequest, ChargingRequest.id == ChargingSchedule.request_id)
+            .where(
+                ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
+                ChargingSchedule.hold_until > now,
+                ChargingSchedule.hold_until <= window_end,
+                ~exists(
+                    select(ChargingSession.id).where(
+                        ChargingSession.schedule_id == ChargingSchedule.id,
+                        ChargingSession.plugged_at.is_not(None),
+                    )
+                ),
+            )
+        )
+        created = 0
+        for schedule, user_id in result.all():
+            notification = await self.notifications.create_once(
+                NotificationCreate(
+                    user_id=user_id,
+                    notification_type=NotificationType.SCHEDULE_CHANGED,
+                    title="Thời gian giữ chỗ sắp hết",
+                    content=(
+                        f"Bạn còn tối đa {settings.hold_expiring_reminder_minutes} "
+                        "phút để check-in. Sau thời điểm này lịch sẽ được giải phóng."
+                    ),
+                    payload={
+                        "event": "reservation_hold_expiring",
+                        "schedule_id": str(schedule.id),
+                        "hold_until": schedule.hold_until.isoformat(),
+                    },
+                ),
+                event="reservation_hold_expiring",
                 entity_key="schedule_id",
                 entity_id=str(schedule.id),
             )

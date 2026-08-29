@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     overload_min_power_kw: float = Field(default=10, gt=0, le=100)
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
+    reservation_hold_minutes: int = Field(default=15, ge=1, le=120)
+    hold_expiring_reminder_minutes: int = Field(default=5, ge=1, le=60)
     proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
     verified_top_k: int = Field(default=3, ge=1, le=10)
     verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)

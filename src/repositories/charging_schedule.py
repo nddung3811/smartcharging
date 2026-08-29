@@ -32,9 +32,12 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
             values.get("status") != ChargingScheduleStatus.CONFIRMED
             or values.get("optimization_method") != VERIFIED_OPTIMIZATION_METHOD
             or not has_provenance
+            or values.get("arrival_due_at") is None
+            or values.get("hold_until") is None
         ):
             raise ValueError(
-                "Charging schedules must be confirmed and carry verified M3 provenance"
+                "Charging schedules must be confirmed, carry verified M3 provenance, "
+                "and snapshot their hold window"
             )
         return await super().create(values)
 
@@ -48,6 +51,16 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
             .options(selectinload(ChargingSchedule.slots))
         )
         return await self.session.scalar(statement)
+
+    async def get_for_update(
+        self,
+        schedule_id: uuid.UUID,
+    ) -> ChargingSchedule | None:
+        return await self.session.scalar(
+            select(ChargingSchedule)
+            .where(ChargingSchedule.id == schedule_id)
+            .with_for_update()
+        )
 
     async def get_latest_for_request(
         self,
@@ -210,6 +223,32 @@ class ChargingScheduleRepository(BaseRepository[ChargingSchedule]):
             )
             .order_by(ChargingSchedule.created_at)
             .limit(limit)
+        )
+        return list(result.all())
+
+    async def list_expired_holds(
+        self,
+        moment: datetime,
+        *,
+        limit: int = 500,
+    ) -> list[ChargingSchedule]:
+        """Lock confirmed reservations whose hold elapsed without check-in."""
+
+        result = await self.session.scalars(
+            select(ChargingSchedule)
+            .where(
+                ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
+                ChargingSchedule.hold_until <= moment,
+                ~exists(
+                    select(ChargingSession.id).where(
+                        ChargingSession.schedule_id == ChargingSchedule.id,
+                        ChargingSession.plugged_at.is_not(None),
+                    )
+                ),
+            )
+            .order_by(ChargingSchedule.hold_until, ChargingSchedule.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
         )
         return list(result.all())
 

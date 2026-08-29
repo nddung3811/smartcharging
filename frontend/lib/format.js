@@ -32,6 +32,7 @@ export const STATUS_LABELS = {
   waiting: "Đang đợi",
   charging: "Đang sạc",
   starting: "Chờ giờ sạc",
+  released: "Đã giải phóng",
   active: "Hoạt động",
   busy: "Bận",
   completed: "Hoàn tất",
