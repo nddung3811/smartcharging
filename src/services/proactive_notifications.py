@@ -13,6 +13,7 @@ from src.repositories.charging_session import ChargingSessionRepository
 from src.schemas.notification import NotificationCreate
 from src.services.base import utc_now
 from src.services.notification import NotificationService
+from src.services.notification_rendering import NotificationFactBundle
 
 
 class ProactiveNotificationService:
@@ -123,24 +124,20 @@ class ProactiveNotificationService:
         )
         created = 0
         for schedule, user_id in result.all():
-            notification = await self.notifications.create_once(
-                NotificationCreate(
-                    user_id=user_id,
+            notification = await self.notifications.create_from_facts(
+                user_id=user_id,
+                bundle=NotificationFactBundle(
+                    event="reservation_hold_expiring",
+                    entity_key="schedule_id",
+                    entity_id=str(schedule.id),
                     notification_type=NotificationType.SCHEDULE_CHANGED,
                     title="Thời gian giữ chỗ sắp hết",
-                    content=(
-                        f"Bạn còn tối đa {settings.hold_expiring_reminder_minutes} "
-                        "phút để check-in. Sau thời điểm này lịch sẽ được giải phóng."
-                    ),
-                    payload={
-                        "event": "reservation_hold_expiring",
-                        "schedule_id": str(schedule.id),
+                    facts={
                         "hold_until": schedule.hold_until.isoformat(),
+                        "remaining_minutes": settings.hold_expiring_reminder_minutes,
                     },
+                    evidence={"schedule_id": str(schedule.id)},
                 ),
-                event="reservation_hold_expiring",
-                entity_key="schedule_id",
-                entity_id=str(schedule.id),
             )
             created += int(notification is not None)
         return created

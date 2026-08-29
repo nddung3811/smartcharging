@@ -58,7 +58,7 @@ async def test_hold_expiring_notification_is_persistent_and_deduplicated() -> No
     db.execute = AsyncMock(return_value=result)
     service = ProactiveNotificationService(db)
     service.notifications = AsyncMock()
-    service.notifications.create_once.side_effect = [SimpleNamespace(), None]
+    service.notifications.create_from_facts.side_effect = [SimpleNamespace(), None]
 
     with patch(
         "src.services.proactive_notifications.utc_now",
@@ -69,9 +69,9 @@ async def test_hold_expiring_notification_is_persistent_and_deduplicated() -> No
 
     assert first == 1
     assert second == 0
-    payload = service.notifications.create_once.await_args_list[0].args[0]
-    assert payload.payload["event"] == "reservation_hold_expiring"
-    assert payload.payload["hold_until"] == schedule.hold_until.isoformat()
+    first_call = service.notifications.create_from_facts.await_args_list[0]
+    assert first_call.kwargs["bundle"].event == "reservation_hold_expiring"
+    assert first_call.kwargs["bundle"].facts["hold_until"] == schedule.hold_until.isoformat()
 
 
 @pytest.mark.asyncio

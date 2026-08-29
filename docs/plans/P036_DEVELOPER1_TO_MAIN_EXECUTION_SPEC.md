@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M9_COMPLETED — M10_READY`
+`M10_COMPLETED — M11_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -583,7 +583,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M10 — Notification và bounded LLM rendering
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 - Chuẩn hóa fact/evidence bundle, deduplication và deterministic fallback.
 - LLM chỉ viết lại ETA/completion/fault/reservation notification từ facts.
@@ -762,6 +762,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-021 | 2026-08-29 | `ChargerTelemetry` là immutable observation/audit log có identity `(source, source_event_id)`; `Charger` và `ChargingSession` tiếp tục là current-state source of truth và chỉ nhận observation mới hơn, hợp lệ | Retry/out-of-order phải được audit mà không nhân đôi transition hoặc làm lùi trạng thái; không tạo telemetry state machine song song | ACTIVE |
 | D-022 | 2026-08-29 | `ChargingSchedule` tiếp tục là reservation source of truth và giữ immutable `arrival_due_at`/`hold_until` cùng release audit; session chờ chỉ là durable execution projection, không được tự ghi `plugged_at` hoặc chiếm connector trước check-in thật | Accept cần giữ lịch sử/reload được nhưng no-show phải dựa trên hold policy, không dựa vào việc session row có tồn tại; tránh tạo reservation table hoặc physical-state giả | ACTIVE |
 | D-023 | 2026-08-29 | `OptimizationRun` là immutable audit/evidence record cho một lần gọi verified recommendation; `VerifiedOffer` liên kết run nhưng engine M3 và `VerifiedOffer` vẫn là source of truth cho feasibility/offer | Cần giải thích input, snapshot, solver outcome và KPI mà không dựng optimizer thứ hai hoặc để frontend tự suy luận utilization | ACTIVE |
+| D-024 | 2026-08-29 | Notification mutation nhận fact/evidence bundle từ domain; optional LLM chỉ được render lại khi bảo toàn literal facts, nếu không deterministic fallback | Ngăn LLM tạo thời gian, giá, nguyên nhân hoặc state không có evidence; dedupe vẫn thuộc persistence service | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -1049,6 +1050,15 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - API: Operator chỉ đọc qua `GET /optimization-runs` (filter request/status, limit tối đa 100) và `GET /optimization-runs/{id}`; detail mới gồm input snapshot.
 - Test: M9 migration/service/explainability focused `13 passed` (1 warning Torch/NumPy baseline); Ruff scope thay đổi pass; Alembic một head `f03600000011`.
 - Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M10.
+
+### 2026-08-29 — Phase M10 — Notification và bounded LLM rendering
+
+- Base commit: `baf7c5a`.
+- Implementation: `NotificationFactBundle` carries event, entity identity, facts and evidence. `NotificationService.create_from_facts()` preserves existing recipient/event/entity deduplication and persists the fact bundle with renderer provenance. Hold-expiring notifications now use this boundary.
+- Rendering: optional copy provider receives only the fact bundle; output is accepted only when it preserves every supplied fact literal. Provider failure, missing fact, or invented copy falls back to deterministic Vietnamese content. The renderer has no database/session/mutation capability.
+- Decision: D-024.
+- Test: notification/M8/telemetry focused `11 passed, 2 skipped` (isolated PostgreSQL), 1 Torch/NumPy baseline warning; changed-scope Ruff passed.
+- Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M11.
 
 ---
 
