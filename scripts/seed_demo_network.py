@@ -53,7 +53,7 @@ async def seed_demo_network(
     environment: str | None = None,
 ) -> dict[str, Any]:
     runtime_environment = environment or settings.app_env
-    if runtime_environment == "production":
+    if settings.app_env == "production" or runtime_environment == "production":
         raise DemoSeedBlockedError("Demo network seed is disabled in production")
 
     existing = await db.scalar(

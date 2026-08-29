@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M3_COMPLETED — STOP_BEFORE_M4`
+`M0_M3_COMPLETED — M4_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -783,6 +783,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-017 | CI áp dụng migration trên PostgreSQL fresh nhưng không assert trạng thái `LEGACY-SITE` hoặc business readiness sau bootstrap | Regression có thể làm fresh DB báo vận hành dù không có connector | M3 | RESOLVED |
 | W-018 | `alembic upgrade head --sql` trên Windows console `cp1252` lỗi khi render literal tiếng Việt từ migration lịch sử | Offline chain check cần chạy với `PYTHONIOENCODING=utf-8`; không ảnh hưởng PostgreSQL online/CI Linux | M3 | ACCEPTED_ENVIRONMENT |
 | W-019 | `ruff check scripts` có 7 lỗi baseline trong các logging helper ngoài product runtime | Không liên quan M0–M3; giữ lint phase ở `src`, `tests` và scripts/migration đã sửa để tránh refactor tooling ngoài phạm vi | M0/M15 | ACCEPTED_BASELINE |
+| W-020 | `seed_demo_network()` tin tham số `environment` của caller trước `settings.app_env` | Caller có thể truyền `testing` để bypass production guard | M3 closeout | RESOLVED |
+| W-021 | Raw source không nằm tại đường dẫn đã ghi `source/clean_supply.csv` mà nằm tại `source/interim/clean_supply.csv` | Import M4 sẽ fail nếu dùng path cũ; file thực tế vẫn có checksum kỳ vọng | M4 | RESOLVED_PATH |
 
 ---
 
@@ -894,6 +896,20 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Ràng buộc môi trường: không kết nối/migrate database người dùng, không seed demo thật và không chạy CI remote.
 - Commit: `feat(bootstrap): expose truthful network readiness`.
 - Trạng thái cuối phiên: `COMPLETED`; dừng trước M4.
+
+### 2026-08-29 — Phase M3 closeout — Production seed guard và CI trigger
+
+- Base commit: `4835291`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch; Alembic có một head `f03600000005`.
+- Discrepancy W-020: function seed ưu tiên caller-provided `environment`, trái invariant production phải block tuyệt đối.
+- Discrepancy W-021: raw source thực tế tại `D:\Vin\PRJ\P-036-location\.cache\vgreen\source\interim\clean_supply.csv`; SHA-256 thực tế khớp `703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953`.
+- Phạm vi thực hiện: khóa guard theo runtime settings, thêm regression bypass test và mở CI pull request cho `main`/`final`; chưa bắt đầu implementation M4.
+- File đã sửa: `scripts/seed_demo_network.py`, `tests/test_demo_seed.py`, `.github/workflows/ci.yml` và execution spec.
+- Kết quả: runtime `settings.app_env=production` luôn chặn trước mọi DB query dù caller truyền `environment=testing`; CI pull request chạy cho cả `main` và `final`.
+- Test đã chạy: demo seed focused `3 passed, 1 warning`; Ruff lint/format hai file Python pass; `git diff --check` pass.
+- Commit: `fix(bootstrap): enforce production seed guard`.
+- Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M4.
 
 ---
 

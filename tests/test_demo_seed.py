@@ -64,6 +64,23 @@ async def test_demo_seed_is_blocked_in_production() -> None:
 
 
 @pytest.mark.asyncio
+async def test_demo_seed_caller_cannot_override_production_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = FakeSeedSession()
+    monkeypatch.setattr(demo_seed.settings, "app_env", "production")
+
+    with pytest.raises(
+        demo_seed.DemoSeedBlockedError,
+        match="disabled in production",
+    ):
+        await demo_seed.seed_demo_network(session, environment="testing")
+
+    assert session.scalar_calls == 0
+    assert session.commit_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_demo_seed_is_explicit_idempotent_and_uses_exact_template(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
