@@ -16,6 +16,11 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--dataset-name", default="vgreen-clean-supply")
     parser.add_argument("--dataset-version")
     parser.add_argument("--batch-size", type=int, default=100)
+    parser.add_argument(
+        "--max-batches",
+        type=int,
+        help="Stop after this many committed batches so a later invocation can resume.",
+    )
     return parser.parse_args()
 
 
@@ -26,6 +31,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
             dataset_name=args.dataset_name,
             dataset_version=args.dataset_version,
             batch_size=args.batch_size,
+            max_batches=args.max_batches,
         )
         return report.as_dict()
 

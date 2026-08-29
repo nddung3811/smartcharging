@@ -37,9 +37,9 @@ class _Scalars:
 
 
 class _Session:
-    def __init__(self, snapshot: Any, record: Any, template: Any) -> None:
+    def __init__(self, snapshot: Any, record: Any) -> None:
         self.snapshot = snapshot
-        self.results = iter(([record], [template], []))
+        self.results = iter(([record], []))
         self.commits = 0
 
     async def scalar(self, statement: Any) -> Any:
@@ -73,14 +73,7 @@ async def test_bulk_provisioning_rerun_skips_already_linked_record(
             }
         ],
     )
-    template = SimpleNamespace(
-        id=uuid.uuid4(),
-        code="VF_AC_11_2",
-        connector_type="type_2",
-        connector_count=2,
-        connector_max_power_kw=Decimal("11"),
-    )
-    session = _Session(snapshot, record, template)
+    session = _Session(snapshot, record)
 
     report = await provisioning.provision_demo_discovery_network(session, batch_size=10)  # type: ignore[arg-type]
 

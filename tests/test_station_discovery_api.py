@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -9,14 +10,18 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects import postgresql
 
 from src.api.deps import get_current_user
 from src.api.routes import station_discovery as discovery_routes
 from src.core.connectors import ConnectorType
 from src.core.database import AsyncSessionLocal, get_db
-from src.db.models.station_discovery import StationDiscoveryRecord
+from src.db.models.station_discovery import (
+    DataImportSnapshot,
+    ImportSnapshotStatus,
+    StationDiscoveryRecord,
+)
 from src.repositories.station_discovery import (
     DiscoverySummaryCounts,
     StationDiscoveryRepository,
@@ -239,24 +244,73 @@ async def test_list_api_enforces_hard_limit_and_returns_lightweight_projection(
 async def test_ci_postgresql_bbox_query_plan_uses_spatial_range_index() -> None:
     if os.getenv("P036_TEST_MIGRATED_DATABASE") != "1":
         pytest.skip("requires the isolated fresh PostgreSQL service from CI")
+    snapshot_id = uuid.uuid4()
     async with AsyncSessionLocal() as session:
-        await session.execute(text("SET LOCAL enable_seqscan = off"))
-        result = await session.execute(
-            text(
-                """
-                EXPLAIN
-                SELECT id
-                FROM station_discovery_records
-                WHERE snapshot_id = CAST(:snapshot_id AS uuid)
-                  AND latitude BETWEEN 20 AND 22
-                  AND longitude BETWEEN 105 AND 106
-                ORDER BY id
-                LIMIT 100
-                """
-            ),
-            {"snapshot_id": str(uuid.uuid4())},
+        session.add(
+            DataImportSnapshot(
+                id=snapshot_id,
+                dataset_name=f"query-plan-{snapshot_id}",
+                dataset_version="fixture-v1",
+                checksum_sha256=uuid.uuid4().hex * 2,
+                source_identity={"fixture": "postgresql-query-plan"},
+                capability_profile_version="query-plan-v1",
+                status=ImportSnapshotStatus.COMPLETED.value,
+                source_row_count=1000,
+                valid_row_count=1000,
+                rejected_row_count=0,
+                completed_at=datetime.now(UTC),
+            )
         )
-        plan = "\n".join(str(row[0]) for row in result.all())
-        await session.rollback()
+        session.add_all(
+            StationDiscoveryRecord(
+                id=uuid.uuid5(snapshot_id, f"record-{index}"),
+                snapshot_id=snapshot_id,
+                source_record_id=f"record-{index}",
+                station_code=f"PLAN-{index}",
+                name=f"Query plan station {index}",
+                latitude=Decimal("15") + Decimal(index % 900) / Decimal("100"),
+                longitude=Decimal("104") + Decimal(index % 300) / Decimal("100"),
+                raw_current_type="DC",
+                raw_max_power_kw=Decimal("60"),
+                raw_connector_count=2,
+                raw_connector_types=["DC-60kW"],
+                source_status="operational",
+                raw_payload={"fixture": str(index)},
+                capability_profile_version="query-plan-v1",
+                capability_profile_kind="dc",
+                capability_connector_types=["ccs2"],
+                demo_site_power_kw=Decimal("120"),
+                demo_equipment=[],
+                capability_provenance={"fixture": True},
+            )
+            for index in range(1000)
+        )
+        await session.commit()
+        try:
+            await session.execute(text("ANALYZE station_discovery_records"))
+            await session.execute(text("SET LOCAL enable_seqscan = off"))
+            result = await session.execute(
+                text(
+                    """
+                    EXPLAIN
+                    SELECT id
+                    FROM station_discovery_records
+                    WHERE snapshot_id = CAST(:snapshot_id AS uuid)
+                      AND latitude BETWEEN 20 AND 22
+                      AND longitude BETWEEN 105 AND 106
+                    ORDER BY id
+                    LIMIT 100
+                    """
+                ),
+                {"snapshot_id": str(snapshot_id)},
+            )
+            plan = "\n".join(str(row[0]) for row in result.all())
+        finally:
+            await session.rollback()
+            await session.execute(
+                delete(StationDiscoveryRecord).where(StationDiscoveryRecord.snapshot_id == snapshot_id)
+            )
+            await session.execute(delete(DataImportSnapshot).where(DataImportSnapshot.id == snapshot_id))
+            await session.commit()
 
     assert "ix_discovery_snapshot_latitude_id" in plan or "ix_discovery_snapshot_longitude_id" in plan

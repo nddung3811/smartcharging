@@ -45,7 +45,7 @@ from src.services.station_discovery_import import (
     sha256_file,
 )
 
-BENCHMARK_VERSION = "m13a-local-station-discovery-v1"
+BENCHMARK_VERSION = "m13a1-local-station-discovery-v2"
 
 
 class PlannedInterruptionError(RuntimeError):
@@ -87,10 +87,7 @@ class DeterministicRoutingStub:
     ) -> list[RouteMetric]:
         del origin
         self.destination_counts.append(len(destinations))
-        return [
-            RouteMetric(Decimal("1.25"), Decimal("4"), "mapbox_driving")
-            for _ in destinations
-        ]
+        return [RouteMetric(Decimal("1.25"), Decimal("4"), "mapbox_driving") for _ in destinations]
 
 
 def _arguments() -> argparse.Namespace:
@@ -126,9 +123,10 @@ def _runtime_subset_ids(path: Path) -> set[str]:
 def _materialize_subset(source: Path, runtime_subset: Path, destination: Path) -> dict[str, Any]:
     wanted = _runtime_subset_ids(runtime_subset)
     found: set[str] = set()
-    with source.open("r", encoding="utf-8-sig", newline="") as input_handle, destination.open(
-        "w", encoding="utf-8", newline=""
-    ) as output_handle:
+    with (
+        source.open("r", encoding="utf-8-sig", newline="") as input_handle,
+        destination.open("w", encoding="utf-8", newline="") as output_handle,
+    ):
         reader = csv.DictReader(input_handle)
         if tuple(reader.fieldnames or ()) != EXPECTED_COLUMNS:
             raise ValueError("raw source columns do not match station discovery contract")
@@ -163,6 +161,9 @@ async def _measure(
     *,
     repetitions: int,
 ) -> dict[str, Any]:
+    cold_started = time.perf_counter()
+    cold_value, cold_size = await operation()
+    cold_latency = (time.perf_counter() - cold_started) * 1000
     latencies: list[float] = []
     payload_bytes: list[int] = []
     last_value: Any = None
@@ -172,7 +173,11 @@ async def _measure(
         latencies.append((time.perf_counter() - started) * 1000)
         payload_bytes.append(size)
     return {
-        "repetitions": repetitions,
+        "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+        "coldish_ms": round(cold_latency, 3),
+        "coldish_payload_bytes": cold_size,
+        "coldish_result": cold_value,
+        "warm_repetitions": repetitions,
         "p50_ms": _percentile(latencies, 0.50),
         "p95_ms": _percentile(latencies, 0.95),
         "max_ms": round(max(latencies), 3),
@@ -203,19 +208,41 @@ async def _snapshot_and_probe() -> tuple[uuid.UUID, StationDiscoveryRecord]:
         return snapshot.id, record
 
 
+async def _dense_bbox(snapshot_id: uuid.UUID, minimum_items: int = 201) -> str:
+    async with AsyncSessionLocal() as session:
+        best: tuple[Decimal, Decimal, Decimal, int] | None = None
+        for width in (Decimal("0.25"), Decimal("0.5"), Decimal("1"), Decimal("2"), Decimal("4")):
+            row = (
+                await session.execute(
+                    text(
+                        """
+                        SELECT floor(latitude / :width) * :width AS min_lat,
+                               floor(longitude / :width) * :width AS min_lon,
+                               count(*) AS item_count
+                        FROM station_discovery_records
+                        WHERE snapshot_id = CAST(:snapshot_id AS uuid)
+                        GROUP BY min_lat, min_lon
+                        ORDER BY item_count DESC, min_lat, min_lon
+                        LIMIT 1
+                        """
+                    ),
+                    {"snapshot_id": str(snapshot_id), "width": width},
+                )
+            ).one()
+            best = (Decimal(str(row.min_lat)), Decimal(str(row.min_lon)), width, int(row.item_count))
+            if best[3] >= minimum_items:
+                break
+    if best is None:
+        raise RuntimeError("benchmark snapshot has no dense bbox")
+    min_lat, min_lon, width, _ = best
+    return f"{min_lon},{min_lat},{min_lon + width},{min_lat + width}"
+
+
 async def _api_metrics(repetitions: int, concurrency: int) -> dict[str, Any]:
     snapshot_id, probe = await _snapshot_and_probe()
     latitude = Decimal(str(probe.latitude))
     longitude = Decimal(str(probe.longitude))
-    bbox = ",".join(
-        str(value)
-        for value in (
-            longitude - Decimal("0.25"),
-            latitude - Decimal("0.25"),
-            longitude + Decimal("0.25"),
-            latitude + Decimal("0.25"),
-        )
-    )
+    bbox = await _dense_bbox(snapshot_id)
 
     async def list_bbox() -> tuple[dict[str, Any], int]:
         async with AsyncSessionLocal() as session:
@@ -302,7 +329,13 @@ async def _api_metrics(repetitions: int, concurrency: int) -> dict[str, Any]:
             payload = page.model_dump(mode="json")
             return {"items": len(page.items), "has_more": page.has_more}, _json_size(payload)
 
-    async def summary() -> tuple[dict[str, Any], int]:
+    async def summary_unfiltered() -> tuple[dict[str, Any], int]:
+        async with AsyncSessionLocal() as session:
+            response = await StationDiscoveryService(session).summary()
+            payload = response.model_dump(mode="json")
+            return {"total": response.total}, _json_size(payload)
+
+    async def summary_bbox() -> tuple[dict[str, Any], int]:
         async with AsyncSessionLocal() as session:
             response = await StationDiscoveryService(session).summary(bbox=bbox)
             payload = response.model_dump(mode="json")
@@ -320,8 +353,37 @@ async def _api_metrics(repetitions: int, concurrency: int) -> dict[str, Any]:
         "connector_capability_filter": await _measure(filtered, repetitions=repetitions),
         "cursor_first_page": await _measure(first_cursor_page, repetitions=repetitions),
         "cursor_next_page": await _measure(next_cursor_page, repetitions=repetitions),
-        "summary": await _measure(summary, repetitions=repetitions),
+        "summary_unfiltered": await _measure(summary_unfiltered, repetitions=repetitions),
+        "summary_bbox": await _measure(summary_bbox, repetitions=repetitions),
         "detail": await _measure(detail, repetitions=repetitions),
+    }
+    async with AsyncSessionLocal() as session:
+        service = StationDiscoveryService(session)
+        common = {
+            "bbox": bbox,
+            "latitude": None,
+            "longitude": None,
+            "radius_km": None,
+            "connector_type": None,
+            "capability_kind": None,
+            "source_status": None,
+        }
+        page_one = await service.list_page(**common, limit=100, cursor=None)
+        page_two = await service.list_page(**common, limit=100, cursor=page_one.next_cursor)
+        combined = [item.id for item in page_one.items + page_two.items]
+        direct = await service.list_page(**common, limit=200, cursor=None)
+        direct_ids = [item.id for item in direct.items]
+    if len(page_one.items) != 100 or not page_one.has_more or not page_two.items:
+        raise RuntimeError("dense cursor benchmark did not produce two populated pages")
+    if len(set(combined)) != len(combined) or combined != direct_ids:
+        raise RuntimeError("cursor benchmark found duplicate or missing records")
+    metrics["cursor_contract"] = {
+        "page_limit": 100,
+        "first_items": len(page_one.items),
+        "first_has_more": page_one.has_more,
+        "second_items": len(page_two.items),
+        "no_duplicates": len(set(combined)) == len(combined),
+        "no_missing_against_direct_200": combined == direct_ids,
     }
     concurrent_started = time.perf_counter()
     concurrent_results = await asyncio.gather(*(list_bbox() for _ in range(concurrency)))
@@ -407,7 +469,10 @@ def _plan_summary(plan: Any) -> dict[str, Any]:
             visit(child)
 
     visit(root)
-    return {"execution_time_ms": plan[0].get("Execution Time") if isinstance(plan, list) else plan.get("Execution Time"), "nodes": nodes}
+    return {
+        "execution_time_ms": plan[0].get("Execution Time") if isinstance(plan, list) else plan.get("Execution Time"),
+        "nodes": nodes,
+    }
 
 
 async def _database_metrics() -> dict[str, Any]:
@@ -539,14 +604,35 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
 
         started = time.perf_counter()
         async with AsyncSessionLocal() as session:
-            provisioned = await provision_demo_discovery_network(
+            provision_interrupted = await provision_demo_discovery_network(
+                session,
+                dataset_name=args.dataset_name,
+                dataset_version=args.dataset_version,
+                environment="testing",
+                batch_size=args.provision_batch_size,
+                max_batches=2,
+            )
+        provision_interrupted_seconds = time.perf_counter() - started
+        async with AsyncSessionLocal() as session:
+            linked_after_interruption = int(
+                await session.scalar(
+                    select(func.count(StationDiscoveryRecord.id)).where(
+                        StationDiscoveryRecord.operational_station_id.is_not(None)
+                    )
+                )
+                or 0
+            )
+        started = time.perf_counter()
+        async with AsyncSessionLocal() as session:
+            provision_resumed = await provision_demo_discovery_network(
                 session,
                 dataset_name=args.dataset_name,
                 dataset_version=args.dataset_version,
                 environment="testing",
                 batch_size=args.provision_batch_size,
             )
-        provision_seconds = time.perf_counter() - started
+        provision_resume_seconds = time.perf_counter() - started
+        provision_seconds = provision_interrupted_seconds + provision_resume_seconds
         started = time.perf_counter()
         async with AsyncSessionLocal() as session:
             provisioned_rerun = await provision_demo_discovery_network(
@@ -587,7 +673,13 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
         "provision": {
             "batch_size": args.provision_batch_size,
             "first_seconds": round(provision_seconds, 3),
-            "first_report": asdict(provisioned),
+            "interruption_after_committed_batches": 2,
+            "linked_after_interruption": linked_after_interruption,
+            "interrupted_seconds": round(provision_interrupted_seconds, 3),
+            "interrupted_report": asdict(provision_interrupted),
+            "resume_seconds": round(provision_resume_seconds, 3),
+            "resume_report": asdict(provision_resumed),
+            "first_created_total": provision_interrupted.created + provision_resumed.created,
             "rerun_seconds": round(provision_rerun_seconds, 3),
             "rerun_report": asdict(provisioned_rerun),
         },
