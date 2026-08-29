@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M1_COMPLETED — M2_NOT_STARTED`
+`M0_M2_COMPLETED — M3_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -462,7 +462,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M2 — Catalog governance và importer an toàn
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -773,12 +773,13 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-007 | `MapPicker` tạo DOM marker cho từng station và rebuild tập marker | Main-thread/DOM lag mạnh với registry lớn | M6 | OPEN |
 | W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | OPEN |
 | W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
-| W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | OPEN |
+| W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | RESOLVED |
 | W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | OPEN |
 | W-012 | Baseline agent test dùng deadline thời gian cố định | Full suite hỏng theo thời điểm chạy | M0 | RESOLVED |
 | W-013 | `AGENTS.md` tham chiếu `CONTRIBUTING.md`, PRODUCT_SPEC/M1 và `.codex-local/*` nhưng các file này không tồn tại trong worktree `final` | Không thể đối chiếu milestone phụ theo hướng dẫn cũ; execution spec hiện tại phải là phạm vi điều hành trực tiếp của phiên | M0 | OPEN |
 | W-014 | Baseline `mypy src` có 57 lỗi/25 file và `ruff format --check src tests` muốn format 95 file | Đã cô lập khỏi patch M0–M3; owner là repository maintenance backlog trước M15, không mở rộng refactor trong phiên này | M0/M15 | ACCEPTED_BASELINE |
 | W-015 | `npm ci` báo 2 dependency vulnerability mức high | Cần security triage độc lập; không dùng `npm audit fix --force` trong phase nền tảng | M0/M13 | OPEN |
+| W-016 | `data/reference/README.md` mô tả `VehicleCatalog`/`TariffProvider` không tồn tại trong `final`, còn importer cũ dùng reference ID làm identity PostgreSQL riêng | Tài liệu authority sai và importer có thể tạo semantic duplicate thay vì dùng canonical migration identity | M2 | RESOLVED |
 
 ---
 
@@ -856,6 +857,22 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Formatter: module/test mới đạt; 10 file legacy thuộc baseline format debt W-014 vẫn sẽ bị Ruff reformat toàn file nên không tạo diff cơ học.
 - Migration: không; persistence enum name/value không đổi và Alembic vẫn một head.
 - Commit: `feat(connectors): enforce canonical verified connector boundary`.
+- Trạng thái cuối phiên: `COMPLETED`.
+
+### 2026-08-29 — Phase M2 — Catalog governance và importer an toàn
+
+- Base commit: `d312a57`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch.
+- Phạm vi thực hiện: canonical reference-ID mapping, immutable published versions, authority/conflict policy, dry-run report, tariff station-code normalization và idempotency tests; không tạo charger template.
+- Đối chiếu thực tế: `VF7_PLUS` migration `70/7.2/110` khác reference simulated `75.3/11/150`; `VF9_ECO` migration `106/11/250` và `VF9_PLUS` `123/11/300` khác reference simulated `92/11/150`; các conflict này phải skip/report. `VF8_ECO` reference có PUBLIC_SOURCE đầy đủ và khác DC 149 so với migration 150 nên đủ điều kiện tạo version mới.
+- Discrepancy W-016: README cũ nói tới `VehicleCatalog`/`TariffProvider` không tồn tại; đã sửa để PostgreSQL `vehicle_models` là runtime authority duy nhất và JSON chỉ là governed import manifest.
+- File đã sửa/thêm: `scripts/import_reference_data.py`, `tests/test_import_reference_data.py`, `data/reference/README.md` và execution spec.
+- Kết quả: mọi reference ID map sang canonical migration code; technical values/connector được validate trước DB mutation; published spec không bị overwrite; authoritative change tạo version mới; conflict simulated/không đủ authority chỉ report; report có dataset checksum/provenance; tariff override dùng station code chuẩn hóa; importer không tạo charger template.
+- Idempotency: lượt đầu `created=0, unchanged=4, versioned=1, conflict=5, skipped=0`; lượt hai `created=0, unchanged=5, versioned=0, conflict=5, skipped=0`; model count chỉ tăng một lần cho `VF8_ECO` version 2. `VF7_PLUS`, `VF9_ECO`, `VF9_PLUS` simulated conflicts không được publish.
+- Test đã chạy: M2 importer `7 passed`; backend full suite `621 passed`; Ruff lint toàn repo pass; Ruff format hai file Python M2 pass; mypy isolated importer pass; `git diff --check` pass.
+- Migration: không; dùng version/status và FK hiện có. Alembic vẫn một head `f03600000004`.
+- Commit: `fix(catalog): govern canonical versioned reference imports`.
 - Trạng thái cuối phiên: `COMPLETED`.
 
 ---
