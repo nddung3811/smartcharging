@@ -873,7 +873,7 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - File đã sửa/thêm: `scripts/import_reference_data.py`, `tests/test_import_reference_data.py`, `data/reference/README.md` và execution spec.
 - Kết quả: mọi reference ID map sang canonical migration code; technical values/connector được validate trước DB mutation; published spec không bị overwrite; authoritative change tạo version mới; conflict simulated/không đủ authority chỉ report; report có dataset checksum/provenance; tariff override dùng station code chuẩn hóa; importer không tạo charger template.
 - Idempotency: lượt đầu `created=0, unchanged=4, versioned=1, conflict=5, skipped=0`; lượt hai `created=0, unchanged=5, versioned=0, conflict=5, skipped=0`; model count chỉ tăng một lần cho `VF8_ECO` version 2. `VF7_PLUS`, `VF9_ECO`, `VF9_PLUS` simulated conflicts không được publish.
-- Test đã chạy: M2 importer `7 passed`; backend full suite `621 passed`; Ruff lint toàn repo pass; Ruff format hai file Python M2 pass; mypy isolated importer pass; `git diff --check` pass.
+- Test đã chạy: M2 importer `7 passed`; backend full suite `621 passed`; Ruff lint `src`, `tests` và importer pass; Ruff format hai file Python M2 pass; mypy isolated importer pass; `git diff --check` pass.
 - Migration: không; dùng version/status và FK hiện có. Alembic vẫn một head `f03600000004`.
 - Commit: `fix(catalog): govern canonical versioned reference imports`.
 - Trạng thái cuối phiên: `COMPLETED`.
