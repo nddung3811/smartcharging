@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M12_COMPLETED — M13_READY`
+`M13_PARTIAL — LOCAL_BENCHMARK_COMPLETED — AWS_STAGING_PENDING`
 
 ### Baseline khi lập tài liệu
 
@@ -607,7 +607,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M13 — Benchmark 5.850/19.181 và AWS staging rollout
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `PARTIAL — M13A LOCAL COMPLETED; AWS STAGING NOT STARTED`
 
 ### Công việc
 
@@ -815,6 +815,9 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-036 | M9 finish durable `succeeded` trước commit transaction offer | Audit có thể báo thành công khi `VerifiedOffer` rollback | M9 review | RESOLVED — success finish dùng business transaction, failure giữ durable audit |
 | W-037 | Password input và nút visibility cùng trong `label` | Accessible name của input bị mơ hồ, Playwright không chọn được duy nhất | M12 review | RESOLVED — markup tách label/input, E2E xác nhận một control được `getByLabel("Mật khẩu")` chọn |
 | W-038 | `ruff check src tests migrations scripts` chạm migration/script lịch sử có 28 lỗi style/import từ trước M9–M12 | Full-repository Ruff không phản ánh chất lượng thay đổi M9–M12 và sẽ buộc sửa lịch sử ngoài scope | M12 closeout | OPEN — `ruff check src tests` pass; nợ lịch sử để xử lý trong maintenance riêng |
+| W-039 | Spec ghi raw CSV tại `source/clean_supply.csv`, nhưng filesystem hiện có file tại `source/interim/clean_supply.csv` | Benchmark/import có thể dùng nhầm hoặc không tìm thấy source nếu hard-code đường dẫn tài liệu | M13A preflight | RESOLVED — harness nhận source path CLI, benchmark dùng file thực và checksum xác minh |
+| W-040 | Chạy PostgreSQL async test trực tiếp bằng pytest trên Windows có thể dùng `ProactorEventLoop`, psycopg từ chối connection | PostgreSQL test fail trước query dù container/schema hợp lệ | M13A validation | RESOLVED_OPERATIONALLY — bootstrap `WindowsSelectorEventLoopPolicy` trước PostgreSQL test command; không đổi application behavior |
+| W-041 | PostgreSQL query-plan test EXPLAIN một `snapshot_id` ngẫu nhiên không tồn tại; planner hợp lệ chọn scan rỗng thay vì range index | Gate index fail dù `EXPLAIN ANALYZE` trên snapshot import thật dùng `ix_discovery_snapshot_latitude_id` | M13A validation | OPEN — test cần fixture snapshot có dữ liệu/analyze riêng; không che bằng random UUID |
 
 ---
 
@@ -1092,6 +1095,23 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - M12 (W-037): `PasswordField` tách `label`/`input` bằng `htmlFor`/`id`; nút visibility có accessible name riêng không chứa “Mật khẩu”. E2E kiểm tra `getByLabel("Mật khẩu", { exact: true })` có đúng một control và scope alert nghiệp vụ, không đụng route announcer của Next.js. Playwright `desktop-chromium` + `mobile-chromium`: `10 passed (39.1s)` với fresh CI dev server.
 - Final gate: backend `695 passed, 6 skipped, 1 warning`; frontend Vitest `23 passed`; ESLint và Next.js production build pass; `ruff check src tests` pass; Alembic một head `f03600000011` và `upgrade head --sql` pass với `PYTHONUTF8=1`; `git diff --check` pass. Full Ruff bao gồm `migrations scripts` vẫn có 28 style/import lỗi lịch sử (W-038), không sửa ngoài scope.
 - Trạng thái cuối: `M12_COMPLETED — M13_READY`. Chưa bắt đầu M13, không push/merge/deploy/AWS và không chạy migration trên database người dùng.
+
+### 2026-08-29 — Phase M13A — Local benchmark (IN_PROGRESS)
+
+- Base commit: `af7c812`; branch `feature/m0-m3-foundations`, worktree sạch, tracking `origin/feature/m0-m3-foundations`, Alembic head `f03600000011`.
+- Scope: chỉ benchmark local PostgreSQL 16 cô lập và frontend production; không AWS staging/production, không database người dùng, không live routing/geocoding provider và không commit raw dataset/dump/artifact lớn.
+- Dataset candidate: `D:\Vin\PRJ\P-036-location\.cache\vgreen\source\interim\clean_supply.csv` (W-039; khác đường dẫn cũ trong spec). Sẽ tính lại checksum/row count bằng CSV streaming, dùng importer/provisioner hiện có, đo 5.850 và 19.181 record, rerun idempotency/restart và ghi JSON nhỏ + Markdown report tái lập được.
+- Gate dự kiến: PostgreSQL fresh migration/import/provision, discovery query/API/routing stub benchmark, frontend clustered GeoJSON benchmark, backend/frontend full gates, Alembic offline, Ruff scope, diff/secret scan.
+
+### 2026-08-29/30 — Phase M13A — Local benchmark closeout
+
+- PostgreSQL 16.15 container cô lập `p036-m13a-postgres16` chạy hai fresh database đến `f03600000011`; không dùng `ev_charging_postgres` hoặc database người dùng. Raw source thực tế `source/interim/clean_supply.csv` có 19.181 CSV record, checksum `703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953`; runtime registry có 5.850 ID, checksum `EEF0788CCDD01432FE91AA7E29893C55CA989BABEF61ECE14E5E48ED33052992`.
+- Harness `scripts/benchmark_station_discovery.py` nhận path CLI, dùng importer/provisioner thật, cố ý interrupt sau hai batch commit (1.000 record), resume và rerun idempotency. 5.850: resume 2.919s/2.004,06 rows/s, rerun 5.850 unchanged; 19.181: resume 9.184s/2.088,55 rows/s, rerun 19.181 unchanged; cả hai 0 conflict/reject.
+- Provision demo full là bottleneck thật: 5.850 first 226.849s/rerun 0.618s; 19.181 first 12.994,988s/rerun 1.753s. Không thay thế service/invariant bằng bulk SQL hay pipeline mới. Full DB có 19.181 discovery + 19.181 demo station, 42.980 connector; extra `LEGACY-SITE` inactive làm `charging_stations` count là 19.182.
+- API/query 15 iteration, page projection nhẹ/cap 250; full 19.181 p95: bbox 12.848ms, radius 21.211ms, filter 10.096ms, cursor first 12.117ms, summary 23.897ms, detail 5.650ms; concurrent 12 bbox wall 198.953ms. `EXPLAIN (ANALYZE, BUFFERS)` snapshot thật dùng `ix_discovery_snapshot_latitude_id` (full) / `ix_discovery_snapshot_longitude_id` (subset). Verified preselect gửi tối đa 24 destination vào deterministic stub, chỉ tạo 5 station state; unavailable metric vẫn null, không fabricate road distance/ETA.
+- Frontend clustered GeoJSON fixture 19.181: create p50/p95 5.543/14.264ms, update 6.795/12.953ms; `MapPicker` chỉ có hai site tạo DOM marker. Full report/JSON nhỏ ở `docs/benchmarks/`; production build pass. Budget là measured local p95 reference, không phải SLA/claim AWS.
+- Validation: focused discovery/provision/routing có 15 pass; test PostgreSQL plan với random nonexistent snapshot fail hợp lệ (W-041), không che bằng sửa test. Backend full `695 passed, 6 skipped, 1 warning`; frontend `24 passed`; ESLint/build/Ruff scope/Alembic offline/diff check pass. W-038 historical full Ruff debt giữ ngoài scope.
+- Cleanup sau review: `docker stop p036-m13a-postgres16; docker rm p036-m13a-postgres16`. Chưa chạy M13B/AWS, không push/merge/deploy. Trạng thái: `M13_PARTIAL — LOCAL_BENCHMARK_COMPLETED — AWS_STAGING_PENDING`.
 
 ---
 
