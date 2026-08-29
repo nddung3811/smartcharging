@@ -21,7 +21,8 @@ jobs:
     env:
       APP_ENV: testing
       APP_DEBUG: "false"
-      OPENAI_API_KEY: test-key
+      LLM_PROVIDER: deepseek
+      DEEPSEEK_API_KEY: test-key
       MAPBOX_API_KEY: pk.test-token
       JWT_SECRET_KEY: test-only-secret-that-is-long-enough
 
