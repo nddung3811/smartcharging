@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M3_COMPLETED — M4_NOT_STARTED`
+`M0_M4_COMPLETED — M5_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -499,7 +499,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M4 — Discovery read model, provenance và import
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -752,6 +752,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-011 | 2026-08-29 | Published catalog version là bất biến; conflict tạo version hoặc bị skip | Bảo toàn semantic reference và ngăn simulated data ghi đè canonical data | ACTIVE |
 | D-012 | 2026-08-29 | Import dataset lên AWS bằng explicit staging job sau benchmark; không bundle hoặc startup seed | Rollout có thể kiểm soát, rollback và không làm bẩn production | ACTIVE |
 | D-013 | 2026-08-29 | Trong demo environment, toàn bộ 19.181 trạm đều được hiển thị và tham gia luồng tối ưu bằng versioned deterministic capability profiles | Sản phẩm demo cần trải nghiệm toàn mạng lưới; vẫn phải giữ raw source và provenance nội bộ tách biệt | ACTIVE — DEMO EXCEPTION TO D-008 |
+| D-014 | 2026-08-29 | Verified engine nhận chính xác `TYPE_2` để kiểm tra tính khả thi toán học cho demo AC capability snapshot; không map `TYPE_2` sang CCS2 | D-013 và rule AC-only → AC không thể cùng đạt khi engine chỉ nhận CCS2/CHADEMO; hỗ trợ chính xác Type 2 giữ đúng connector và provenance, còn GB/T/Other vẫn unsupported | ACTIVE — NARROW DEMO CAPABILITY EXTENSION TO D-007 |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -766,7 +767,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 |---|---|---|---|---|
 | W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M8 | OPEN |
 | W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | OPEN |
-| W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Demo solver chỉ được dùng qua versioned capability snapshot; không được làm mất provenance hoặc coi là external verified equipment | M4/M5 | OPEN |
+| W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Demo solver chỉ được dùng qua versioned capability snapshot; không được làm mất provenance hoặc coi là external verified equipment | M4/M5 | RESOLVED_M4 |
 | W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M14 | DEFERRED |
 | W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | OPEN |
 | W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | OPEN |
@@ -785,6 +786,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-019 | `ruff check scripts` có 7 lỗi baseline trong các logging helper ngoài product runtime | Không liên quan M0–M3; giữ lint phase ở `src`, `tests` và scripts/migration đã sửa để tránh refactor tooling ngoài phạm vi | M0/M15 | ACCEPTED_BASELINE |
 | W-020 | `seed_demo_network()` tin tham số `environment` của caller trước `settings.app_env` | Caller có thể truyền `testing` để bypass production guard | M3 closeout | RESOLVED |
 | W-021 | Raw source không nằm tại đường dẫn đã ghi `source/clean_supply.csv` mà nằm tại `source/interim/clean_supply.csv` | Import M4 sẽ fail nếu dùng path cũ; file thực tế vẫn có checksum kỳ vọng | M4 | RESOLVED_PATH |
+| W-022 | 13.174 record AC-only phải dùng AC profile theo M4/D-013 nhưng verified engine M1 chỉ nhận CCS2/CHADEMO | Nếu giữ nguyên engine thì phần lớn registry không thể tham gia verified demo; nếu map sang CCS2 thì vi phạm canonical connector contract | M4/M5 | RESOLVED_BY_D014 |
 
 ---
 
@@ -910,6 +912,24 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Test đã chạy: demo seed focused `3 passed, 1 warning`; Ruff lint/format hai file Python pass; `git diff --check` pass.
 - Commit: `fix(bootstrap): enforce production seed guard`.
 - Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M4.
+
+### 2026-08-29 — Phase M4 — Discovery read model và deterministic demo capability
+
+- Base commit: `4e7c039`.
+- Branch/worktree: `feature/m0-m3-foundations` tại `D:\Vin\PRJ\P-036-final-plan`.
+- Trạng thái đầu phiên: sạch; Alembic có một head `f03600000005`.
+- Đối chiếu raw: đường dẫn thực tế là `D:\Vin\PRJ\P-036-location\.cache\vgreen\source\interim\clean_supply.csv`; parser streaming với `newline=""` đọc 19.181 record, 19.181 identity duy nhất, 0 tọa độ lỗi, 13.174 AC, 3.541 DC, 2.309 mixed, 157 thiếu power và ba ký tự `U+2028`; checksum SHA-256 khớp `703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953`.
+- Discrepancy W-022: rule AC-only → AC và yêu cầu mọi record tham gia demo không thể đạt nếu verified engine tiếp tục chỉ nhận CCS2/CHADEMO.
+- Quyết định mới/thay đổi: D-014 cho phép exact Type 2 mathematical verification trên demo capability snapshot; không suy diễn hoặc map sang CCS2, không thay đổi policy GB/T/Other.
+- Phạm vi thực hiện: additive discovery schema, importer streaming/idempotent, profile versioned, bulk demo provisioning opt-in theo batch, exact Type 2 verified mathematical support và test parser/model/import/provision/migration; không chạy migration/import trên database người dùng.
+- File đã sửa/thêm: `src/db/models/station_discovery.py`, migration `f03600000006`, discovery importer/provisioning services và commands, connector/vehicle/readiness integration, README, tests và execution spec.
+- Capability profile `p036-demo-capability-v1`: AC-only dùng published `VF_AC_11_2`/Type 2/22 kW aggregate; DC dùng published `VF_DC_60_2`/CCS2/120 kW aggregate; mixed dùng cả hai/142 kW; missing-power dùng conservative configured AC fallback 22 kW. Raw power/connector labels không bị sửa và generated equipment luôn có `external_equipment_verified=false`.
+- Kết quả raw dry-run: `total=19181`, `valid=19181`, `rejected=0`, checksum khớp; profile counts `ac_only=13174`, `dc=3541`, `mixed=2309`, `missing_power_fallback=157`.
+- Import/provisioning: snapshot identity gồm dataset version, checksum và capability profile version; record ID deterministic; rerun cùng snapshot no-op; conflicting content không ghi đè; provisioning dùng idempotency key theo discovery/profile, validate template trước mutation, commit tối đa 500 record/batch và runtime production không thể bị caller bypass.
+- Migration: offline PostgreSQL chain pass; một head `f03600000006`; không kết nối database người dùng. PostgreSQL JSONB/GIN/idempotency integration test được gắn vào isolated migrated CI database và skip local khi không có service.
+- Test đã chạy: M4/connector/readiness/optimizer focused `76 passed`; backend full `642 passed, 2 skipped, 1 warning`; hai skip là isolated PostgreSQL fresh-schema tests chỉ bật trong CI. Ruff lint scope thay đổi pass; Ruff format file mới pass; mypy isolated 5 file pass; `git diff --check` pass.
+- Rủi ro còn lại: license raw source vẫn chưa xác định (W-009/M13); chưa chạy import/provisioning mutation hoặc benchmark 19.181 record trên PostgreSQL thật; query path và query plan thuộc M5.
+- Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M5.
 
 ---
 

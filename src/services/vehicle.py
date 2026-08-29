@@ -97,12 +97,13 @@ class VehicleService:
 def _preferred_verified_capability(
     model: VehicleModel,
 ) -> tuple[ConnectorType, Decimal] | None:
-    """Choose a declared fast-charge capability without inventing CCS2 support."""
+    """Choose an exact declared capability without inventing connector support."""
 
-    if model.max_dc_power_kw is None:
-        return None
-    for raw_connector in model.connector_types or []:
-        connector = normalize_connector(raw_connector)
-        if connector in {ConnectorType.CCS2, ConnectorType.CHADEMO}:
-            return connector, model.max_dc_power_kw
+    connectors = [normalize_connector(item) for item in model.connector_types or []]
+    if model.max_dc_power_kw is not None:
+        for connector in connectors:
+            if connector in {ConnectorType.CCS2, ConnectorType.CHADEMO}:
+                return connector, model.max_dc_power_kw
+    if model.max_ac_power_kw is not None and ConnectorType.TYPE_2 in connectors:
+        return ConnectorType.TYPE_2, model.max_ac_power_kw
     return None

@@ -40,6 +40,12 @@ from src.db.models.notification import (
 from src.db.models.pricing import PricingPolicy
 from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation, StationStatus
+from src.db.models.station_discovery import (
+    DataImportSnapshot,
+    DiscoveryPromotionStatus,
+    ImportSnapshotStatus,
+    StationDiscoveryRecord,
+)
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
@@ -66,6 +72,10 @@ __all__ = [
     "CatalogStatus",
     "ChargingMode",
     "ChargingStation",
+    "DataImportSnapshot",
+    "DiscoveryPromotionStatus",
+    "ImportSnapshotStatus",
+    "StationDiscoveryRecord",
     "Conversation",
     "ElectricityTariff",
     "GridTelemetry",

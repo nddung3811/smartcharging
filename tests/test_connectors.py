@@ -63,6 +63,7 @@ def test_connector_normalizer_rejects_unknown_values(raw: object) -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        ("TYPE2", VerifiedConnectorType.TYPE_2),
         ("CCS2", VerifiedConnectorType.CCS2),
         ("chademo", VerifiedConnectorType.CHADEMO),
     ],
@@ -74,7 +75,7 @@ def test_verified_adapter_maps_only_supported_connectors(
     assert to_verified_connector(raw) is expected
 
 
-@pytest.mark.parametrize("raw", ["TYPE2", "GB/T", "OTHER"])
+@pytest.mark.parametrize("raw", ["GB/T", "OTHER"])
 def test_verified_adapter_returns_structured_unsupported_reason(raw: str) -> None:
     with pytest.raises(VerifiedConnectorUnsupportedError) as error:
         to_verified_connector(raw)
@@ -130,10 +131,12 @@ def test_catalog_boundary_rejects_duplicate_aliases() -> None:
 def test_vehicle_snapshot_uses_declared_verified_capability_without_ccs2_fallback() -> None:
     chademo_model = SimpleNamespace(
         connector_types=["TYPE2", "CHADEMO"],
+        max_ac_power_kw=Decimal("11"),
         max_dc_power_kw=Decimal("50"),
     )
     type_2_only_model = SimpleNamespace(
         connector_types=["TYPE2"],
+        max_ac_power_kw=Decimal("7.2"),
         max_dc_power_kw=Decimal("50"),
     )
 
@@ -141,10 +144,13 @@ def test_vehicle_snapshot_uses_declared_verified_capability_without_ccs2_fallbac
         ConnectorType.CHADEMO,
         Decimal("50"),
     )
-    assert _preferred_verified_capability(type_2_only_model) is None
+    assert _preferred_verified_capability(type_2_only_model) == (
+        ConnectorType.TYPE_2,
+        Decimal("7.2"),
+    )
 
 
-def test_verified_service_exposes_structured_unsupported_reason() -> None:
+def test_verified_service_accepts_exact_type_2_capability() -> None:
     request = SimpleNamespace(
         status=ChargingRequestStatus.PENDING,
         departure_time=datetime.now(UTC) + timedelta(hours=1),
@@ -152,10 +158,7 @@ def test_verified_service_exposes_structured_unsupported_reason() -> None:
         vehicle=SimpleNamespace(connector_type=ConnectorType.TYPE_2),
     )
 
-    with pytest.raises(BusinessRuleError) as error:
-        VerifiedDecisionService._validate_request(request)
-
-    assert error.value.detail_code == "verified_connector_unsupported"
+    VerifiedDecisionService._validate_request(request)
 
 
 class _StationSession:

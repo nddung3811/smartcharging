@@ -110,7 +110,7 @@ async def test_readiness_reason_codes(
         }
         assert "charger_connectors.connector_type IN" in supported_sql
         assert {"ccs2", "chademo"} <= supported_params
-        assert "type_2" not in supported_params
+        assert "type_2" in supported_params
 
 
 @pytest.mark.asyncio

@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     verified_top_k: int = Field(default=3, ge=1, le=10)
     verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)
     verified_candidate_station_limit: int = Field(default=5, ge=1, le=24)
+    demo_capability_profile_version: str = Field(default="p036-demo-capability-v1", min_length=1)
+    demo_ac_charger_type_code: str = Field(default="VF_AC_11_2", min_length=1)
+    demo_dc_charger_type_code: str = Field(default="VF_DC_60_2", min_length=1)
+    demo_missing_power_charger_type_code: str = Field(default="VF_AC_11_2", min_length=1)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")

@@ -8,6 +8,7 @@ from src.core.connectors import ConnectorContractError, ConnectorType, normalize
 from src.verified_charging.domain.charging import ConnectorType as VerifiedConnectorType
 
 _VERIFIED_CONNECTOR_MAP: Final[dict[ConnectorType, VerifiedConnectorType]] = {
+    ConnectorType.TYPE_2: VerifiedConnectorType.TYPE_2,
     ConnectorType.CCS2: VerifiedConnectorType.CCS2,
     ConnectorType.CHADEMO: VerifiedConnectorType.CHADEMO,
 }
@@ -24,7 +25,7 @@ class VerifiedConnectorUnsupportedError(ConnectorContractError):
         ValueError.__init__(
             self,
             f"verified engine does not support connector '{connector.value}'; "
-            "supported connectors: ccs2, chademo; no implicit mapping is applied",
+            "supported connectors: type_2, ccs2, chademo; no implicit mapping is applied",
         )
 
 

@@ -118,6 +118,25 @@ python scripts/seed_demo_network.py
 
 Lệnh dùng đúng charger template `VF_DC_60_2` version 1, chạy lặp lại không tạo trùng và bị chặn trong `production`. `/health` chỉ là process liveness cho Docker/ECS; `/readiness` trả reason code nghiệp vụ khi database chưa dùng được, chưa có trạm vận hành, chưa có connector hoặc chưa có connector được verified engine hỗ trợ.
 
+Registry discovery là read model riêng, không thay thế `ChargingStation → Charger → ChargerConnector`. Migration và backend startup không tự import registry. Kiểm tra raw CSV không ghi database bằng lệnh:
+
+```bash
+python -m scripts.import_station_discovery <clean_supply.csv> \
+  --dataset-version <version> \
+  --expected-checksum <sha256> \
+  --dry-run
+```
+
+Sau khi chủ động import trên database demo/test, materialize operational projection theo batch bằng lệnh opt-in riêng:
+
+```bash
+python -m scripts.provision_demo_discovery_network \
+  --dataset-version <version> \
+  --batch-size 100
+```
+
+Bulk provisioning dùng capability profile versioned, giữ raw fields và provenance nội bộ, chạy lại không tạo trùng, và luôn bị chặn khi runtime là `production`.
+
 ```bash
 docker compose logs -f backend frontend
 docker compose down
