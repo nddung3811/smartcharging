@@ -128,7 +128,7 @@ Không được tạo model thứ hai có cùng trách nhiệm với các model 
 - Raw source có ba ký tự Unicode `U+2028`. Loader phải đọc theo record/CSV streaming; không dùng `splitlines()` vì sẽ tạo sai số dòng.
 - License/quyền sử dụng dataset hiện là `unknown`. Không publish production trước khi có quyết định pháp lý/provenance.
 
-**Kết luận:** 19.181 dòng là dữ liệu discovery, không phải 19.181 trạm vận hành. Không import trực tiếp vào `ChargingStation`.
+**Kết luận:** cả 19.181 dòng phải được import, hiển thị và có thể tham gia luồng demo. Raw fields vẫn nằm trong discovery read model; demo capability còn thiếu được bổ sung bằng profile xác định, có version và provenance nội bộ. Không ghi dữ liệu sinh thêm đè lên raw source. Production ngoài chế độ demo vẫn phải tuân theo equipment verification gate.
 
 ### 3.2. Catalog xe và bộ sạc
 
@@ -215,11 +215,15 @@ Tích hợp theo `main`:
 
 - `ChargingStation → Charger → ChargerConnector` tiếp tục là source of truth **chỉ cho mạng vận hành**.
 - Thêm read model `StationDiscoveryRecord` và `DataImportSnapshot` cho registry chưa được xác minh.
-- Không tạo `Charger`/`ChargerConnector` từ công suất hoặc connector suy đoán.
+- Trong demo environment, toàn bộ 19.181 record phải có demo capability profile để đủ điều kiện tìm kiếm, tối ưu, chọn trạm và tạo lịch.
+- Capability profile phải được sinh bằng rule deterministic, versioned và idempotent theo dữ liệu nguồn: AC-only dùng AC profile; DC/mixed dùng DC/mixed profile; dòng thiếu công suất dùng fallback profile đã chốt trong config.
+- Dữ liệu connector/công suất sinh thêm không được ghi đè raw source; phải lưu provenance nội bộ để audit và tái lập.
 - Import vào discovery phải idempotent, streaming, có checksum, dataset version, provenance và report.
-- Operator promotion là command riêng: chỉ record đã đủ identity, tọa độ, equipment evidence và policy mới được chuyển sang operational station.
+- Bulk demo provisioning là command riêng, explicit và chỉ bật trong demo/staging environment. Command phải materialize operational station/equipment cho toàn bộ record theo capability profile mà không tạo duplicate.
+- Production promotion ngoài demo mode vẫn là command riêng và chỉ record đủ identity, tọa độ, equipment evidence và policy mới được chuyển sang operational station.
 - Promotion không ghi đè trường operator-owned và phải có audit/idempotency key.
-- Connector provenance mô phỏng không được gắn nhãn verified equipment hoặc đưa vào verified solver.
+- Verified engine được phép kiểm tra tính khả thi toán học trên demo capability snapshot; kết quả này không được làm mất provenance hoặc biến equipment-generated data thành external verified equipment.
+- Primary Driver UI dùng ngôn ngữ sản phẩm thông thường như “Chi phí ước tính”; provenance kỹ thuật được giữ trong backend/audit và technical detail thay vì hiển thị dày đặc.
 - License gate phải qua trước production publication; staging có thể dùng dữ liệu gắn nhãn hạn chế để kiểm thử hiệu năng.
 
 ### 4.2. Candidate discovery và verified offer
@@ -502,13 +506,16 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 - Thêm `DataImportSnapshot`, `StationDiscoveryRecord` và spatial indexes bằng migration additive.
 - Viết streaming importer có `--dry-run`, checksum và Unicode-safe parsing.
 - Import thử subset 5.850, sau đó raw 19.181 trên test/staging.
-- Thêm license/provenance gate và controlled promotion command.
+- Thêm versioned demo capability profiles cho AC-only, DC/mixed và missing-power records.
+- Thêm bulk demo provisioning command cho toàn bộ 19.181 record; giữ production license/provenance gate và controlled promotion command riêng.
 
 ### Tiêu chí hoàn thành
 
 - Import đủ số record kỳ vọng với report hợp lệ/rejected rõ ràng.
 - Chạy hai lần không duplicate.
-- Không tạo operational charger/connector từ simulated evidence.
+- Toàn bộ record có demo capability hợp lệ, có thể vào candidate/verified flow trong demo environment.
+- Sinh demo equipment deterministic, tái lập được và không ghi đè raw fields.
+- Demo provisioning bị chặn mặc định ngoài demo/staging environment.
 - Operator-owned data không bị ghi đè.
 
 ## Phase M5 — Spatial discovery API và provider boundary
@@ -744,8 +751,10 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-010 | 2026-08-29 | Network UI/API bắt buộc viewport query, cursor pagination, lightweight projection và clustering | Full-load/polling/DOM-marker hiện tại không chịu được 5.850–19.181 record | ACTIVE |
 | D-011 | 2026-08-29 | Published catalog version là bất biến; conflict tạo version hoặc bị skip | Bảo toàn semantic reference và ngăn simulated data ghi đè canonical data | ACTIVE |
 | D-012 | 2026-08-29 | Import dataset lên AWS bằng explicit staging job sau benchmark; không bundle hoặc startup seed | Rollout có thể kiểm soát, rollback và không làm bẩn production | ACTIVE |
+| D-013 | 2026-08-29 | Trong demo environment, toàn bộ 19.181 trạm đều được hiển thị và tham gia luồng tối ưu bằng versioned deterministic capability profiles | Sản phẩm demo cần trải nghiệm toàn mạng lưới; vẫn phải giữ raw source và provenance nội bộ tách biệt | ACTIVE — DEMO EXCEPTION TO D-008 |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
+D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
 
 ---
 
@@ -757,7 +766,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 |---|---|---|---|---|
 | W-001 | Worker hiện có thể tự điền `plugged_at` khi slot đến hạn | Có thể coi no-show là đã cắm sạc | M8 | OPEN |
 | W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | OPEN |
-| W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Không được gắn nhãn verified equipment hoặc đưa thẳng vào solver | M4/M5 | OPEN |
+| W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Demo solver chỉ được dùng qua versioned capability snapshot; không được làm mất provenance hoặc coi là external verified equipment | M4/M5 | OPEN |
 | W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M14 | DEFERRED |
 | W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | OPEN |
 | W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | OPEN |
@@ -813,7 +822,7 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Test đã chạy trên clean baseline: backend full suite với test environment cục bộ.
 - Kết quả: `588 passed, 1 failed`; lỗi còn lại là test agent phụ thuộc deadline cố định.
 - Phát hiện mới: full station load/polling/DOM marker, all-station nearby scan, registry 19.181 dòng, simulated connector provenance, catalog identity conflict và connectorless bootstrap.
-- Quyết định mới/thay đổi: D-007 đến D-012; D-008 thay thế D-004.
+- Quyết định mới/thay đổi: D-007 đến D-013; D-008 thay thế D-004 và D-013 mở ngoại lệ bulk provisioning riêng cho demo/staging.
 - Rủi ro còn lại: license dataset chưa xác định; chưa benchmark frontend/API với 19.181 dòng; chưa triển khai code.
 - Commit: chưa commit.
 - Trạng thái cuối phiên: `PLAN_REVIEWED — IMPLEMENTATION_NOT_STARTED`.
