@@ -18,6 +18,9 @@ export const api = {
   updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
   verifiedStrategyComparison: (id) =>
     apiRequest(`/verified-decisions/requests/${id}/strategy-comparison`),
+  optimizationRuns: (params = {}) =>
+    apiRequest(`/optimization-runs?${queryString(params)}`),
+  optimizationRun: (id) => apiRequest(`/optimization-runs/${id}`),
   acceptVerifiedOffer: (id, conversationId = null) =>
     apiRequest(`/verified-decisions/offers/${id}/accept`, {
       method: "POST",

@@ -48,7 +48,7 @@ from src.db.models.station_discovery import (
 )
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
-from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
+from src.db.models.verified_decision import OptimizationRun, VerifiedActionProposal, VerifiedOffer
 
 __all__ = [
     "ApprovalActionType",
@@ -91,5 +91,6 @@ __all__ = [
     "VehicleModel",
     "VerifiedActionProposal",
     "VerifiedOffer",
+    "OptimizationRun",
     "StationStatus",
 ]

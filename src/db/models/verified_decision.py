@@ -48,6 +48,12 @@ class VerifiedOffer(Base):
     request_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("charging_requests.id", ondelete="CASCADE"), nullable=False
     )
+    optimization_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("optimization_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     station_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("charging_stations.id", ondelete="RESTRICT"), nullable=False
     )
@@ -181,6 +187,40 @@ class VerifiedOffer(Base):
     @property
     def is_partial_fulfillment(self) -> bool:
         return self.solver_payload.get("is_partial_fulfillment") is True
+
+
+class OptimizationRun(Base):
+    """Immutable audit summary of one verified recommendation execution."""
+
+    __tablename__ = "optimization_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'failed', 'infeasible', 'unresolved')",
+            name="status_valid",
+        ),
+        Index("ix_optimization_runs_user_created", "user_id", "created_at"),
+        Index("ix_optimization_runs_request_created", "request_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("charging_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    trigger_reason: Mapped[str] = mapped_column(String(50), nullable=False)
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    network_snapshot_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    objective_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    solver_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    result_summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class VerifiedActionProposal(Base):

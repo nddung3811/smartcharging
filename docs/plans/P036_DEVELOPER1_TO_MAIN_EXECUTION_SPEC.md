@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M8_COMPLETED — M9_READY`
+`M9_COMPLETED — M10_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -575,7 +575,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M9 — Optimization observability
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 - Thêm `OptimizationRun`, input hash/version/duration/result/error summary.
 - Link `VerifiedOffer`; KPI tính ở backend.
@@ -761,6 +761,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-020 | 2026-08-29 | Discovery giữ nguyên tọa độ raw đến scale 7; khi materialize sang operational schema scale 6 thì dùng `ROUND_HALF_EVEN` và lưu coordinate projection provenance | Không làm mất raw/audit identity nhưng vẫn giữ contract tọa độ hiện hữu của `ChargingStation`; tránh importer conflict và provisioning failure | ACTIVE |
 | D-021 | 2026-08-29 | `ChargerTelemetry` là immutable observation/audit log có identity `(source, source_event_id)`; `Charger` và `ChargingSession` tiếp tục là current-state source of truth và chỉ nhận observation mới hơn, hợp lệ | Retry/out-of-order phải được audit mà không nhân đôi transition hoặc làm lùi trạng thái; không tạo telemetry state machine song song | ACTIVE |
 | D-022 | 2026-08-29 | `ChargingSchedule` tiếp tục là reservation source of truth và giữ immutable `arrival_due_at`/`hold_until` cùng release audit; session chờ chỉ là durable execution projection, không được tự ghi `plugged_at` hoặc chiếm connector trước check-in thật | Accept cần giữ lịch sử/reload được nhưng no-show phải dựa trên hold policy, không dựa vào việc session row có tồn tại; tránh tạo reservation table hoặc physical-state giả | ACTIVE |
+| D-023 | 2026-08-29 | `OptimizationRun` là immutable audit/evidence record cho một lần gọi verified recommendation; `VerifiedOffer` liên kết run nhưng engine M3 và `VerifiedOffer` vẫn là source of truth cho feasibility/offer | Cần giải thích input, snapshot, solver outcome và KPI mà không dựng optimizer thứ hai hoặc để frontend tự suy luận utilization | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -1037,6 +1038,17 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - PostgreSQL cô lập: fresh PostgreSQL 16 lên `f03600000010`; verified network lock chặn transaction accept thứ hai cho tới khi transaction thứ nhất kết thúc; no-show state còn nguyên qua worker session mới và replay trả `0`. Downgrade về `f03600000009` rồi upgrade lại backfill `1|true|true|true` cho row legacy.
 - Test: focused `22 passed`; PostgreSQL M8 `4 passed`; backend full `674 passed, 6 skipped, 1 warning`; frontend `22 passed`; ESLint pass; Next.js production build pass; Ruff scope thay đổi pass; Alembic offline SQL pass với `PYTHONUTF8=1`; mypy scope báo 11 lỗi baseline hiện hữu trong `config.py`, `charging_session.py`, `verified_decision.py`, không phát sinh tại hunk M8.
 - Trạng thái cuối phase: `COMPLETED`; W-001/W-002/W-032 đã đóng, đủ gate để bắt đầu M9.
+
+### 2026-08-29 — Phase M9 — Optimization observability
+
+- Base commit: `8184586`.
+- Audit: `VerifiedOffer` đã giữ solver/evidence payload nhưng chưa có durable record cho input snapshot, trigger, duration, failure hoặc summary lần recommendation; Operator không có read-only run view.
+- Decision D-023: thêm audit-only `OptimizationRun`, link nullable từ `VerifiedOffer`; không tạo optimizer, scheduler hoặc utilization calculator thứ hai.
+- Phạm vi dự kiến: additive migration, stable input hash, backend-calculated KPI/summary, read-only Operator API và focused success/failure/link tests.
+- Implementation: migration `f03600000011` thêm audit-only `optimization_runs` và link nullable `VerifiedOffer.optimization_run_id`. Audit dùng transaction độc lập để rollback transaction HTTP không xóa evidence solver; M3 verified engine vẫn là solver duy nhất. Backend lưu summary/KPI, còn load/baseline không có evidence được giữ `null`, không suy diễn.
+- API: Operator chỉ đọc qua `GET /optimization-runs` (filter request/status, limit tối đa 100) và `GET /optimization-runs/{id}`; detail mới gồm input snapshot.
+- Test: M9 migration/service/explainability focused `13 passed` (1 warning Torch/NumPy baseline); Ruff scope thay đổi pass; Alembic một head `f03600000011`.
+- Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M10.
 
 ---
 

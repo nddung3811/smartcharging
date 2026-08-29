@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -26,7 +27,7 @@ from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
-from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
+from src.db.models.verified_decision import OptimizationRun, VerifiedActionProposal, VerifiedOffer
 from src.integrations.economics import VerifiedEconomicsAdapter
 from src.integrations.request_capabilities import verified_request_capabilities
 from src.integrations.state import (
@@ -48,6 +49,7 @@ from src.services.base import (
     transaction,
     utc_now,
 )
+from src.services.optimization_run import OptimizationRunService
 from src.verified_charging.economics.models import EconomicComparisonContext
 from src.verified_charging.economics.ranking import rank_verified_offers_by_cost
 from src.verified_charging.network_offers.contracts import (
@@ -119,6 +121,37 @@ class VerifiedDecisionService:
     ) -> tuple[str, str, list[VerifiedOffer]]:
         request = await self._request_for_actor(request_id, actor)
         self._validate_request(request)
+        started_at = time.perf_counter()
+        run = await OptimizationRunService.start_durable(
+            user_id=request.user_id,
+            request_id=request.id,
+            trigger_reason="verified_recommendation",
+            input_snapshot=self._optimization_input_snapshot(request, required_station_id),
+        )
+        try:
+            return await self._recommend_with_audit(
+                request,
+                required_station_id=required_station_id,
+                run=run,
+                started_at=started_at,
+            )
+        except Exception as exc:
+            await OptimizationRunService.finish_durable(
+                run.id,
+                status=self._optimization_failure_status(exc),
+                duration_ms=self._duration_ms(started_at),
+                error_code=self._optimization_error_code(exc),
+            )
+            raise
+
+    async def _recommend_with_audit(
+        self,
+        request: ChargingRequest,
+        *,
+        required_station_id: uuid.UUID | None,
+        run: OptimizationRun,
+        started_at: float,
+    ) -> tuple[str, str, list[VerifiedOffer]]:
         bundle = await self._snapshot(request)
         verified_energy = request.required_energy_kwh
         turn, result = self._run_recommendation(
@@ -237,6 +270,7 @@ class VerifiedDecisionService:
             values = dict(
                 user_id=request.user_id,
                 request_id=request.id,
+                optimization_run_id=run.id,
                 station_id=uuid.UUID(offer.station_id),
                 station_name=station.name,
                 station_address=station.address,
@@ -286,7 +320,74 @@ class VerifiedDecisionService:
                 f"Hệ thống đã xác minh các phương án sạc một phần, dự kiến đạt khoảng "
                 f"{expected_final_soc}% đúng deadline."
             )
+        await OptimizationRunService.finish_durable(
+            run.id,
+            status="succeeded",
+            duration_ms=self._duration_ms(started_at),
+            network_snapshot_version=bundle.state.source_sequence_or_version,
+            solver_metadata={
+                "engine": "verified_m3",
+                "snapshot_minute": bundle.state.current_minute,
+                "candidate_count": len(bundle.state.station_ids),
+            },
+            result_summary=self._optimization_result_summary(bundle, persisted),
+        )
         return (turn.reply.verdict.value, message, persisted)
+
+    @staticmethod
+    def _duration_ms(started_at: float) -> int:
+        return max(0, int((time.perf_counter() - started_at) * 1000))
+
+    @staticmethod
+    def _optimization_failure_status(error: Exception) -> str:
+        if isinstance(error, ProvenInfeasibleError):
+            return "infeasible"
+        if isinstance(error, VerificationUnresolvedError):
+            return "unresolved"
+        return "failed"
+
+    @staticmethod
+    def _optimization_error_code(error: Exception) -> str:
+        detail_code = getattr(error, "detail_code", None)
+        return str(detail_code or error.__class__.__name__).upper()[:80]
+
+    @staticmethod
+    def _optimization_input_snapshot(
+        request: ChargingRequest, required_station_id: uuid.UUID | None
+    ) -> dict[str, Any]:
+        return {
+            "request_id": str(request.id),
+            "vehicle_id": str(request.vehicle_id),
+            "current_soc": str(request.current_soc),
+            "target_soc": str(request.target_soc),
+            "required_energy_kwh": str(request.required_energy_kwh),
+            "earliest_start_time": request.earliest_start_time.isoformat(),
+            "departure_time": request.departure_time.isoformat(),
+            "connector_capabilities": request.connector_capabilities,
+            "max_search_radius_km": str(request.max_search_radius_km),
+            "required_station_id": str(required_station_id) if required_station_id else None,
+        }
+
+    @staticmethod
+    def _optimization_result_summary(
+        bundle: SnapshotBundle, offers: list[VerifiedOffer]
+    ) -> dict[str, Any]:
+        waiting_minutes = [
+            max(0, int((offer.charging_start_at - offer.arrival_at).total_seconds() / 60))
+            for offer in offers
+        ]
+        fees = [offer.user_energy_fee for offer in offers if offer.user_energy_fee is not None]
+        return {
+            "candidate_count": len(bundle.state.station_ids),
+            "verified_offer_count": len(offers),
+            "expected_waiting_minutes": min(waiting_minutes) if waiting_minutes else None,
+            "travel_minutes": min((offer.travel_minutes for offer in offers), default=None),
+            "estimated_cost_vnd": str(min(fees)) if fees else None,
+            "load_before_kw": None,
+            "load_after_kw": None,
+            "baseline_saving_vnd": None,
+            "infeasibility_reason": None,
+        }
 
     def _run_recommendation(
         self,
