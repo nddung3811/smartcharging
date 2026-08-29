@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M10_COMPLETED — M11_READY`
+`M11_COMPLETED — M12_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -591,7 +591,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M11 — Hội thoại tiếng Việt nhiều lượt
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 - Structured extraction, timezone-aware temporal normalization và geocode confirmation.
 - Test “5 rưỡi chiều nay”, “quanh Hoàng Mai”, “gần VinUni” và context nhiều lượt.
@@ -1059,6 +1059,14 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Decision: D-024.
 - Test: notification/M8/telemetry focused `11 passed, 2 skipped` (isolated PostgreSQL), 1 Torch/NumPy baseline warning; changed-scope Ruff passed.
 - Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M11.
+
+### 2026-08-29 — Phase M11 — Hội thoại tiếng Việt nhiều lượt
+
+- Base commit: `b1234d4`.
+- Audit: graph đã giữ `extracted_data` qua turn, chỉ hỏi missing fields, xác nhận station/location candidate trước khi dùng tọa độ, và policy chỉ gọi typed tools; D-006 vẫn chặn offer/reservation/mutation do LLM tự quyết.
+- Implementation: bổ sung normalizer deterministic Asia/Ho_Chi_Minh cho các phrase deadline hỗ trợ: “5 giờ chiều nay”, “5 rưỡi chiều”, “trước 12 giờ đêm”, “sáng mai”. Node extraction chỉ dùng normalizer khi structured extraction chưa có deadline; text mơ hồ không tạo deadline.
+- Test: agent temporal/planning/dialogue/schema focused `54 passed` (1 Torch/NumPy baseline warning); changed-scope Ruff passed.
+- Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M12.
 
 ---
 

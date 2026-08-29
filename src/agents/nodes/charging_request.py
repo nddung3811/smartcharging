@@ -35,6 +35,7 @@ from src.agents.tools import (
     get_realtime_station_information,
     list_user_vehicles,
 )
+from src.agents.vietnamese_time import normalize_vietnamese_deadline
 from src.core.timezone import APP_TIMEZONE_NAME, local_now
 
 REQUIRED_CHARGING_FIELDS = ("vehicle_id", "current_soc", "target_soc")
@@ -121,6 +122,13 @@ async def extract_charging_request_node(state: AgentState, config: Optional[Runn
             exclude_none=True,
             exclude={"use_selected_station", "station_constraint_strength"},
         )
+        if newest_values.get("departure_time") is None:
+            normalized_deadline = normalize_vietnamese_deadline(
+                _latest_user_content(state),
+                now=current_time,
+            )
+            if normalized_deadline is not None:
+                newest_values["departure_time"] = normalized_deadline
         if newest_values.get("departure_time") is not None:
             newest_values["charge_immediately"] = False
         extracted.update(newest_values)
