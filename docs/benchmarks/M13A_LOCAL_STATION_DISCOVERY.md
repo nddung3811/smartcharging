@@ -1,5 +1,7 @@
 # M13A — Local benchmark station discovery
 
+Follow-up M13A.1 đã tối ưu bulk provisioning và sửa benchmark reliability; xem `M13A1_BULK_DEMO_PROVISIONING.md`.
+
 Ngày chạy: 2026-08-29/30. Phạm vi là local-only; không có AWS, deploy, Mapbox/OSRM hay database người dùng.
 
 ## Môi trường và provenance

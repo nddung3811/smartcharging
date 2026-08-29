@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M13_PARTIAL — LOCAL_BENCHMARK_COMPLETED — AWS_STAGING_PENDING`
+`M13_PARTIAL — M13A.1_PROVISIONING_OPTIMIZED — AWS_STAGING_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -607,7 +607,17 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M13 — Benchmark 5.850/19.181 và AWS staging rollout
 
-**Trạng thái:** `PARTIAL — M13A LOCAL COMPLETED; AWS STAGING NOT STARTED`
+**Trạng thái:** `PARTIAL — M13A.1 PROVISIONING OPTIMIZED; AWS STAGING READY BUT NOT STARTED`
+
+### M13A.1 — Bulk demo provisioning và benchmark reliability
+
+**Trạng thái:** `COMPLETED`
+
+- Giữ `StationService.provision()` làm canonical single-station API path; bulk demo path phải dùng chung validation/canonicalization nhưng ghi theo batch, không reload từng station.
+- Profile trên PostgreSQL 16 fresh phải định lượng statement, thời gian theo phase/batch và memory trước khi tối ưu.
+- First-run 19.181 record có engineering budget local tối đa 15 phút trên cùng máy/container; đây không phải SLA hoặc claim thương mại.
+- Sửa W-041 bằng snapshot có dữ liệu thật; cursor benchmark phải chứng minh trang kế tiếp thực sự có dữ liệu, không duplicate/gap và dùng cùng limit khi so sánh hai quy mô.
+- Chỉ chuyển sang `AWS_STAGING_READY` khi fresh import/provision, interrupt/resume, rerun idempotency và các gate regression đều đạt.
 
 ### Công việc
 
@@ -765,6 +775,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-024 | 2026-08-29 | Notification mutation nhận fact/evidence bundle từ domain; optional LLM chỉ được render lại khi bảo toàn literal facts, nếu không deterministic fallback | Ngăn LLM tạo thời gian, giá, nguyên nhân hoặc state không có evidence; dedupe vẫn thuộc persistence service | ACTIVE |
 | D-025 | 2026-08-29 | `OptimizationRun` chỉ được đánh dấu `succeeded` trong cùng transaction với `VerifiedOffer`; failure audit dùng transaction độc lập sau rollback | Ngăn audit báo thành công khi offer rollback, vẫn giữ evidence cho infeasible/unresolved/failure | ACTIVE |
 | D-026 | 2026-08-29 | Thay phần free-form rendering của D-024 bằng template selection giới hạn; backend sở hữu toàn bộ title/content/fact interpolation, provider chỉ chọn presentation hợp lệ | Literal-presence không chứng minh absence của claim mới; contract mới loại bỏ khả năng LLM thêm giá, ETA, ưu đãi, trạm, nguyên nhân hoặc action | ACTIVE |
+| D-027 | 2026-08-30 | Giữ `StationService.provision()` cho API đơn trạm; bulk demo path dùng chung canonical validation/row builders rồi prefetch và multi-row insert theo batch | Loại round-trip/reload tăng theo từng station mà không tạo service/domain/source of truth cạnh tranh; link discovery và operational equipment vẫn commit atomically | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -817,7 +828,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-038 | `ruff check src tests migrations scripts` chạm migration/script lịch sử có 28 lỗi style/import từ trước M9–M12 | Full-repository Ruff không phản ánh chất lượng thay đổi M9–M12 và sẽ buộc sửa lịch sử ngoài scope | M12 closeout | OPEN — `ruff check src tests` pass; nợ lịch sử để xử lý trong maintenance riêng |
 | W-039 | Spec ghi raw CSV tại `source/clean_supply.csv`, nhưng filesystem hiện có file tại `source/interim/clean_supply.csv` | Benchmark/import có thể dùng nhầm hoặc không tìm thấy source nếu hard-code đường dẫn tài liệu | M13A preflight | RESOLVED — harness nhận source path CLI, benchmark dùng file thực và checksum xác minh |
 | W-040 | Chạy PostgreSQL async test trực tiếp bằng pytest trên Windows có thể dùng `ProactorEventLoop`, psycopg từ chối connection | PostgreSQL test fail trước query dù container/schema hợp lệ | M13A validation | RESOLVED_OPERATIONALLY — bootstrap `WindowsSelectorEventLoopPolicy` trước PostgreSQL test command; không đổi application behavior |
-| W-041 | PostgreSQL query-plan test EXPLAIN một `snapshot_id` ngẫu nhiên không tồn tại; planner hợp lệ chọn scan rỗng thay vì range index | Gate index fail dù `EXPLAIN ANALYZE` trên snapshot import thật dùng `ix_discovery_snapshot_latitude_id` | M13A validation | OPEN — test cần fixture snapshot có dữ liệu/analyze riêng; không che bằng random UUID |
+| W-041 | PostgreSQL query-plan test EXPLAIN một `snapshot_id` ngẫu nhiên không tồn tại; planner hợp lệ chọn scan rỗng thay vì range index | Gate index fail dù `EXPLAIN ANALYZE` trên snapshot import thật dùng `ix_discovery_snapshot_latitude_id` | M13A validation | RESOLVED — PostgreSQL test tạo snapshot 1.000 row thật, `ANALYZE` và EXPLAIN đúng fixture; benchmark full cũng lưu plan snapshot import thật |
+| W-042 | Model `PricingPolicy` khai báo check constraint cho giá điện không âm và version dương nhưng migration lịch sử không có hai constraint này | ORM metadata và fresh PostgreSQL schema lệch nhau; bulk path vẫn chỉ sinh canonical pricing backend-owned nhưng database chưa tự chặn mọi writer ngoài luồng | M15/schema maintenance | OPEN — ghi nhận trong M13A.1, không mở corrective migration ngoài scope tối ưu provisioning |
 
 ---
 
@@ -1112,6 +1124,31 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Frontend clustered GeoJSON fixture 19.181: create p50/p95 5.543/14.264ms, update 6.795/12.953ms; `MapPicker` chỉ có hai site tạo DOM marker. Full report/JSON nhỏ ở `docs/benchmarks/`; production build pass. Budget là measured local p95 reference, không phải SLA/claim AWS.
 - Validation: focused discovery/provision/routing có 15 pass; test PostgreSQL plan với random nonexistent snapshot fail hợp lệ (W-041), không che bằng sửa test. Backend full `695 passed, 6 skipped, 1 warning`; frontend `24 passed`; ESLint/build/Ruff scope/Alembic offline/diff check pass. W-038 historical full Ruff debt giữ ngoài scope.
 - Cleanup sau review: `docker stop p036-m13a-postgres16; docker rm p036-m13a-postgres16`. Chưa chạy M13B/AWS, không push/merge/deploy. Trạng thái: `M13_PARTIAL — LOCAL_BENCHMARK_COMPLETED — AWS_STAGING_PENDING`.
+
+### 2026-08-30 — Phase M13A.1 — Bulk provisioning optimization (IN_PROGRESS)
+
+- Base commit: `d54b4b0`; branch `feature/m0-m3-foundations`, worktree sạch, tracking `origin/feature/m0-m3-foundations`, Alembic head `f03600000011`.
+- Bottleneck đã biết từ M13A: `StationService.provision()` được gọi cho từng discovery record, lặp lookup code/provisioning key/template, nhiều flush và `get_design()` cho từng station; first-run 5.850 là 226,849 giây và 19.181 là 12.994,988 giây.
+- Phạm vi: profile PostgreSQL fresh; giữ single-station service; bulk path tái sử dụng validation/canonicalization và dùng prefetch + set-based insert theo batch cho station/charger/connector/pricing/link; không tạo source of truth hoặc pipeline cạnh tranh.
+- Tiêu chí: statement tăng theo batch thay vì theo station; first-run 19.181 tối đa 15 phút trên cùng máy/container; rerun idempotent nhanh; interruption/resume và rollback không đánh dấu record chưa commit; production guard giữ nguyên.
+- Benchmark reliability: W-041 dùng snapshot thật có dữ liệu; cursor dùng dense bbox với trang đầu đủ limit, `has_more=true`, trang hai có item và không duplicate/gap; summary toàn snapshot tách khỏi summary có filter; ghi warm/cold cache và repetitions.
+- Test dự kiến: focused unit/PostgreSQL cho bốn capability profile, count/provenance/code/coordinate, bulk-single equivalence, conflict/rollback/retry/resume/production guard; fresh benchmark 5.850/19.181; backend full, Ruff scope, Alembic one-head/offline, diff/secret scan. Frontend chỉ chạy lại nếu contract/payload thay đổi.
+- Ràng buộc: không AWS/provider live/database người dùng; không sửa raw source; không xóa container benchmark trước khi report được review.
+- Trạng thái đầu phiên: `M13A.1_IN_PROGRESS`.
+
+### 2026-08-30 — Phase M13A.1 — Bulk provisioning optimization closeout
+
+- Code/test commit: `0152ea9` (`perf(stations): batch demo network provisioning`). `StationService.provision()` giữ nguyên vai trò API đơn trạm; `station_provisioning.py` là helper canonical dùng chung, còn bulk path prefetch code/key/template và multi-row insert station/charger/connector/pricing/link theo batch.
+- Profile 1.000 fresh, batch 100: từ 14.370 xuống 82 SQL statement (1.437 xuống 8,2 statement/100 station); không còn 1.000 code lookup, 1.116 template lookup, 3.116 flush và 1.000 design reload. Peak `tracemalloc` mới 9.749.384 bytes và vẫn bounded theo batch.
+- Fresh 5.850: import resume/rerun 2,439/0,794 giây; provision first/rerun 14,291/0,565 giây. Fresh 19.181: import resume/rerun 8,457/2,227 giây; provision first/rerun 45,603/2,226 giây, đạt engineering budget local 15 phút.
+- Restart evidence: provisioning cố ý dừng sau hai batch/500 station trên cả hai quy mô; invocation sau resume đủ 5.850/19.181, 0 conflict/reject/duplicate. Batch 250 tối đa 250 station, 295 charger, 590 connector và 250 pricing/link.
+- Benchmark reliability: W-041 đã đóng bằng snapshot PostgreSQL 1.000 row thật + `ANALYZE`; dense bbox cho cả hai quy mô có trang 1/2 đều 100 item, `has_more=true`, ghép 200 ID đúng direct `limit=200` và không duplicate/gap. Unfiltered summary tách khỏi bbox summary; mỗi metric ghi first-call `coldish` và 15 warm repetition, không tuyên bố disk-cold cache.
+- Query/provider: plan full 19.181 dùng `ix_discovery_snapshot_longitude_id`, execution 1,348 ms; initial bbox chỉ 100 lightweight item, không nested equipment/full registry; routing stub fan-out tối đa 24 và unavailable vẫn null, không fabricate distance/ETA.
+- Regression: focused connector/discovery `34 passed, 1 skipped`; isolated PostgreSQL bulk/W-041 `4 passed`; backend full `695 passed, 9 skipped, 1 warning` (9 skip là PostgreSQL-gated test khi chạy full không bật isolated DB flag). Ruff lint scope `src/tests` + scripts M13A.1 pass; Ruff format 9 file pass; mypy isolated 4 module pass; Alembic một head/offline SQL `f03600000011`; `git diff --check` pass.
+- Frontend contract/payload không đổi nên không chạy lại frontend test/ESLint/build; M13A frontend evidence giữ nguyên. Không AWS/provider live/database người dùng; container `p036-m13a-postgres16` và các database benchmark được giữ lại để review, chưa cleanup.
+- Discovered Work: W-042 — ORM pricing check constraints thiếu trong migration lịch sử; deferred tới schema maintenance/M15, không mở migration ngoài scope. License dataset W-009 vẫn là production blocker.
+- Evidence: `docs/benchmarks/M13A1_BULK_DEMO_PROVISIONING.md` và bốn JSON nhỏ; không commit raw CSV/database dump.
+- Trạng thái cuối: `M13_PARTIAL — M13A.1_PROVISIONING_OPTIMIZED — AWS_STAGING_READY`; chưa bắt đầu M13B/AWS/M15.
 
 ---
 

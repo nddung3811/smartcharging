@@ -1,0 +1,63 @@
+{
+  "batch_size": 100,
+  "dataset_name": "m13a1-profile",
+  "dataset_version": "baseline-1000",
+  "elapsed_seconds": 56.841292,
+  "peak_tracemalloc_bytes": 6166459,
+  "report": {
+    "batches": 10,
+    "conflicted": 0,
+    "created": 1000,
+    "environment": "testing",
+    "selected": 1000,
+    "snapshot_id": "0e5bce2b-6c2d-5a80-b3b4-c29cd485ff82",
+    "unchanged": 0
+  },
+  "sql": {
+    "database_seconds": 24.518001,
+    "statement_bytes": 10027740,
+    "statement_kinds": {
+      "INSERT": 4232,
+      "SELECT": 8138,
+      "UPDATE": 2000
+    },
+    "statements": 14370,
+    "statements_per_1000_selected": 14370.0,
+    "statements_per_100_selected": 1437.0
+  },
+  "timings": {
+    "batch_elapsed_seconds": [
+      5.96445,
+      5.393256,
+      5.776038,
+      5.34384,
+      5.743457,
+      5.768153,
+      5.680711,
+      5.714041,
+      5.645208,
+      5.801454
+    ],
+    "calls": {
+      "commit": 10,
+      "flush_station": 1000,
+      "flush_total": 3116,
+      "lookup_station_code": 1000,
+      "lookup_template": 1116,
+      "reload_design": 1000,
+      "station_provision": 1000,
+      "validate_templates": 10
+    },
+    "seconds": {
+      "commit": 0.079874,
+      "flush_station": 7.071104,
+      "flush_total": 16.408413,
+      "lookup_station_code": 2.868161,
+      "lookup_template": 3.552864,
+      "reload_design": 19.451783,
+      "station_provision": 55.784861,
+      "validate_templates": 0.056019
+    },
+    "station_provision_unattributed_seconds": 22.840948
+  }
+}
