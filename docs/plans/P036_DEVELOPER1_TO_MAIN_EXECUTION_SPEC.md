@@ -756,6 +756,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-015 | 2026-08-29 | M5 dùng B-tree range indexes latitude/longitude và exact SQL Haversine sau bbox preselect; routing fan-out hard-limit 24, không thêm PostGIS | Deployment hiện không khai báo PostGIS; quy mô 19.181 record phù hợp indexed range preselect và tránh thêm extension chưa được vận hành hỗ trợ | ACTIVE |
 | D-016 | 2026-08-29 | Driver/Operator network map dùng discovery viewport projection; operational nested design chỉ lazy-load theo `operational_station_id` khi xem/chỉnh sửa | Tách map scale khỏi CRUD/session detail, giữ operational domain là source of truth mà không tải toàn catalog | ACTIVE |
 | D-017 | 2026-08-29 | M6 không tạo polling catalog hoặc suy diễn live availability từ discovery projection; Operator chỉ polling session/schedule hiện có, còn discovery được refresh theo viewport | Registry discovery là dữ liệu tĩnh/khả năng demo, không chứa connector telemetry đủ để dựng status delta trung thực; tránh mở rộng worker/outbox trước M14 | ACTIVE |
+| D-018 | 2026-08-29 | Giữ CI workflow hiện tại chỉ trigger pull request vào `main`; bỏ yêu cầu thêm nhánh `final` | Quyết định trực tiếp của owner sau M6; không thay đổi các gate kiểm thử local hoặc nội dung M3 seed guard | ACTIVE — SUPERSEDES M3 CLOSEOUT CI TRIGGER |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -973,6 +974,13 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Kiểm tra scale: helper test dựng đủ 19.181 GeoJSON feature và static assertion xác nhận `MapPicker` chỉ có hai lệnh tạo DOM Marker; component-hook tests bao phủ rapid pan, debounce, abort, stale response, empty/error, lazy detail và recommendation highlight data.
 - Rủi ro còn lại: chưa chạy browser E2E riêng cho thao tác Mapbox vì test hiện tại dùng component/helper boundary; query-plan/latency PostgreSQL với registry thật vẫn thuộc M13. Legacy `/stations` full endpoint còn tồn tại cho các màn CRUD ngoài network và cần được governance nếu phạm vi sử dụng mở rộng.
 - Trạng thái cuối phiên: `COMPLETED`; dừng trước M7.
+
+### 2026-08-29 — Post-M6 owner adjustment — Giữ nguyên CI trigger
+
+- Quyết định owner: bỏ yêu cầu CI chạy pull request vào `final`; khôi phục workflow về trigger pull request chỉ trên `main` theo D-018.
+- Phạm vi: chỉ `.github/workflows/ci.yml` và execution spec; không thay đổi seed guard hoặc implementation M4–M6.
+- Kiểm tra: diff xác nhận workflow khớp trạng thái trước commit M3 closeout; `git diff --check` pass.
+- Trạng thái: hoàn tất điều chỉnh, chưa commit; vẫn dừng trước M7.
 
 ---
 
