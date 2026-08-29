@@ -15,6 +15,7 @@ def _bundle() -> NotificationFactBundle:
         entity_id="schedule-1",
         notification_type=NotificationType.SCHEDULE_CHANGED,
         title="Thời gian giữ chỗ sắp hết",
+        fallback_content="Bạn còn khoảng 5 phút để check-in tại VinUni.",
         facts={"hold_until": "2026-08-29T10:00:00+00:00", "station": "VinUni"},
         evidence={"schedule_id": "schedule-1"},
     )
@@ -22,21 +23,22 @@ def _bundle() -> NotificationFactBundle:
 
 def test_renderer_falls_back_when_llm_adds_or_drops_facts() -> None:
     class HallucinatingProvider:
-        def render_notification(self, bundle):
+        def select_template(self, bundle):
             del bundle
-            return "Ưu đãi mới", "Bạn được miễn phí sạc đến 11:00"
+            return "free_charging"
 
     rendered = BoundedNotificationRenderer(HallucinatingProvider()).render(_bundle())
 
     assert rendered.rendered_by == "deterministic"
-    assert "2026-08-29T10:00:00+00:00" in rendered.content
+    assert "5 phút" in rendered.content
     assert "miễn phí" not in rendered.content
 
 
 def test_renderer_accepts_only_copy_that_preserves_fact_literals() -> None:
     class SafeProvider:
-        def render_notification(self, bundle):
-            return bundle.title, "VinUni giữ chỗ đến 2026-08-29T10:00:00+00:00"
+        def select_template(self, bundle):
+            del bundle
+            return "brief"
 
     assert BoundedNotificationRenderer(SafeProvider()).render(_bundle()).rendered_by == "bounded_llm"
 

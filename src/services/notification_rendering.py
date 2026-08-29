@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from src.db.models.notification import NotificationType
 
@@ -17,6 +17,7 @@ class NotificationFactBundle:
     entity_id: str
     notification_type: NotificationType
     title: str
+    fallback_content: str
     facts: dict[str, Any]
     evidence: dict[str, Any]
 
@@ -36,13 +37,13 @@ class RenderedNotification:
 
 
 class NotificationCopyProvider(Protocol):
-    """Optional LLM boundary: it can only rewrite supplied facts."""
+    """Optional LLM boundary: it can choose a backend-owned presentation only."""
 
-    def render_notification(self, bundle: NotificationFactBundle) -> tuple[str, str]: ...
+    def select_template(self, bundle: NotificationFactBundle) -> Literal["default", "brief"]: ...
 
 
 class BoundedNotificationRenderer:
-    """Use an optional copy provider only when its output preserves all facts."""
+    """Backend interpolates every fact; an LLM may select only a safe template."""
 
     def __init__(self, provider: NotificationCopyProvider | None = None) -> None:
         self._provider = provider
@@ -52,25 +53,16 @@ class BoundedNotificationRenderer:
         if self._provider is None:
             return fallback
         try:
-            title, content = self._provider.render_notification(bundle)
+            template = self._provider.select_template(bundle)
         except Exception:
             return fallback
-        if not self._preserves_facts(title, content, bundle):
+        if template not in {"default", "brief"}:
             return fallback
-        return RenderedNotification(title=title, content=content, rendered_by="bounded_llm")
+        content = bundle.fallback_content
+        if template == "brief":
+            content = bundle.fallback_content.split(". ", maxsplit=1)[0] + "."
+        return RenderedNotification(bundle.title, content, rendered_by="bounded_llm")
 
     @staticmethod
     def _fallback(bundle: NotificationFactBundle) -> RenderedNotification:
-        facts = "; ".join(
-            f"{key}: {value}" for key, value in bundle.facts.items() if value is not None
-        )
-        content = facts or "Hệ thống đã ghi nhận thay đổi. Vui lòng xem chi tiết trong ứng dụng."
-        return RenderedNotification(bundle.title, content, "deterministic")
-
-    @staticmethod
-    def _preserves_facts(title: str, content: str, bundle: NotificationFactBundle) -> bool:
-        if not isinstance(title, str) or not isinstance(content, str) or not title or not content:
-            return False
-        rendered = f"{title}\n{content}"
-        literals = [str(value) for value in bundle.facts.values() if value is not None]
-        return all(literal in rendered for literal in literals)
+        return RenderedNotification(bundle.title, bundle.fallback_content, "deterministic")

@@ -132,6 +132,10 @@ class ProactiveNotificationService:
                     entity_id=str(schedule.id),
                     notification_type=NotificationType.SCHEDULE_CHANGED,
                     title="Thời gian giữ chỗ sắp hết",
+                    fallback_content=(
+                        f"Bạn còn khoảng {settings.hold_expiring_reminder_minutes} phút để check-in. "
+                        f"Thời gian giữ chỗ kết thúc lúc {schedule.hold_until.isoformat()}."
+                    ),
                     facts={
                         "hold_until": schedule.hold_until.isoformat(),
                         "remaining_minutes": settings.hold_expiring_reminder_minutes,
