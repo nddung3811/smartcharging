@@ -17,7 +17,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
@@ -144,6 +144,11 @@ class ChargingRequest(Base):
     required_energy_kwh: Mapped[Decimal | None] = mapped_column(
         Numeric(10, 3),
         nullable=True,
+    )
+
+    connector_capabilities: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB,
+        nullable=False,
     )
 
     earliest_start_time: Mapped[datetime] = mapped_column(

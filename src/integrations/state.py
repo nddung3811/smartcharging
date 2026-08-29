@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
-from src.core.connectors import ConnectorContractError
+from src.core.connectors import ConnectorContractError, normalize_connector
 from src.db.models.charger import Charger as DBCharger
 from src.db.models.charger import ChargerConnector as DBChargerConnector
 from src.db.models.charger import ChargerStatus as DBChargerStatus
@@ -22,7 +22,8 @@ from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleSt
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.station import ChargingStation
 from src.db.models.vehicle import Vehicle
-from src.integrations.connectors import VERIFIED_SUPPORTED_CONNECTORS, to_verified_connector
+from src.integrations.connectors import to_verified_connector
+from src.integrations.request_capabilities import application_request_capabilities
 from src.repositories.station import StationRepository
 from src.services.base import utc_now
 from src.services.routing import RouteMetric, RoutingService
@@ -84,19 +85,25 @@ class PostgreSQLVerifiedStateAdapter:
         if request.origin_latitude is None or request.origin_longitude is None:
             raise VerifiedStateAdapterError("charging request requires an authenticated origin location")
 
+        requested_capabilities = application_request_capabilities(request)
+        requested_connector_types = tuple(item.connector_type.value for item in requested_capabilities)
         station_candidates = await StationRepository(self._db).spatial_preselect(
             latitude=request.origin_latitude,
             longitude=request.origin_longitude,
             radius_km=request.max_search_radius_km,
             limit=settings.routing_candidate_limit,
-            connector_types=tuple(item.value for item in VERIFIED_SUPPORTED_CONNECTORS),
+            connector_types=requested_connector_types,
             preferred_station_id=request.preferred_station_id,
         )
         stations = [station for station, _ in station_candidates]
         if not stations:
             raise VerifiedStateAdapterError("no active charging station is available")
 
-        compatible = [station for station in stations if self._station_has_supported_charger(station)]
+        compatible = [
+            station
+            for station in stations
+            if self._station_has_supported_charger(station, set(requested_connector_types))
+        ]
         if not compatible:
             raise VerifiedStateAdapterError(
                 "no active station has a connector supported by the verified engine; "
@@ -200,7 +207,7 @@ class PostgreSQLVerifiedStateAdapter:
                 )
             )
             .options(
-                selectinload(ChargingSession.charger),
+                selectinload(ChargingSession.charger).selectinload(DBCharger.connectors),
                 selectinload(ChargingSession.charging_request)
                 .selectinload(ChargingRequest.vehicle)
                 .selectinload(Vehicle.vehicle_model),
@@ -247,7 +254,7 @@ class PostgreSQLVerifiedStateAdapter:
             if runtime is not None
         )
         waiting_sessions = tuple(
-            self._runtime_schedule(item, current_minute)
+            self._runtime_schedule(item, station, current_minute)
             for item in scheduled
             if item.station_id == station.id
             and item.planned_end_time > utc_now()
@@ -275,9 +282,17 @@ class PostgreSQLVerifiedStateAdapter:
         return state
 
     @staticmethod
-    def _station_has_supported_charger(station: ChargingStation) -> bool:
+    def _station_has_supported_charger(
+        station: ChargingStation,
+        requested_connector_types: set[str] | None = None,
+    ) -> bool:
         return any(
             _connector(connector.connector_type) is not None
+            and (
+                requested_connector_types is None
+                or normalize_connector(connector.connector_type).value
+                in requested_connector_types
+            )
             for charger in station.chargers
             for connector in charger.connectors
         )
@@ -311,9 +326,15 @@ class PostgreSQLVerifiedStateAdapter:
     @staticmethod
     def _runtime_session(session: ChargingSession, current_minute: int) -> RuntimeSession | None:
         request = session.charging_request
-        if request is None:
+        if request is None or session.charger is None:
             return None
-        connector = _connector(session.charger.connector_type if session.charger else None)
+        physical = next(
+            (item for item in session.charger.connectors if item.id == session.connector_id),
+            None,
+        )
+        if physical is None:
+            return None
+        connector = _connector(physical.connector_type)
         if connector is None:
             return None
         current_soc = session.current_soc if session.current_soc is not None else session.start_soc
@@ -343,7 +364,12 @@ class PostgreSQLVerifiedStateAdapter:
             energy_deadline_minute=deadline,
             expected_departure_minute=deadline,
             remaining_energy_kwh=float(remaining),
-            max_power_kw=float(request.vehicle.max_charging_power_kw),
+            max_power_kw=float(
+                min(
+                    _request_capability_power(request, physical.connector_type),
+                    physical.max_power_kw,
+                )
+            ),
             phase=phase,
             service_status=(
                 ServiceStatus.DISRUPTED if phase is RuntimePhase.BLOCKED_BY_FAULT else ServiceStatus.PROTECTED
@@ -353,11 +379,22 @@ class PostgreSQLVerifiedStateAdapter:
 
     @staticmethod
     def _runtime_schedule(
-        schedule: ChargingSchedule, current_minute: int
+        schedule: ChargingSchedule,
+        station: ChargingStation,
+        current_minute: int,
     ) -> RuntimeSession:
         request = schedule.charging_request
-        connector = _connector(request.vehicle.connector_type)
-        if connector is None or request.required_energy_kwh is None:
+        physical = next(
+            (
+                connector
+                for charger in station.chargers
+                for connector in charger.connectors
+                if connector.id == schedule.connector_id
+            ),
+            None,
+        )
+        connector = _connector(physical.connector_type if physical is not None else None)
+        if connector is None or physical is None or request.required_energy_kwh is None:
             raise VerifiedStateAdapterError(
                 "confirmed schedule uses an unsupported connector"
             )
@@ -372,7 +409,12 @@ class PostgreSQLVerifiedStateAdapter:
             energy_deadline_minute=deadline,
             expected_departure_minute=deadline,
             remaining_energy_kwh=float(request.required_energy_kwh),
-            max_power_kw=float(request.vehicle.max_charging_power_kw),
+            max_power_kw=float(
+                min(
+                    _request_capability_power(request, physical.connector_type),
+                    physical.max_power_kw,
+                )
+            ),
             phase=RuntimePhase.WAITING,
             service_status=ServiceStatus.PROTECTED,
             charger_id=None,
@@ -386,6 +428,20 @@ def _connector(value: object | None) -> ConnectorType | None:
         return to_verified_connector(value)
     except ConnectorContractError:
         return None
+
+
+def _request_capability_power(
+    request: ChargingRequest,
+    connector_type: object,
+) -> Decimal:
+    canonical = str(getattr(connector_type, "value", connector_type))
+    for capability in application_request_capabilities(request):
+        if capability.connector_type.value == canonical:
+            return capability.max_power_kw
+    raise VerifiedStateAdapterError(
+        f"request capability snapshot does not support connector '{canonical}'",
+        detail_code="verified_connector_unsupported",
+    )
 
 
 def _minute(value: datetime) -> int:

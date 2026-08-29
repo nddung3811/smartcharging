@@ -27,8 +27,8 @@ from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
-from src.integrations.connectors import to_verified_connector
 from src.integrations.economics import VerifiedEconomicsAdapter
+from src.integrations.request_capabilities import verified_request_capabilities
 from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
     SingleSnapshotStateProvider,
@@ -48,7 +48,6 @@ from src.services.base import (
     transaction,
     utc_now,
 )
-from src.verified_charging.domain.charging import ConnectorType
 from src.verified_charging.economics.models import EconomicComparisonContext
 from src.verified_charging.economics.ranking import rank_verified_offers_by_cost
 from src.verified_charging.network_offers.contracts import (
@@ -258,6 +257,7 @@ class VerifiedDecisionService:
                     "snapshot_minute": bundle.state.current_minute,
                     "offer": _json_value(offer),
                     "connector_max_power_kw": str(connector.max_power_kw),
+                    "connector_type": connector.connector_type.value,
                     "requested_energy_kwh": str(request.required_energy_kwh),
                     "verified_energy_kwh": str(verified_energy),
                     "requested_target_soc": str(request.target_soc),
@@ -300,7 +300,14 @@ class VerifiedDecisionService:
         captured: dict[str, NetworkRecommendationResult] = {}
 
         def recommender(snapshot, network_request, top_k):
-            result = recommend_initial_network(snapshot, network_request, top_k)
+            result = recommend_initial_network(
+                snapshot,
+                dataclasses.replace(
+                    network_request,
+                    connector_capabilities=verified_request_capabilities(request),
+                ),
+                top_k,
+            )
             captured["result"] = result
             return result
 
@@ -598,7 +605,14 @@ class VerifiedDecisionService:
             captured: dict[str, NetworkRecommendationResult] = {}
 
             def recommender(snapshot, network_request, top_k):
-                result = recommend_initial_network(snapshot, network_request, top_k)
+                result = recommend_initial_network(
+                    snapshot,
+                    dataclasses.replace(
+                        network_request,
+                        connector_capabilities=verified_request_capabilities(request),
+                    ),
+                    top_k,
+                )
                 captured["result"] = result
                 return result
 
@@ -797,7 +811,7 @@ class VerifiedDecisionService:
         if request.required_energy_kwh is None:
             raise BusinessRuleError("Charging request has no computed energy demand")
         try:
-            _connector_type(request)
+            verified_request_capabilities(request)
         except ConnectorContractError as exc:
             raise BusinessRuleError(
                 str(exc),
@@ -877,13 +891,13 @@ class VerifiedDecisionService:
         request: ChargingRequest,
         required_energy_kwh: Decimal | None = None,
     ) -> tuple[tuple[str, Any], ...]:
-        connector = _connector_type(request)
+        capability = verified_request_capabilities(request)[0]
         if request.required_energy_kwh is None:
             raise BusinessRuleError("Request is not supported by the verified engine")
         return (
-            ("connector_type", connector.value),
+            ("connector_type", capability.connector_type.value),
             ("energy_deadline_minute", int(request.departure_time.timestamp() // 60)),
-            ("max_power_kw", float(request.vehicle.max_charging_power_kw)),
+            ("max_power_kw", capability.max_power_kw),
             ("origin_id", self._origin_id(request)),
             (
                 "required_energy_kwh",
@@ -915,10 +929,6 @@ class VerifiedDecisionService:
                 solve_limit_seconds or settings.verified_solve_limit_seconds
             ),
         )
-
-
-def _connector_type(request: ChargingRequest) -> ConnectorType:
-    return to_verified_connector(request.vehicle.connector_type)
 
 
 def _from_minute(value: int) -> datetime:

@@ -8,6 +8,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+from src.core.asyncio_compat import configure_windows_selector_event_loop
 from src.core.config import settings
 from src.core.connectors import ConnectorType
 from src.core.database import AsyncSessionLocal
@@ -80,6 +81,7 @@ def _arguments() -> argparse.Namespace:
 
 
 def main() -> int:
+    configure_windows_selector_event_loop()
     report = asyncio.run(_run(_arguments()))
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     return 0

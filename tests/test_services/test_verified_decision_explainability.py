@@ -69,6 +69,7 @@ def test_verified_offer_response_exposes_solver_provenance() -> None:
         charging_start_at=now,
         completion_at=now + timedelta(minutes=30),
         solver_payload={
+            "connector_type": "type_2",
             "connector_max_power_kw": "60",
             "requested_energy_kwh": "60",
             "verified_energy_kwh": "45",
@@ -111,6 +112,7 @@ def test_verified_offer_response_exposes_solver_provenance() -> None:
     assert response.evidence_refs == ["network-result:req", "offer:station-a"]
     assert response.diagnostic_reasons == ["TIME_LIMIT_UNRESOLVED"]
     assert response.requested_energy_kwh == Decimal("60")
+    assert response.connector_type is ConnectorType.TYPE_2
     assert response.verified_energy_kwh == Decimal("45")
     assert response.expected_final_soc == Decimal("77.50")
     assert response.is_partial_fulfillment is True
@@ -207,6 +209,104 @@ async def test_user_acceptance_rejects_unrelated_approval_reference() -> None:
             SimpleNamespace(),
             approval_reference=uuid.uuid4(),
         )
+
+
+@pytest.mark.asyncio
+async def test_accept_commit_keeps_the_exact_reverified_type_2_connector() -> None:
+    connector_id = uuid.uuid4()
+    charger_id = uuid.uuid4()
+    station_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    captured: dict[str, object] = {}
+
+    class Session:
+        def __init__(self) -> None:
+            self.added = []
+
+        async def get(self, model, identity):
+            del model
+            if identity == connector_id:
+                return SimpleNamespace(id=connector_id, charger_id=charger_id)
+            if identity == charger_id:
+                return SimpleNamespace(id=charger_id)
+            return None
+
+        def add(self, value) -> None:
+            self.added.append(value)
+
+        async def flush(self) -> None:
+            return None
+
+    class Schedules:
+        async def get_latest_for_request(self, request_id):
+            del request_id
+            return None
+
+        async def get_next_version(self, request_id):
+            del request_id
+            return 1
+
+        async def create(self, values):
+            captured.update(values)
+            return SimpleNamespace(id=schedule_id)
+
+    class Requests:
+        async def update_status(self, request, status):
+            captured["request_status"] = status
+
+    session = Session()
+    service = VerifiedDecisionService(session)  # type: ignore[arg-type]
+    service.schedules = Schedules()  # type: ignore[assignment]
+    service.requests = Requests()  # type: ignore[assignment]
+    now_minute = int(datetime.now(UTC).timestamp() // 60) + 10
+    allocation = SimpleNamespace(
+        fingerprint="type-2-allocation",
+        charging_slices=(
+            SimpleNamespace(
+                charger_id=str(connector_id),
+                start_minute=now_minute,
+                end_minute=now_minute + 30,
+                allocated_power_kw=11,
+            ),
+        ),
+    )
+    offer = SimpleNamespace(
+        id=uuid.uuid4(),
+        station_id=station_id,
+        charger_id=charger_id,
+        connector_id=connector_id,
+        verified_energy_kwh=Decimal("5.5"),
+        expected_final_soc=Decimal("70"),
+        user_energy_fee=Decimal("22000"),
+        solver_payload={"connector_type": "type_2"},
+        economics={},
+        is_partial_fulfillment=False,
+    )
+    request = SimpleNamespace(
+        id=uuid.uuid4(),
+        target_soc=Decimal("70"),
+        required_energy_kwh=Decimal("5.5"),
+        vehicle=SimpleNamespace(connector_type=ConnectorType.CCS2),
+    )
+    action = SimpleNamespace(
+        exact_verified_allocation=allocation,
+        source_sequence_or_version="fresh-snapshot",
+    )
+    bundle = SimpleNamespace(
+        routes={
+            str(station_id): SimpleNamespace(
+                distance_km=Decimal("3.21"),
+                duration_minutes=Decimal("8.5"),
+                source="mapbox_driving",
+            )
+        }
+    )
+
+    await service._commit_schedule(request, offer, action, bundle)
+
+    assert captured["connector_id"] == connector_id
+    assert captured["charger_id"] == charger_id
+    assert captured["optimization_reason"]["solver"]["connector_type"] == "type_2"  # type: ignore[index]
 
 
 @pytest.mark.asyncio

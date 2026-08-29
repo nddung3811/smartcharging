@@ -86,11 +86,15 @@ async def test_verified_state_routes_only_spatial_shortlist_and_fails_truthfully
         origin_longitude=Decimal("105.8"),
         max_search_radius_km=Decimal("20"),
         preferred_station_id=None,
+        connector_capabilities=[
+            {"connector_type": "type_2", "max_power_kw": "11"},
+            {"connector_type": "ccs2", "max_power_kw": "150"},
+        ],
     )
 
     with pytest.raises(state_adapter.VerifiedStateAdapterError, match="available Mapbox"):
         await adapter.load_for_request(request)
 
     assert repository.calls[0]["limit"] == 24
-    assert len(repository.calls[0]["connector_types"]) == 3
+    assert repository.calls[0]["connector_types"] == ("type_2", "ccs2")
     assert routing.destination_counts == [24]

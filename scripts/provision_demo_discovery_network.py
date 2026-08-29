@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 
+from src.core.asyncio_compat import configure_windows_selector_event_loop
 from src.core.database import AsyncSessionLocal
 from src.services.demo_discovery_provisioning import provision_demo_discovery_network
 
@@ -30,6 +31,7 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
 
 
 def main() -> int:
+    configure_windows_selector_event_loop()
     print(json.dumps(asyncio.run(_run(_arguments())), ensure_ascii=False, sort_keys=True))
     return 0
 

@@ -1,6 +1,10 @@
 export const DISCOVERY_DEBOUNCE_MS = 250;
 export const DISCOVERY_PAGE_LIMIT = 250;
 
+export function clusterCountVisibility(isTruncated) {
+  return isTruncated ? "none" : "visible";
+}
+
 export function viewportBounds(bounds) {
   if (!bounds) return null;
   const west = Number(bounds.getWest?.() ?? bounds.west);

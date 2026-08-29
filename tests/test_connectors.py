@@ -17,6 +17,7 @@ from src.core.connectors import (
 from src.db.models.charging_request import ChargingRequestStatus
 from src.integrations.connectors import (
     VerifiedConnectorUnsupportedError,
+    build_verified_capability_snapshot,
     to_verified_connector,
 )
 from src.schemas.catalog import ChargerTypeCreate, VehicleModelCreate
@@ -150,12 +151,39 @@ def test_vehicle_snapshot_uses_declared_verified_capability_without_ccs2_fallbac
     )
 
 
+def test_multi_connector_snapshot_uses_exact_ac_and_dc_power() -> None:
+    capabilities = build_verified_capability_snapshot(
+        ["TYPE2", "CCS2", "GB/T"],
+        max_ac_power_kw=Decimal("11"),
+        max_dc_power_kw=Decimal("150"),
+    )
+
+    assert [(item.connector_type, item.max_power_kw) for item in capabilities] == [
+        (ConnectorType.TYPE_2, Decimal("11")),
+        (ConnectorType.CCS2, Decimal("150")),
+    ]
+
+
+def test_unsupported_only_vehicle_capability_has_structured_reason() -> None:
+    with pytest.raises(VerifiedConnectorUnsupportedError) as error:
+        build_verified_capability_snapshot(
+            ["GB/T", "Other"],
+            max_ac_power_kw=Decimal("11"),
+            max_dc_power_kw=Decimal("150"),
+        )
+
+    assert error.value.reason_code == "verified_connector_unsupported"
+
+
 def test_verified_service_accepts_exact_type_2_capability() -> None:
     request = SimpleNamespace(
         status=ChargingRequestStatus.PENDING,
         departure_time=datetime.now(UTC) + timedelta(hours=1),
         required_energy_kwh=Decimal("10"),
-        vehicle=SimpleNamespace(connector_type=ConnectorType.TYPE_2),
+        vehicle=SimpleNamespace(
+            connector_type=ConnectorType.TYPE_2,
+            max_charging_power_kw=Decimal("11"),
+        ),
     )
 
     VerifiedDecisionService._validate_request(request)

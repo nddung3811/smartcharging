@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -27,6 +27,9 @@ from src.services.station import StationService
 
 class DemoDiscoveryProvisioningBlockedError(RuntimeError):
     pass
+
+
+OPERATIONAL_COORDINATE_QUANTUM = Decimal("0.000001")
 
 
 @dataclass(slots=True)
@@ -111,8 +114,8 @@ async def provision_demo_discovery_network(
                     StationProvisionCreate(
                         code=code,
                         name=record.name[:120],
-                        latitude=record.latitude,
-                        longitude=record.longitude,
+                        latitude=_operational_coordinate(record.latitude),
+                        longitude=_operational_coordinate(record.longitude),
                         status=StationStatus.ACTIVE,
                         grid_power_limit_kw=record.demo_site_power_kw,
                         reserved_power_kw=Decimal("0"),
@@ -130,6 +133,11 @@ async def provision_demo_discovery_network(
                 "dataset_snapshot_id": str(snapshot.id),
                 "capability_profile_version": record.capability_profile_version,
                 "capability_provenance": record.capability_provenance,
+                "coordinate_projection": {
+                    "source": "station_discovery_record",
+                    "scale": 6,
+                    "rounding": "ROUND_HALF_EVEN",
+                },
             }
             record.operational_station_id = station.id
             record.promotion_status = DiscoveryPromotionStatus.PROVISIONED_DEMO.value
@@ -176,3 +184,7 @@ async def _load_and_validate_templates(
 
 def _provisioning_key(record: StationDiscoveryRecord) -> str:
     return f"discovery-demo:{record.id}:{record.capability_profile_version}"
+
+
+def _operational_coordinate(value: Decimal) -> Decimal:
+    return value.quantize(OPERATIONAL_COORDINATE_QUANTUM, rounding=ROUND_HALF_EVEN)

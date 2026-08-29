@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M6_COMPLETED — M7_NOT_STARTED`
+`M4_M6_CLOSEOUT_COMPLETED — M7_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -757,6 +757,8 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-016 | 2026-08-29 | Driver/Operator network map dùng discovery viewport projection; operational nested design chỉ lazy-load theo `operational_station_id` khi xem/chỉnh sửa | Tách map scale khỏi CRUD/session detail, giữ operational domain là source of truth mà không tải toàn catalog | ACTIVE |
 | D-017 | 2026-08-29 | M6 không tạo polling catalog hoặc suy diễn live availability từ discovery projection; Operator chỉ polling session/schedule hiện có, còn discovery được refresh theo viewport | Registry discovery là dữ liệu tĩnh/khả năng demo, không chứa connector telemetry đủ để dựng status delta trung thực; tránh mở rộng worker/outbox trước M14 | ACTIVE |
 | D-018 | 2026-08-29 | Giữ CI workflow hiện tại chỉ trigger pull request vào `main`; bỏ yêu cầu thêm nhánh `final` | Quyết định trực tiếp của owner sau M6; không thay đổi các gate kiểm thử local hoặc nội dung M3 seed guard | ACTIVE — SUPERSEDES M3 CLOSEOUT CI TRIGGER |
+| D-019 | 2026-08-29 | Mỗi `ChargingRequest` giữ immutable JSONB capability snapshot gồm nhiều canonical connector và công suất tương ứng; cột connector/power đơn trên `Vehicle` chỉ còn là legacy/preferred compatibility snapshot | Feasibility phải tái lập theo input tại thời điểm tạo request, không đổi theo catalog về sau; một request được đánh giá qua union capability nhưng chỉ tạo một offer tốt nhất mỗi station và một schedule/session | ACTIVE — EXTENDS D-014 |
+| D-020 | 2026-08-29 | Discovery giữ nguyên tọa độ raw đến scale 7; khi materialize sang operational schema scale 6 thì dùng `ROUND_HALF_EVEN` và lưu coordinate projection provenance | Không làm mất raw/audit identity nhưng vẫn giữ contract tọa độ hiện hữu của `ChargingStation`; tránh importer conflict và provisioning failure | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -795,6 +797,10 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-024 | `PostgreSQLVerifiedStateAdapter` load và gửi toàn bộ operational station tương thích sang Mapbox trước khi áp dụng adaptive candidate limit | Routing fan-out tăng theo network và vi phạm top-N preselect khi bulk demo provisioning 19.181 record | M5 | RESOLVED |
 | W-025 | Operator station page dùng cùng full nested `/stations` response cho cả network map và CRUD detail | Không thể bỏ full-load nếu không tách viewport discovery khỏi lazy operational detail | M6 | RESOLVED |
 | W-026 | Discovery projection không có live connector telemetry và repository chưa có status-delta endpoint chuyên biệt | Không được tô marker như live availability hoặc reload static catalog để giả lập realtime; nếu cần status delta toàn mạng phải thiết kế cùng telemetry worker/outbox | M6/M14 | ACCEPTED_M6 — nhãn map trung thực, discovery refresh theo viewport; chỉ session/schedule hiện có được polling |
+| W-027 | `Vehicle` và `ChargingRequest` runtime hiện chỉ truyền connector/power ưu tiên vào verified flow dù `VehicleModel` có nhiều connector | Xe Type 2 + CCS2 bị loại khỏi toàn bộ AC-only/fallback registry khi preferred snapshot là CCS2; kết quả không tái lập nếu đọc catalog mutable về sau | M4–M6 closeout | RESOLVED — D-019, migration `f03600000007` |
+| W-028 | Alembic và import/provision CLI dùng `asyncio.run()` với psycopg async trên Windows nhưng không chọn selector event loop | Fresh PostgreSQL migration/import command lỗi `Psycopg cannot use the 'ProactorEventLoop'` dù Docker database hoạt động | M4–M6 closeout | RESOLVED — selector policy chỉ tại async CLI/migration boundaries |
+| W-029 | Discovery schema lưu tọa độ ở scale 6 nhưng raw source có một record dùng scale 7 (`vn-c-dni10724`) | PostgreSQL làm tròn tọa độ, khiến lần import thứ hai báo `1 conflicted` dù checksum không đổi | M4–M6 closeout | RESOLVED — migration `f03600000008` khôi phục từ `raw_payload` |
+| W-030 | Operational `ChargingStation` contract chỉ nhận tọa độ scale 6 trong khi discovery projection phải giữ scale 7 của raw source | Full provisioning dừng tại `vn-c-dni10724` sau 18.000 record; cần phép chiếu deterministic có provenance, không được sửa raw field | M4–M6 closeout | RESOLVED — D-020 |
 
 ---
 
@@ -981,6 +987,24 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Phạm vi: chỉ `.github/workflows/ci.yml` và execution spec; không thay đổi seed guard hoặc implementation M4–M6.
 - Kiểm tra: diff xác nhận workflow khớp trạng thái trước commit M3 closeout; `git diff --check` pass.
 - Trạng thái: hoàn tất điều chỉnh, chưa commit; vẫn dừng trước M7.
+
+### 2026-08-29 — M4–M6 closeout — Multi-connector và validation thật
+
+- Base commit: `5e471b0`.
+- Branch/worktree: `feature/m0-m3-foundations` tại `D:\Vin\PRJ\P-036-final-plan`.
+- Trạng thái đầu phiên: sạch sau owner-adjustment commit; Docker server `29.7.2`; Alembic một head `f03600000006`.
+- Discrepancy W-027: `VehicleModel.connector_types` có thể chứa Type 2 + CCS2 nhưng request/grounding/network evaluator chỉ dùng `Vehicle.connector_type` ưu tiên, nên phần AC của demo registry không vào solver.
+- Quyết định mới: D-019 đặt immutable multi-connector capability snapshot tại `ChargingRequest`; existing rows backfill từ legacy vehicle snapshot, không đổi nghĩa cột cũ.
+- Phạm vi dự kiến: additive migration/backfill, typed multi-capability verified contract, union connector spatial preselection, best valid offer per station, exact connector persistence/reverification, PostgreSQL isolated import/provision validation, truthful truncated viewport và Mapbox-boundary browser E2E.
+- Test dự kiến: single/multi connector feasibility, deadline, mixed dedupe, accept/reverify, legacy fallback; fresh PostgreSQL migration/import rerun/provision resume; frontend truncation + desktop/mobile Playwright.
+- Implementation: request snapshot lưu `{connector_type,max_power_kw}` bất biến; spatial preselection dùng union connector; evaluator thử từng capability và giữ đúng một best offer/station; schedule/session lấy exact physical connector đã verify, không đọc preferred connector legacy để thay thế.
+- Migration: `f03600000007` thêm/backfill request capability; `f03600000008` nâng discovery coordinate scale lên 7 và phục hồi tọa độ từ raw payload. Alembic fresh PostgreSQL cô lập chạy đến một head `f03600000008`, fresh tables có `0` request/discovery record.
+- PostgreSQL import: dry-run và import thực tế đều parse `19.181`, checksum `703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953`, profile `13.174 ac_only`, `3.541 dc`, `2.309 mixed`, `157 missing_power_fallback`, `0 rejected`. Sau W-029, rerun trả `19.181 unchanged`, `0 conflicted`.
+- PostgreSQL provisioning: run đầu commit `18.000` record rồi dừng trung thực tại W-030; resume trả `18.000 unchanged + 1.181 created`; rerun toàn phần trả `19.181 unchanged`, `0 created`, `0 conflicted`. Có `19.181` unique operational station, `31.280` Type 2 connector và `11.700` CCS2 connector; raw discovery không bị sửa.
+- Frontend closeout: khi viewport `has_more=true`, UI báo dữ liệu đang rút gọn và ẩn cluster count cục bộ; vẫn cluster/zoom, không full fetch và không tăng DOM Marker. Mapbox có timeout/provider error rõ ràng.
+- Test: backend full `659 passed, 3 skipped, 1 warning`; Ruff scope thay đổi pass; frontend full `3 files, 21 passed`; ESLint pass; Next.js production build pass; Playwright network fixture desktop/mobile `6 passed` bao phủ viewport, rapid pan, cluster expansion, lazy detail, recommendation reload/highlight và provider unavailable; `git diff --check` pass.
+- Giới hạn kiểm chứng: Mapbox E2E dùng network fixture và fake public token, không gọi provider trả phí; số liệu provisioning là validation trên PostgreSQL Docker cô lập, không phải benchmark production/AWS.
+- Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M7, chưa triển khai M7 trong commit closeout này.
 
 ---
 

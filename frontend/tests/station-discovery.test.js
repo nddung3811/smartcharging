@@ -4,6 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api/domain";
 import {
+  clusterCountVisibility,
   createViewportRequestCoordinator,
   normalizeDiscoveryStation,
   stationFeatureCollection,
@@ -150,6 +151,11 @@ describe("station discovery viewport flow", () => {
     expect(mapSource).toContain("cluster: true");
     expect(mapSource.match(/new mapboxgl\.Marker/g)).toHaveLength(2);
     expect(mapSource).not.toContain("stations.map((station) => new mapboxgl.Marker");
+  });
+
+  it("hides partial cluster counts when a viewport response is truncated", () => {
+    expect(clusterCountVisibility(true)).toBe("none");
+    expect(clusterCountVisibility(false)).toBe("visible");
   });
 
   it("normalizes bbox and keeps operational identity distinct from discovery identity", () => {

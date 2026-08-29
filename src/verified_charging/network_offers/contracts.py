@@ -69,6 +69,12 @@ class NetworkSnapshotInput:
 
 
 @dataclass(frozen=True, slots=True)
+class VehicleConnectorCapability:
+    connector_type: ConnectorType
+    max_power_kw: float
+
+
+@dataclass(frozen=True, slots=True)
 class InitialNetworkRequest:
     request_id: str
     request_minute: int
@@ -82,6 +88,7 @@ class InitialNetworkRequest:
     policy: NetworkPolicy
     travel_times: tuple[StationTravelTime, ...]
     per_station_solve_limit_seconds: float
+    connector_capabilities: tuple[VehicleConnectorCapability, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

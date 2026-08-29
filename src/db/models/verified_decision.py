@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from src.core.connectors import ConnectorType, normalize_connector
 from src.db.base import Base
 
 
@@ -151,6 +152,11 @@ class VerifiedOffer(Base):
     def connector_max_power_kw(self) -> Decimal | None:
         value = self.solver_payload.get("connector_max_power_kw")
         return Decimal(str(value)) if value is not None else None
+
+    @property
+    def connector_type(self) -> ConnectorType | None:
+        value = self.solver_payload.get("connector_type")
+        return normalize_connector(value) if value is not None else None
 
     @property
     def requested_energy_kwh(self) -> Decimal | None:

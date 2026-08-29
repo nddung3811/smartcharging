@@ -216,7 +216,7 @@ export default function ResidentMapPage() {
     <div className="resident-map-page">
       {(error || discoveryError) && <div className="alert alert-error resident-map-error">{error || discoveryError.message}</div>}
       {discoveryLoading && <div className="resident-map-loading" role="status">Đang tải trạm trong vùng bản đồ…</div>}
-      {discoveryHasMore && <div className="resident-map-loading" role="status">Phóng to bản đồ để xem đầy đủ các trạm trong khu vực.</div>}
+      {discoveryHasMore && <div className="resident-map-loading" role="status">Dữ liệu trong vùng đang được rút gọn. Phóng to bản đồ để xem đầy đủ các trạm.</div>}
 
       <div className="resident-map-layout">
         <section className="resident-map-canvas">
@@ -231,6 +231,7 @@ export default function ResidentMapPage() {
             }}
             stations={mergedStations}
             onViewportChange={requestViewport}
+            isTruncated={discoveryHasMore}
             editable={false}
             showLocate
             selectedStationId={selectedId}

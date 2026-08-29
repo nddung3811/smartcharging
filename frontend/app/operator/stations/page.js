@@ -196,7 +196,7 @@ export default function StationsPage() {
       <div className="station-network-summary" role="status">
         {summary ? `${summary.total} trạm trong mạng` : "Đang tải thống kê mạng…"}
         {discoveryLoading ? " · đang tải vùng bản đồ" : ""}
-        {discoveryHasMore ? " · phóng to để xem đủ trạm trong vùng" : ""}
+        {discoveryHasMore ? " · dữ liệu vùng đang rút gọn, phóng to để xem đủ trạm" : ""}
       </div>
 
       <MapPicker
@@ -204,6 +204,7 @@ export default function StationsPage() {
         longitude={show ? form.longitude : null}
         stations={stations}
         onViewportChange={requestViewport}
+        isTruncated={discoveryHasMore}
         editable={show}
         onStationSelect={openStation}
         onChange={({ lat, lon }) =>

@@ -4,11 +4,17 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.core.connectors import ConnectorType
 from src.db.models.charging_request import (
     ChargingRequestSource,
     ChargingRequestStatus,
 )
 from src.schemas.common import ORMModel
+
+
+class ChargingConnectorCapability(BaseModel):
+    connector_type: ConnectorType
+    max_power_kw: Decimal = Field(gt=0)
 
 
 class ChargingRequestBase(BaseModel):
@@ -61,6 +67,7 @@ class ChargingRequestResponse(ChargingRequestBase, ORMModel):
     id: uuid.UUID
     user_id: uuid.UUID
     required_energy_kwh: Decimal | None
+    connector_capabilities: list[ChargingConnectorCapability]
     priority: int
     status: ChargingRequestStatus
     source: ChargingRequestSource

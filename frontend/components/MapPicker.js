@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import { validCoordinate } from "@/lib/map";
-import { stationFeatureCollection, viewportBounds } from "@/lib/station-discovery";
+import {
+  clusterCountVisibility,
+  stationFeatureCollection,
+  viewportBounds,
+} from "@/lib/station-discovery";
 
 // Neutral Vietnam overview until the browser returns a real position.
 const DEFAULT_CENTER = [108.2772, 14.0583];
@@ -12,6 +16,7 @@ const STATION_SOURCE = "station-discovery";
 const STATION_CLUSTERS = "station-discovery-clusters";
 const STATION_CLUSTER_COUNT = "station-discovery-cluster-count";
 const STATION_POINTS = "station-discovery-points";
+const MAP_LOAD_TIMEOUT_MS = 5_000;
 
 function fitCurrentLocation(map, latitude, longitude) {
   const latitudeDelta = CURRENT_LOCATION_RADIUS_KM / 110.574;
@@ -39,6 +44,7 @@ export function MapPicker({
   routeDestination = null,
   showLocate = false,
   onViewportChange,
+  isTruncated = false,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -88,6 +94,9 @@ export function MapPicker({
       zoom: initialCoordinateRef.current ? 13 : 5.2,
       attributionControl: true,
     });
+    const loadTimeout = window.setTimeout(() => {
+      setError("Không thể tải dữ liệu bản đồ Mapbox. Hãy kiểm tra token và mạng.");
+    }, MAP_LOAD_TIMEOUT_MS);
     map.addControl(new mapboxgl.NavigationControl(), "top-right");
     map.on("click", ({ lngLat, point }) => {
       if (!editableRef.current) return;
@@ -99,6 +108,7 @@ export function MapPicker({
       setError("Không thể tải dữ liệu bản đồ Mapbox. Hãy kiểm tra token và mạng.");
     });
     map.on("load", () => {
+      window.clearTimeout(loadTimeout);
       setError("");
       map.addSource(STATION_SOURCE, {
         type: "geojson",
@@ -169,6 +179,7 @@ export function MapPicker({
     mapRef.current = map;
 
     return () => {
+      window.clearTimeout(loadTimeout);
       resizeObserver.disconnect();
       currentLocationMarkerRef.current?.remove();
       selectedStationMarkerRef.current?.remove();
@@ -176,6 +187,16 @@ export function MapPicker({
       mapRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.getLayer(STATION_CLUSTER_COUNT)) return;
+    map.setLayoutProperty(
+      STATION_CLUSTER_COUNT,
+      "visibility",
+      clusterCountVisibility(isTruncated),
+    );
+  }, [isTruncated, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;

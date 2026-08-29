@@ -19,6 +19,15 @@ def test_production_runtime_cannot_be_bypassed_by_caller_environment(
         provisioning.assert_demo_provisioning_allowed("testing")
 
 
+def test_operational_coordinate_projection_is_deterministic_and_does_not_mutate_raw_value() -> None:
+    raw = Decimal("11.5415883")
+
+    projected = provisioning._operational_coordinate(raw)
+
+    assert projected == Decimal("11.541588")
+    assert raw == Decimal("11.5415883")
+
+
 class _Scalars:
     def __init__(self, values: list[Any]) -> None:
         self.values = values

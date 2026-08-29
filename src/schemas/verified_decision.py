@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from src.core.connectors import ConnectorType
 from src.schemas.charging_schedule import ChargingScheduleResponse
 from src.schemas.common import ORMModel
 
@@ -33,6 +34,7 @@ class VerifiedOfferResponse(ORMModel):
     charging_start_at: datetime
     completion_at: datetime
     connector_max_power_kw: Decimal | None = Field(default=None, gt=0)
+    connector_type: ConnectorType | None = None
     requested_energy_kwh: Decimal | None = Field(default=None, gt=0)
     verified_energy_kwh: Decimal | None = Field(default=None, gt=0)
     requested_target_soc: Decimal | None = Field(default=None, gt=0, le=100)
