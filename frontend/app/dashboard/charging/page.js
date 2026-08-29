@@ -20,10 +20,12 @@ export default function ChargingPage() {
 
   const load = useCallback(async () => {
     try {
-      const [sessions, history, schedules, vehicles, stations] = await Promise.all([
-        api.mySessions(), api.mySessionHistory(), api.mySchedules(), api.vehicles(), api.stations(false),
+      const [sessions, history, schedules, vehicles] = await Promise.all([
+        api.mySessions(), api.mySessionHistory(), api.mySchedules(), api.vehicles(),
       ]);
-      setData({ sessions, history, schedules, vehicles, stations });
+      const stationIds = [...new Set([...sessions, ...history].map((session) => session.station_id).filter(Boolean))];
+      const stations = await Promise.all(stationIds.map((id) => api.station(id).catch(() => null)));
+      setData({ sessions, history, schedules, vehicles, stations: stations.filter(Boolean) });
       const resolved = await Promise.all(
         sessions.map(async (session) => {
           try { return [session.id, await api.sessionSummary(session.id)]; }

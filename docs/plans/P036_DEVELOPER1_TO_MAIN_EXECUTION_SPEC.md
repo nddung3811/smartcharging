@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M11_COMPLETED — M12_READY`
+`M12_IN_PROGRESS — BROWSER_E2E_GATE_PENDING`
 
 ### Baseline khi lập tài liệu
 
@@ -599,7 +599,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M12 — Driver/Operator UX parity
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `IN_PROGRESS`
 
 - Port từng interaction đã audit: overlay, compact cards, detail modal, directions và Vietnamese formatting.
 - Operator có queue/load/run/event views mang ý nghĩa nghiệp vụ.
@@ -1067,6 +1067,14 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Implementation: bổ sung normalizer deterministic Asia/Ho_Chi_Minh cho các phrase deadline hỗ trợ: “5 giờ chiều nay”, “5 rưỡi chiều”, “trước 12 giờ đêm”, “sáng mai”. Node extraction chỉ dùng normalizer khi structured extraction chưa có deadline; text mơ hồ không tạo deadline.
 - Test: agent temporal/planning/dialogue/schema focused `54 passed` (1 Torch/NumPy baseline warning); changed-scope Ruff passed.
 - Trạng thái cuối phase: `COMPLETED`; đủ gate để bắt đầu M12.
+
+### 2026-08-29 — Phase M12 — Driver/Operator UX parity
+
+- Base commit: `6f83bef`.
+- Audit: Driver map already uses viewport/cursor, clustered GeoJSON, lazy station detail, abort/stale guard and truthful truncated-state messaging; recommendations stay non-binding until fresh accept. Existing session/reload/no-show UI keeps reservation state visible.
+- Implementation: Operator now shows backend-owned recent optimization-run KPI/evidence without polling it every five seconds. Driver charging history no longer fetches full `/stations`; it lazy-loads only the distinct station IDs referenced by the user’s sessions/history. This preserves equipment labels while avoiding a full network payload.
+- Test: focused frontend Vitest `10 passed`; ESLint pass. Existing M6 Playwright fixture covers desktop/mobile viewport, rapid pan, cluster, lazy detail, recommendation reload/highlight and provider failure. This M12 change is covered by static bounded-fetch assertions; full release E2E is deferred to the single closeout gate.
+- Closeout local: backend full `687 passed, 6 skipped, 1 warning`; frontend full `23 passed`, ESLint và production build pass; Ruff, offline Alembic và diff check pass. Browser E2E đa-project bị terminal giới hạn 30 giây trước khi có exit tổng (case desktop đầu đã pass), nên giữ `IN_PROGRESS` và không chuyển M13 cho đến khi desktop/mobile E2E hoàn tất có kết quả.
 
 ---
 

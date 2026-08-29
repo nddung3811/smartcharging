@@ -16,12 +16,13 @@ export function useOperatorData(interval = 5000) {
 
   const refresh = useCallback(async () => {
     try {
-      const [networkSummary, sessions, schedules] = await Promise.all([
+      const [networkSummary, sessions, schedules, optimizationRuns] = await Promise.all([
         api.stationDiscoverySummary(),
         api.activeSessions(),
         api.schedules(),
+        api.optimizationRuns({ limit: 20 }),
       ]);
-      setData({ networkSummary, sessions, schedules });
+      setData({ networkSummary, sessions, schedules, optimizationRuns });
       setError(null);
     } catch (refreshError) {
       setError(refreshError);

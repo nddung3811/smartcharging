@@ -176,5 +176,15 @@ describe("station discovery viewport flow", () => {
     expect(source).not.toContain("api.stations(");
     expect(source).toContain("api.stationDiscoverySummary()");
     expect(source).toContain("api.activeSessions()");
+    expect(source).toContain("api.optimizationRuns({ limit: 20 })");
+  });
+
+  it("loads equipment detail only for the driver's own sessions, never the full catalog", () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), "app/dashboard/charging/page.js"),
+      "utf8",
+    );
+    expect(source).not.toContain("api.stations(");
+    expect(source).toContain("api.station(id)");
   });
 });
