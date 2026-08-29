@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from src.core.connectors import ConnectorContractError, ConnectorType, normalize_connector
 from src.verified_charging.domain.charging import ConnectorType as VerifiedConnectorType
+
+_VERIFIED_CONNECTOR_MAP: Final[dict[ConnectorType, VerifiedConnectorType]] = {
+    ConnectorType.CCS2: VerifiedConnectorType.CCS2,
+    ConnectorType.CHADEMO: VerifiedConnectorType.CHADEMO,
+}
+VERIFIED_SUPPORTED_CONNECTORS: Final[frozenset[ConnectorType]] = frozenset(_VERIFIED_CONNECTOR_MAP)
 
 
 class VerifiedConnectorUnsupportedError(ConnectorContractError):
@@ -24,8 +32,7 @@ def to_verified_connector(value: object) -> VerifiedConnectorType:
     """Map only capabilities the verified engine actually implements."""
 
     connector = normalize_connector(value)
-    if connector is ConnectorType.CCS2:
-        return VerifiedConnectorType.CCS2
-    if connector is ConnectorType.CHADEMO:
-        return VerifiedConnectorType.CHADEMO
-    raise VerifiedConnectorUnsupportedError(connector)
+    try:
+        return _VERIFIED_CONNECTOR_MAP[connector]
+    except KeyError as exc:
+        raise VerifiedConnectorUnsupportedError(connector) from exc

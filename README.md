@@ -105,9 +105,18 @@ docker compose ps
 - Web app: <http://localhost:3000>
 - Swagger UI: <http://localhost:8000/docs>
 - API health: <http://localhost:8000/health>
+- Business readiness: <http://localhost:8000/readiness>
 - API prefix: <http://localhost:8000/api/v1>
 
 Migration được chạy tự động bằng `alembic upgrade head` trước khi backend mở port.
+
+Migration production không tự tạo trạm/cổng sạc demo. Khi cần dữ liệu mô phỏng ở `development` hoặc `testing`, chạy lệnh opt-in riêng sau migration:
+
+```bash
+python scripts/seed_demo_network.py
+```
+
+Lệnh dùng đúng charger template `VF_DC_60_2` version 1, chạy lặp lại không tạo trùng và bị chặn trong `production`. `/health` chỉ là process liveness cho Docker/ECS; `/readiness` trả reason code nghiệp vụ khi database chưa dùng được, chưa có trạm vận hành, chưa có connector hoặc chưa có connector được verified engine hỗ trợ.
 
 ```bash
 docker compose logs -f backend frontend

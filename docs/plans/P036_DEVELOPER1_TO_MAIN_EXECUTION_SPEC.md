@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M2_COMPLETED — M3_NOT_STARTED`
+`M0_M3_COMPLETED — STOP_BEFORE_M4`
 
 ### Baseline khi lập tài liệu
 
@@ -481,7 +481,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M3 — Truthful bootstrap và business readiness
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -774,12 +774,15 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | OPEN |
 | W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
 | W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | RESOLVED |
-| W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | OPEN |
+| W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | RESOLVED |
 | W-012 | Baseline agent test dùng deadline thời gian cố định | Full suite hỏng theo thời điểm chạy | M0 | RESOLVED |
 | W-013 | `AGENTS.md` tham chiếu `CONTRIBUTING.md`, PRODUCT_SPEC/M1 và `.codex-local/*` nhưng các file này không tồn tại trong worktree `final` | Không thể đối chiếu milestone phụ theo hướng dẫn cũ; execution spec hiện tại phải là phạm vi điều hành trực tiếp của phiên | M0 | OPEN |
 | W-014 | Baseline `mypy src` có 57 lỗi/25 file và `ruff format --check src tests` muốn format 95 file | Đã cô lập khỏi patch M0–M3; owner là repository maintenance backlog trước M15, không mở rộng refactor trong phiên này | M0/M15 | ACCEPTED_BASELINE |
 | W-015 | `npm ci` báo 2 dependency vulnerability mức high | Cần security triage độc lập; không dùng `npm audit fix --force` trong phase nền tảng | M0/M13 | OPEN |
 | W-016 | `data/reference/README.md` mô tả `VehicleCatalog`/`TariffProvider` không tồn tại trong `final`, còn importer cũ dùng reference ID làm identity PostgreSQL riêng | Tài liệu authority sai và importer có thể tạo semantic duplicate thay vì dùng canonical migration identity | M2 | RESOLVED |
+| W-017 | CI áp dụng migration trên PostgreSQL fresh nhưng không assert trạng thái `LEGACY-SITE` hoặc business readiness sau bootstrap | Regression có thể làm fresh DB báo vận hành dù không có connector | M3 | RESOLVED |
+| W-018 | `alembic upgrade head --sql` trên Windows console `cp1252` lỗi khi render literal tiếng Việt từ migration lịch sử | Offline chain check cần chạy với `PYTHONIOENCODING=utf-8`; không ảnh hưởng PostgreSQL online/CI Linux | M3 | ACCEPTED_ENVIRONMENT |
+| W-019 | `ruff check scripts` có 7 lỗi baseline trong các logging helper ngoài product runtime | Không liên quan M0–M3; giữ lint phase ở `src`, `tests` và scripts/migration đã sửa để tránh refactor tooling ngoài phạm vi | M0/M15 | ACCEPTED_BASELINE |
 
 ---
 
@@ -874,6 +877,23 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Migration: không; dùng version/status và FK hiện có. Alembic vẫn một head `f03600000004`.
 - Commit: `fix(catalog): govern canonical versioned reference imports`.
 - Trạng thái cuối phiên: `COMPLETED`.
+
+### 2026-08-29 — Phase M3 — Truthful bootstrap và business readiness
+
+- Base commit: `1d80538`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch; Alembic có một head `f03600000004`.
+- Phạm vi thực hiện: corrective migration connectorless `LEGACY-SITE`, readiness service/API, demo seed command riêng và bootstrap/readiness tests; giữ Docker/ECS liveness tại `/health`.
+- Đối chiếu thực tế: `d4f6a8b1c2e3` luôn insert `LEGACY-SITE` với status `active`; trên fresh schema không có legacy `chargers`, nên câu `INSERT ... SELECT FROM chargers` tạo 0 connector. CI có PostgreSQL fresh nhưng chưa assert invariant này (W-017). Repository chưa có demo seed command hoặc `/readiness`.
+- File đã sửa/thêm: migration `f03600000005`, readiness route/schema/service, verified connector support set, `scripts/seed_demo_network.py`, README, CI fresh-schema gate và ba nhóm test M3.
+- Kết quả migration: chỉ chuyển `LEGACY-SITE` active/busy sang inactive khi không tồn tại physical connector; không insert station/charger/connector. Offline PostgreSQL chain tới một head `f03600000005` pass với UTF-8 console; không chạy migration trên database người dùng.
+- Kết quả readiness: `/health` vẫn luôn là process liveness; `/readiness` trả `database_unavailable`, `no_operational_station`, `no_connector`, `no_verified_engine_supported_connector` hoặc `ready` cùng count/message rõ ràng. Dockerfile và deploy Compose vẫn probe `/health`.
+- Kết quả demo seed: command opt-in, idempotent, chỉ chạy development/testing, gắn `P036_SIMULATED`, dùng chính xác published template `VF_DC_60_2` version 1 và không tạo/suy diễn charger template.
+- Test đã chạy: M3 + connector focused `34 passed, 1 skipped`; backend full `630 passed, 1 skipped, 1 warning`; skip là PostgreSQL fresh assertion vì Docker daemon local không chạy, test đã được bật bằng `P036_TEST_MIGRATED_DATABASE=1` trên CI PostgreSQL cô lập. Ruff scope `src`, `tests`, importer/seed và migration M3 pass; mypy isolated 5 file pass; formatter file M3 pass; frontend `13 passed`, ESLint pass, production build pass; `git diff --check` pass.
+- Baseline/debt mới: offline Alembic Windows cần `PYTHONIOENCODING=utf-8` (W-018); full `ruff check scripts` còn 7 lỗi ở logging helper ngoài scope (W-019).
+- Ràng buộc môi trường: không kết nối/migrate database người dùng, không seed demo thật và không chạy CI remote.
+- Commit: `feat(bootstrap): expose truthful network readiness`.
+- Trạng thái cuối phiên: `COMPLETED`; dừng trước M4.
 
 ---
 
