@@ -320,7 +320,7 @@ class VerifiedDecisionService:
                 f"Hệ thống đã xác minh các phương án sạc một phần, dự kiến đạt khoảng "
                 f"{expected_final_soc}% đúng deadline."
             )
-        await OptimizationRunService.finish_durable(
+        await OptimizationRunService(self.session).finish_in_transaction(
             run.id,
             status="succeeded",
             duration_ms=self._duration_ms(started_at),

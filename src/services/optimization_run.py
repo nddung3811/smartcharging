@@ -98,6 +98,13 @@ class OptimizationRunService:
             },
         )
 
+    async def finish_in_transaction(self, run_id: uuid.UUID, **values: Any) -> OptimizationRun:
+        """Finish success evidence in the same transaction as persisted offers."""
+        run = await self.session.get(OptimizationRun, run_id)
+        if run is None:
+            raise ResourceNotFoundError("Optimization run not found")
+        return await self.finish(run, **values)
+
     @classmethod
     async def finish_durable(cls, run_id: uuid.UUID, **values: Any) -> None:
         """Finish audit evidence without obscuring the domain result on audit failure."""
