@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M5_COMPLETED — M6_NOT_STARTED`
+`M0_M6_COMPLETED — M7_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -539,7 +539,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M6 — Frontend bản đồ chịu tải lớn
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -754,6 +754,8 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-013 | 2026-08-29 | Trong demo environment, toàn bộ 19.181 trạm đều được hiển thị và tham gia luồng tối ưu bằng versioned deterministic capability profiles | Sản phẩm demo cần trải nghiệm toàn mạng lưới; vẫn phải giữ raw source và provenance nội bộ tách biệt | ACTIVE — DEMO EXCEPTION TO D-008 |
 | D-014 | 2026-08-29 | Verified engine nhận chính xác `TYPE_2` để kiểm tra tính khả thi toán học cho demo AC capability snapshot; không map `TYPE_2` sang CCS2 | D-013 và rule AC-only → AC không thể cùng đạt khi engine chỉ nhận CCS2/CHADEMO; hỗ trợ chính xác Type 2 giữ đúng connector và provenance, còn GB/T/Other vẫn unsupported | ACTIVE — NARROW DEMO CAPABILITY EXTENSION TO D-007 |
 | D-015 | 2026-08-29 | M5 dùng B-tree range indexes latitude/longitude và exact SQL Haversine sau bbox preselect; routing fan-out hard-limit 24, không thêm PostGIS | Deployment hiện không khai báo PostGIS; quy mô 19.181 record phù hợp indexed range preselect và tránh thêm extension chưa được vận hành hỗ trợ | ACTIVE |
+| D-016 | 2026-08-29 | Driver/Operator network map dùng discovery viewport projection; operational nested design chỉ lazy-load theo `operational_station_id` khi xem/chỉnh sửa | Tách map scale khỏi CRUD/session detail, giữ operational domain là source of truth mà không tải toàn catalog | ACTIVE |
+| D-017 | 2026-08-29 | M6 không tạo polling catalog hoặc suy diễn live availability từ discovery projection; Operator chỉ polling session/schedule hiện có, còn discovery được refresh theo viewport | Registry discovery là dữ liệu tĩnh/khả năng demo, không chứa connector telemetry đủ để dựng status delta trung thực; tránh mở rộng worker/outbox trước M14 | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -770,9 +772,9 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-002 | Confirmed schedule có session tạo trước nên expiry theo “không có session” không bắt được no-show | Giữ tài nguyên quá lâu | M8 | OPEN |
 | W-003 | Registry runtime gắn CCS2 bằng provenance mô phỏng | Demo solver chỉ được dùng qua versioned capability snapshot; không được làm mất provenance hoặc coi là external verified equipment | M4/M5 | RESOLVED_M4 |
 | W-004 | Background loop nằm trong FastAPI lifespan | Có thể chạy trùng khi scale nhiều process | M14 | DEFERRED |
-| W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | OPEN |
-| W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | OPEN |
-| W-007 | `MapPicker` tạo DOM marker cho từng station và rebuild tập marker | Main-thread/DOM lag mạnh với registry lớn | M6 | OPEN |
+| W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | MITIGATED_M5_M6 — network views không còn gọi endpoint này; endpoint legacy chỉ còn cho luồng CRUD không-network |
+| W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | RESOLVED |
+| W-007 | `MapPicker` tạo DOM marker cho từng station và rebuild tập marker | Main-thread/DOM lag mạnh với registry lớn | M6 | RESOLVED |
 | W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | RESOLVED |
 | W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
 | W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | RESOLVED |
@@ -790,6 +792,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-022 | 13.174 record AC-only phải dùng AC profile theo M4/D-013 nhưng verified engine M1 chỉ nhận CCS2/CHADEMO | Nếu giữ nguyên engine thì phần lớn registry không thể tham gia verified demo; nếu map sang CCS2 thì vi phạm canonical connector contract | M4/M5 | RESOLVED_BY_D014 |
 | W-023 | `RoutingService` đổi Mapbox failure/null thành straight-line distance và giả định tốc độ 30 km/h | API/agent có thể trình bày khoảng cách đường bộ và ETA không có provider evidence | M5 | RESOLVED |
 | W-024 | `PostgreSQLVerifiedStateAdapter` load và gửi toàn bộ operational station tương thích sang Mapbox trước khi áp dụng adaptive candidate limit | Routing fan-out tăng theo network và vi phạm top-N preselect khi bulk demo provisioning 19.181 record | M5 | RESOLVED |
+| W-025 | Operator station page dùng cùng full nested `/stations` response cho cả network map và CRUD detail | Không thể bỏ full-load nếu không tách viewport discovery khỏi lazy operational detail | M6 | RESOLVED |
+| W-026 | Discovery projection không có live connector telemetry và repository chưa có status-delta endpoint chuyên biệt | Không được tô marker như live availability hoặc reload static catalog để giả lập realtime; nếu cần status delta toàn mạng phải thiết kế cùng telemetry worker/outbox | M6/M14 | ACCEPTED_M6 — nhãn map trung thực, discovery refresh theo viewport; chỉ session/schedule hiện có được polling |
 
 ---
 
@@ -951,6 +955,24 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Test đã chạy: M5 focused `11 passed, 1 skipped`; agents affected `81 passed, 1 skipped`; backend full `650 passed, 3 skipped, 1 warning`; ba skip là fresh-schema/import/query-plan PostgreSQL tests chỉ bật trên isolated CI. Ruff toàn `src/tests` pass; mypy isolated 7 module pass; `git diff --check` pass; Alembic vẫn một head `f03600000006`.
 - Rủi ro còn lại: chưa đo latency/query plan với registry đã import trên PostgreSQL thật (benchmark đầy đủ thuộc M13); legacy `/stations` full endpoint vẫn tồn tại cho CRUD nhưng M6 phải loại khỏi Driver/Operator network views.
 - Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M6.
+
+### 2026-08-29 — Phase M6 — Frontend viewport map và clustering
+
+- Base commit: `ea986fa`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch; frontend baseline dùng Driver full `/stations` poll 10 giây, Operator full `/stations` poll 5 giây và `MapPicker` tạo một DOM `Marker` cho mỗi station.
+- Phát hiện mới: W-025.
+- Quyết định mới/thay đổi: D-016 tách discovery viewport projection khỏi operational detail/CRUD lazy-load.
+- Phạm vi dự kiến: API client + viewport request coordinator/hook, debounce/abort/stale guard, Mapbox GeoJSON clustering, Driver/Operator migration, static summary/live-only polling và frontend component/helper tests; không mở rộng worker/outbox.
+- Phát hiện bổ sung: W-026; discovery projection không chứa live connector telemetry, vì vậy map không được trình bày màu như availability realtime và không tạo polling catalog thay thế.
+- Quyết định bổ sung: D-017 giữ realtime M6 ở session/schedule hiện hữu; discovery refresh theo viewport, summary chỉ tải khi vào trang hoặc làm mới thủ công.
+- File đã sửa/thêm: API domain client; viewport coordinator và `useStationDiscovery`; Driver dashboard; Operator overview/station map; `MapPicker`; map legend CSS; frontend tests và execution spec.
+- Frontend behavior: viewport request debounce 250 ms, abort request cũ và generation guard chống stale write; list page hard-limit 250 từ M5; detail/recommendation lazy-load theo operational ID; Mapbox dùng một clustered GeoJSON source, chỉ còn hai `Marker` riêng cho current location và selected station.
+- Operator behavior: network KPI lấy từ `/station-discovery/summary`; map/cards dùng viewport projection; CRUD detail chỉ tải khi chọn station đã provision; discovery-only record ở chế độ read-only. Poll 5 giây chỉ còn sessions/schedules, không tải lại static catalog.
+- Test đã chạy: focused station discovery `7 passed`; frontend full `3 files, 20 passed`; ESLint pass; production build pass; backend full `650 passed, 3 skipped, 1 warning`; Ruff chuẩn repository `src/tests` pass. `mypy src` không cho kết quả vì mypy 1.14.1 gặp internal error trong dependency `transformers.models.dia.processing_dia`, thuộc baseline W-014 và không phát sinh từ frontend patch.
+- Kiểm tra scale: helper test dựng đủ 19.181 GeoJSON feature và static assertion xác nhận `MapPicker` chỉ có hai lệnh tạo DOM Marker; component-hook tests bao phủ rapid pan, debounce, abort, stale response, empty/error, lazy detail và recommendation highlight data.
+- Rủi ro còn lại: chưa chạy browser E2E riêng cho thao tác Mapbox vì test hiện tại dùng component/helper boundary; query-plan/latency PostgreSQL với registry thật vẫn thuộc M13. Legacy `/stations` full endpoint còn tồn tại cho các màn CRUD ngoài network và cần được governance nếu phạm vi sử dụng mở rộng.
+- Trạng thái cuối phiên: `COMPLETED`; dừng trước M7.
 
 ---
 
