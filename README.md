@@ -137,6 +137,17 @@ python -m scripts.provision_demo_discovery_network \
 
 Bulk provisioning dùng capability profile versioned, giữ raw fields và provenance nội bộ, chạy lại không tạo trùng, và luôn bị chặn khi runtime là `production`.
 
+Map/network client phải dùng discovery API theo vùng; không tải registry đầy đủ:
+
+```text
+GET /api/v1/station-discovery?bbox=min_lon,min_lat,max_lon,max_lat&limit=100&cursor=...
+GET /api/v1/station-discovery?latitude=...&longitude=...&radius_km=...&connector_type=ccs2
+GET /api/v1/station-discovery/{station_id}
+GET /api/v1/station-discovery/summary
+```
+
+List API có hard limit 250, cursor gắn với snapshot và filter, chỉ trả projection nhẹ. Detail được tải riêng; summary được aggregate trong database. Nearby/routing chỉ gửi tối đa 24 spatial candidates sang provider. Khi provider không có route hoặc không khả dụng, API trả `source=unavailable` và reason code, không tự dựng road distance/ETA.
+
 ```bash
 docker compose logs -f backend frontend
 docker compose down

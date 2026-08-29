@@ -84,3 +84,4 @@ class NearbyStationResponse(StationResponse):
     route_distance_km: Decimal | None = None
     route_duration_minutes: Decimal | None = None
     route_source: str | None = None
+    route_reason_code: str | None = None

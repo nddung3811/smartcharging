@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M0_M4_COMPLETED — M5_NOT_STARTED`
+`M0_M5_COMPLETED — M6_NOT_STARTED`
 
 ### Baseline khi lập tài liệu
 
@@ -520,7 +520,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M5 — Spatial discovery API và provider boundary
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `COMPLETED`
 
 ### Công việc
 
@@ -753,6 +753,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-012 | 2026-08-29 | Import dataset lên AWS bằng explicit staging job sau benchmark; không bundle hoặc startup seed | Rollout có thể kiểm soát, rollback và không làm bẩn production | ACTIVE |
 | D-013 | 2026-08-29 | Trong demo environment, toàn bộ 19.181 trạm đều được hiển thị và tham gia luồng tối ưu bằng versioned deterministic capability profiles | Sản phẩm demo cần trải nghiệm toàn mạng lưới; vẫn phải giữ raw source và provenance nội bộ tách biệt | ACTIVE — DEMO EXCEPTION TO D-008 |
 | D-014 | 2026-08-29 | Verified engine nhận chính xác `TYPE_2` để kiểm tra tính khả thi toán học cho demo AC capability snapshot; không map `TYPE_2` sang CCS2 | D-013 và rule AC-only → AC không thể cùng đạt khi engine chỉ nhận CCS2/CHADEMO; hỗ trợ chính xác Type 2 giữ đúng connector và provenance, còn GB/T/Other vẫn unsupported | ACTIVE — NARROW DEMO CAPABILITY EXTENSION TO D-007 |
+| D-015 | 2026-08-29 | M5 dùng B-tree range indexes latitude/longitude và exact SQL Haversine sau bbox preselect; routing fan-out hard-limit 24, không thêm PostGIS | Deployment hiện không khai báo PostGIS; quy mô 19.181 record phù hợp indexed range preselect và tránh thêm extension chưa được vận hành hỗ trợ | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -772,7 +773,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-005 | `GET /stations` trả toàn bộ nested station design, không limit/cursor | Payload và ORM load tăng tuyến tính theo mạng lưới | M5/M6 | OPEN |
 | W-006 | Driver polling full stations 10 giây; Operator polling full stations 5 giây | Tải lặp trên DB/API/browser | M6 | OPEN |
 | W-007 | `MapPicker` tạo DOM marker cho từng station và rebuild tập marker | Main-thread/DOM lag mạnh với registry lớn | M6 | OPEN |
-| W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | OPEN |
+| W-008 | `/stations/nearby` đọc toàn bộ active station rồi route mọi candidate | DB/Python/routing fan-out không kiểm soát | M5 | RESOLVED |
 | W-009 | Raw source 19.181 dòng có `U+2028` và license unknown | Parser có thể sai số dòng; production publication chưa đủ điều kiện | M4/M13 | OPEN |
 | W-010 | Catalog reference và migration dùng identity/spec khác nhau | Duplicate model hoặc overwrite semantic version | M2 | RESOLVED |
 | W-011 | `LEGACY-SITE` có thể active nhưng không connector trên fresh DB | Health xanh nhưng verified decision không thể phục vụ | M3 | RESOLVED |
@@ -787,6 +788,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-020 | `seed_demo_network()` tin tham số `environment` của caller trước `settings.app_env` | Caller có thể truyền `testing` để bypass production guard | M3 closeout | RESOLVED |
 | W-021 | Raw source không nằm tại đường dẫn đã ghi `source/clean_supply.csv` mà nằm tại `source/interim/clean_supply.csv` | Import M4 sẽ fail nếu dùng path cũ; file thực tế vẫn có checksum kỳ vọng | M4 | RESOLVED_PATH |
 | W-022 | 13.174 record AC-only phải dùng AC profile theo M4/D-013 nhưng verified engine M1 chỉ nhận CCS2/CHADEMO | Nếu giữ nguyên engine thì phần lớn registry không thể tham gia verified demo; nếu map sang CCS2 thì vi phạm canonical connector contract | M4/M5 | RESOLVED_BY_D014 |
+| W-023 | `RoutingService` đổi Mapbox failure/null thành straight-line distance và giả định tốc độ 30 km/h | API/agent có thể trình bày khoảng cách đường bộ và ETA không có provider evidence | M5 | RESOLVED |
+| W-024 | `PostgreSQLVerifiedStateAdapter` load và gửi toàn bộ operational station tương thích sang Mapbox trước khi áp dụng adaptive candidate limit | Routing fan-out tăng theo network và vi phạm top-N preselect khi bulk demo provisioning 19.181 record | M5 | RESOLVED |
 
 ---
 
@@ -930,6 +933,24 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Test đã chạy: M4/connector/readiness/optimizer focused `76 passed`; backend full `642 passed, 2 skipped, 1 warning`; hai skip là isolated PostgreSQL fresh-schema tests chỉ bật trong CI. Ruff lint scope thay đổi pass; Ruff format file mới pass; mypy isolated 5 file pass; `git diff --check` pass.
 - Rủi ro còn lại: license raw source vẫn chưa xác định (W-009/M13); chưa chạy import/provisioning mutation hoặc benchmark 19.181 record trên PostgreSQL thật; query path và query plan thuộc M5.
 - Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M5.
+
+### 2026-08-29 — Phase M5 — Spatial discovery API và routing limit
+
+- Base commit: `2187cc8`.
+- Branch/worktree: `feature/m0-m3-foundations`.
+- Trạng thái đầu phiên: sạch; Alembic có một head `f03600000006`.
+- Đối chiếu thực tế: chưa có discovery route/repository/schema; `/stations/nearby` dùng `list_all_designs`; verified state adapter route toàn bộ station tương thích trước adaptive limit; routing fallback dựng distance/ETA từ đường thẳng.
+- Phát hiện mới: W-023 và W-024.
+- Quyết định mới/thay đổi: D-015 chọn indexed bbox/range + exact SQL Haversine, không thêm PostGIS; hard routing shortlist tối đa 24.
+- Phạm vi dự kiến: discovery viewport/radius list + cursor + detail + summary, DB spatial preselect, bounded operational/verified routing và truthful provider failure; chưa sửa frontend M6.
+- File đã sửa/thêm: discovery route/schema/service/repository, reusable SQL spatial expressions, operational station spatial preselect, verified state/routing/agent failure handling, README, tests và execution spec; không thêm migration/PostGIS.
+- API contract: `GET /station-discovery` bắt buộc bbox hoặc center/radius, hard limit 250, stable UUID cursor gắn snapshot+filter, filter connector/capability/status và projection nhẹ; `/{station_id}` lazy-load detail; `/summary` aggregate trong DB cho operator.
+- Spatial/routing: B-tree latitude/longitude preselect chạy trong PostgreSQL, radius dùng exact SQL Haversine sau bbox; `/stations/nearby` và verified state không còn `list_all_designs`, chỉ route tối đa `routing_candidate_limit=24`; preferred station được ưu tiên trong bounded query.
+- Provider failure: Mapbox null/error trả `source=unavailable`, `reason_code`, distance/ETA null; verified flow dừng với lỗi evidence rõ ràng và agent không trình bày khoảng cách giả.
+- Query plan: PostgreSQL SQL compile xác nhận latitude/longitude `BETWEEN`, exact `asin/least`, JSONB `@>` và server limit; isolated migrated CI có `EXPLAIN` assertion cho một trong hai range index. Local không có Docker/PostgreSQL daemon nên query-plan test skip; không kết nối database người dùng.
+- Test đã chạy: M5 focused `11 passed, 1 skipped`; agents affected `81 passed, 1 skipped`; backend full `650 passed, 3 skipped, 1 warning`; ba skip là fresh-schema/import/query-plan PostgreSQL tests chỉ bật trên isolated CI. Ruff toàn `src/tests` pass; mypy isolated 7 module pass; `git diff --check` pass; Alembic vẫn một head `f03600000006`.
+- Rủi ro còn lại: chưa đo latency/query plan với registry đã import trên PostgreSQL thật (benchmark đầy đủ thuộc M13); legacy `/stations` full endpoint vẫn tồn tại cho CRUD nhưng M6 phải loại khỏi Driver/Operator network views.
+- Trạng thái cuối phiên: `COMPLETED`; đủ gate để bắt đầu M6.
 
 ---
 

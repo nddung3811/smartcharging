@@ -20,9 +20,10 @@ from src.db.models.charger import ConnectorStatus as DBConnectorStatus
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
-from src.db.models.station import ChargingStation, StationStatus
+from src.db.models.station import ChargingStation
 from src.db.models.vehicle import Vehicle
-from src.integrations.connectors import to_verified_connector
+from src.integrations.connectors import VERIFIED_SUPPORTED_CONNECTORS, to_verified_connector
+from src.repositories.station import StationRepository
 from src.services.base import utc_now
 from src.services.routing import RouteMetric, RoutingService
 from src.verified_charging.domain.charging import (
@@ -83,7 +84,15 @@ class PostgreSQLVerifiedStateAdapter:
         if request.origin_latitude is None or request.origin_longitude is None:
             raise VerifiedStateAdapterError("charging request requires an authenticated origin location")
 
-        stations = await self._active_stations()
+        station_candidates = await StationRepository(self._db).spatial_preselect(
+            latitude=request.origin_latitude,
+            longitude=request.origin_longitude,
+            radius_km=request.max_search_radius_km,
+            limit=settings.routing_candidate_limit,
+            connector_types=tuple(item.value for item in VERIFIED_SUPPORTED_CONNECTORS),
+            preferred_station_id=request.preferred_station_id,
+        )
+        stations = [station for station, _ in station_candidates]
         if not stations:
             raise VerifiedStateAdapterError("no active charging station is available")
 
@@ -91,7 +100,7 @@ class PostgreSQLVerifiedStateAdapter:
         if not compatible:
             raise VerifiedStateAdapterError(
                 "no active station has a connector supported by the verified engine; "
-                "supported connectors: ccs2, chademo; no implicit mapping is applied",
+                "supported connectors: type_2, ccs2, chademo; no implicit mapping is applied",
                 detail_code="verified_connector_unsupported",
             )
 
@@ -103,8 +112,10 @@ class PostgreSQLVerifiedStateAdapter:
             raise VerifiedStateAdapterError("Mapbox did not cover every candidate station")
         if any(metric.source != "mapbox_driving" for metric in metrics):
             raise VerifiedStateAdapterError(
-                "verified recommendations require Mapbox road evidence; estimated fallback is not publishable"
+                "verified recommendations require available Mapbox road evidence"
             )
+        if any(metric.distance_km is None or metric.duration_minutes is None for metric in metrics):
+            raise VerifiedStateAdapterError("Mapbox returned incomplete road evidence")
 
         now = utc_now()
         current_minute = _minute(now)
@@ -114,7 +125,7 @@ class PostgreSQLVerifiedStateAdapter:
         covered = [
             (station, metric)
             for station, metric in zip(compatible, metrics, strict=True)
-            if float(metric.distance_km) <= radius_km
+            if metric.distance_km is not None and float(metric.distance_km) <= radius_km
         ]
         if not covered:
             raise VerifiedStateAdapterError("no verified station is inside the request search radius")
@@ -123,7 +134,14 @@ class PostgreSQLVerifiedStateAdapter:
         ):
             raise VerifiedStateAdapterError("preferred station is outside the verified search area")
 
-        covered.sort(key=lambda item: (item[1].duration_minutes, str(item[0].id)))
+        covered.sort(
+            key=lambda item: (
+                item[1].duration_minutes
+                if item[1].duration_minutes is not None
+                else Decimal("Infinity"),
+                str(item[0].id),
+            )
+        )
         preferred = next(
             (
                 item
@@ -155,26 +173,18 @@ class PostgreSQLVerifiedStateAdapter:
             for station, _ in covered
         )
         travel_times = tuple(
-            StationTravelTime(str(station.id), max(1, math.ceil(float(metric.duration_minutes))))
+            StationTravelTime(
+                str(station.id),
+                max(1, math.ceil(float(metric.duration_minutes))),
+            )
             for station, metric in covered
+            if metric.duration_minutes is not None
         )
         state = AuthoritativeNetworkState(NetworkSnapshotInput(current_minute, runtime_states), travel_times)
         return SnapshotBundle(
             state,
             {str(station.id): metric for station, metric in covered},
         )
-
-    async def _active_stations(self) -> list[ChargingStation]:
-        result = await self._db.scalars(
-            select(ChargingStation)
-            .where(
-                ChargingStation.deleted_at.is_(None),
-                ChargingStation.status.in_((StationStatus.ACTIVE, StationStatus.BUSY)),
-            )
-            .options(selectinload(ChargingStation.chargers).selectinload(DBCharger.connectors))
-            .order_by(ChargingStation.id)
-        )
-        return list(result.unique().all())
 
     async def _active_sessions(self) -> list[ChargingSession]:
         result = await self._db.scalars(

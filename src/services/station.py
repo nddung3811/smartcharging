@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import settings
 from src.core.connectors import ConnectorContractError, normalize_connector
 from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
@@ -16,7 +17,7 @@ from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.station import StationRepository
 from src.schemas.station import StationProvisionCreate, StationUpdate
 from src.services.base import BusinessRuleError, ConflictError, ResourceNotFoundError, transaction, utc_now
-from src.services.routing import RoutingService, haversine_km
+from src.services.routing import RoutingService
 
 
 class StationService:
@@ -219,14 +220,19 @@ class StationService:
             await self.session.flush()
 
     async def nearby(
-        self, latitude: Decimal, longitude: Decimal, radius_km: Decimal
+        self,
+        latitude: Decimal,
+        longitude: Decimal,
+        radius_km: Decimal,
+        *,
+        limit: int | None = None,
     ) -> list[tuple[ChargingStation, Decimal, object]]:
-        stations = await self.stations.list_all_designs(active_only=True)
-        candidates = []
-        for station in stations:
-            distance = haversine_km(latitude, longitude, station.latitude, station.longitude)
-            if distance <= radius_km:
-                candidates.append((station, distance))
+        candidates = await self.stations.spatial_preselect(
+            latitude=latitude,
+            longitude=longitude,
+            radius_km=radius_km,
+            limit=limit or settings.routing_candidate_limit,
+        )
         routes = await RoutingService().matrix(
             (latitude, longitude), [(item[0].latitude, item[0].longitude) for item in candidates]
         )

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     mapbox_api_key: SecretStr = Field(validation_alias="MAPBOX_API_KEY")
     mapbox_api_base_url: str = "https://api.mapbox.com"
     routing_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    routing_candidate_limit: int = Field(default=24, ge=1, le=24)
 
     overload_trigger_ratio: float = Field(default=0.90, gt=0, le=1.5)
     overload_safe_ratio: float = Field(default=0.85, gt=0, le=1.0)

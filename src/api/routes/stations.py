@@ -27,8 +27,14 @@ async def nearby_stations(
     latitude: Decimal = Query(ge=-90, le=90),
     longitude: Decimal = Query(ge=-180, le=180),
     radius_km: Decimal = Query(default=Decimal("20"), gt=0, le=200),
+    limit: int = Query(default=24, ge=1, le=24),
 ):
-    results = await StationService(db).nearby(latitude, longitude, radius_km)
+    results = await StationService(db).nearby(
+        latitude,
+        longitude,
+        radius_km,
+        limit=limit,
+    )
     payload = []
     for station, straight_line, route in results:
         item = StationResponse.model_validate(station).model_dump()
@@ -37,6 +43,7 @@ async def nearby_stations(
             route_distance_km=route.distance_km,
             route_duration_minutes=route.duration_minutes,
             route_source=route.source,
+            route_reason_code=route.reason_code,
         )
         payload.append(NearbyStationResponse.model_validate(item))
     return payload
