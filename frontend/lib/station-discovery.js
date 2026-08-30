@@ -19,12 +19,14 @@ export function viewportBounds(bounds) {
 
 export function normalizeDiscoveryStation(station) {
   const operationalId = station.operational_station_id || null;
+  const hasEquipment = Array.isArray(station.chargers) && station.chargers.length > 0;
   return {
     ...station,
     discovery_id: station.discovery_id || station.id,
     id: operationalId || station.id,
     status: station.status || station.source_status,
     chargers: station.chargers || [],
+    availability_status: station.availability_status || (hasEquipment ? "known" : "unknown"),
   };
 }
 
