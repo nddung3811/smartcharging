@@ -174,12 +174,15 @@ export function MapPicker({
       const available = (station.chargers || [])
         .flatMap((charger) => charger.connectors || [])
         .filter((connector) => connector.status === "available").length;
+      const availabilityKnown = station.availability_status !== "unknown"
+        || (station.chargers || []).length > 0;
       const selected = String(station.id) === String(selectedStationId);
       const isHighlighted = highlighted.has(String(station.id));
       const emphasized = selected || isHighlighted;
-      const markerColor = available === 0 ? "yellow" : "blue";
+      const unavailable = availabilityKnown && available === 0;
+      const markerColor = unavailable ? "yellow" : "blue";
       element.type = "button";
-      element.className = `mapbox-station-marker${selected ? " selected" : ""}${isHighlighted ? " highlighted" : ""}${available === 0 ? " unavailable" : ""}`;
+      element.className = `mapbox-station-marker${selected ? " selected" : ""}${isHighlighted ? " highlighted" : ""}${unavailable ? " unavailable" : ""}`;
       element.title = station.name;
       element.setAttribute("aria-label", station.name);
       element.innerHTML = `<img class="station-marker-image" src="/map-markers/${markerColor}${emphasized ? "-selected" : ""}.svg?v=3" alt="" draggable="false">`;

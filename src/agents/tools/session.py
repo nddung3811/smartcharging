@@ -1,3 +1,5 @@
+from datetime import timedelta
+from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -47,6 +49,20 @@ async def get_active_charging_session(
                 license_plate=vehicle.license_plate,
                 vehicle_model_name=vehicle.vehicle_model.display_name,
             )
+            if (
+                session.current_soc is not None
+                and session.current_power_kw > 0
+                and session.current_soc < session.target_soc
+            ):
+                remaining_grid_kwh = (
+                    vehicle.battery_capacity_kwh
+                    * (session.target_soc - session.current_soc)
+                    / Decimal("100")
+                    / vehicle.charging_efficiency
+                )
+                item["estimated_completion_at"] = (
+                    utc_now() + timedelta(seconds=float(remaining_grid_kwh / session.current_power_kw * 3600))
+                ).isoformat()
             owned.append(item)
 
         if vehicle_id is not None and not owned:

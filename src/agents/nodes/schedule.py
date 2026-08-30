@@ -524,7 +524,10 @@ async def explain_schedule_node(state: AgentState, config: Optional[RunnableConf
                         "hoặc cao hơn mục tiêu thì phải nói mục tiêu được đáp ứng; không "
                         "được tuyên bố chỉ sạc một phần. "
                         "Không tự tính hoặc suy diễn "
-                        "thời lượng, số slot hay dữ liệu tổng hợp nếu backend không cung cấp."
+                        "thời lượng, số slot hay dữ liệu tổng hợp nếu backend không cung cấp. "
+                        "Không dùng các thuật ngữ triển khai solver, verifier, snapshot, M3/M4, "
+                        "read-only, non-binding, mapbox_driving hoặc ràng buộc cứng. "
+                        "Dùng cách nói phổ thông như đã kiểm tra, dữ liệu hiện tại, phương án đề xuất."
                     )
                 ),
                 HumanMessage(content=json.dumps(explanation_input, ensure_ascii=False, default=str)),

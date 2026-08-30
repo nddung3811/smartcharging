@@ -47,6 +47,32 @@ async def test_full_charge_warning_is_emitted_once_inside_ten_minute_window() ->
     bundle = service.notifications.create_from_facts.await_args_list[0].kwargs["bundle"]
     assert bundle.event == "battery_full_soon"
     assert bundle.facts["remaining_minutes"] == 7
+    assert "15:07 ngày 30/08/2026" in bundle.fallback_content
+
+
+@pytest.mark.asyncio
+async def test_expiring_hold_notification_displays_vietnam_datetime() -> None:
+    now = datetime(2026, 8, 30, 12, 8, tzinfo=UTC)
+    schedule = SimpleNamespace(
+        id=uuid.uuid4(),
+        station_id=uuid.uuid4(),
+        status=ChargingScheduleStatus.CONFIRMED,
+        hold_until=datetime(2026, 8, 30, 12, 18, tzinfo=UTC),
+    )
+    db = MagicMock()
+    result = MagicMock()
+    result.all.return_value = [(schedule, uuid.uuid4())]
+    db.execute = AsyncMock(return_value=result)
+    service = ProactiveNotificationService(db)
+    service.notifications = AsyncMock()
+    service.notifications.create_from_facts.return_value = SimpleNamespace()
+
+    with patch("src.services.proactive_notifications.utc_now", return_value=now):
+        assert await service._notify_expiring_holds() == 1
+
+    bundle = service.notifications.create_from_facts.await_args.kwargs["bundle"]
+    assert bundle.fallback_content.endswith("19:18 ngày 30/08/2026.")
+    assert bundle.facts["hold_until"] == "2026-08-30T12:18:00+00:00"
 
 
 @pytest.mark.asyncio

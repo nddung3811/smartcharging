@@ -21,6 +21,7 @@ export default function ResidentMapPage() {
     error: discoveryError,
     requestViewport,
     loadDetail,
+    loadRoute,
     loadOperationalStations,
     mergeStations,
   } = useStationDiscovery();
@@ -145,6 +146,7 @@ export default function ResidentMapPage() {
   const selectedVerifiedOffer = verifiedOffers.find((item) => item.station_id === selectedId);
   const connectors = selected?.chargers?.flatMap((charger) => charger.connectors || []) || [];
   const available = connectors.filter((connector) => connector.status === "available").length;
+  const availabilityKnown = selected?.availability_status !== "unknown" || connectors.length > 0;
   const maxPower = Math.max(0, ...connectors.map((connector) => Number(connector.max_power_kw || 0)));
 
   function updateLocation(point) {
@@ -250,6 +252,9 @@ export default function ResidentMapPage() {
               setSelectedId(station.id);
               setNearbyOpen(false);
               loadDetail(station).catch((loadError) => setError(loadError.message));
+              if (station.route_distance_km == null) {
+                loadRoute(station, location).catch((loadError) => setError(loadError.message));
+              }
             }}
             stations={mergedStations}
             onViewportChange={requestViewport}
@@ -262,7 +267,7 @@ export default function ResidentMapPage() {
             routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
           />
           <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
-          {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={closeStationDetail} />}
+          {selected && <StationDetail station={selected} available={available} availabilityKnown={availabilityKnown} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={closeStationDetail} />}
           <div className={`map-overlay-stack${sheetExpanded ? " sheet-expanded" : ""}`}>
             {agentStations.length > 0 && <section className="station-list map-corner-popup recommendation-sheet"><button type="button" className="sheet-drag-handle" aria-label={sheetExpanded ? "Thu gọn danh sách" : "Mở rộng danh sách"} onTouchStart={startSheetDrag} onTouchEnd={finishSheetDrag} onClick={() => setSheetExpanded((value) => !value)} /><div className="recommendation-sticky-header"><div className="station-list-heading"><h2>Trạm trợ lý đề xuất</h2><span><small>{agentStations.length} trạm</small><button type="button" className="map-popup-close" aria-label="Đóng danh sách đề xuất" onClick={closeRecommendationMode}>×</button></span></div></div><div className="recommendation-scroll-body">{agentStations.map((station, index) => { const ports = (station.chargers || []).flatMap((charger) => charger.connectors || []); const free = ports.filter((connector) => connector.status === "available").length; const stationMaxPower = Math.max(0, ...ports.map((connector) => Number(connector.max_power_kw || 0))); return <button type="button" key={station.id} className={`station-list-item${station.id === selectedId ? " active" : ""}`} onClick={() => { setSelectedId(station.id); loadDetail(station).catch((loadError) => setError(loadError.message)); }}><span className={`station-availability${free ? "" : " full"}`}>{index + 1}</span><span><strong>{station.name}</strong><small>{formatNumber(stationMaxPower, " kW")} · {station.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(station.route_distance_km, " km")} · ${formatNumber(station.route_duration_minutes, " phút")}`}</small></span><span>{free}/{ports.length} cổng trống</span></button>; })}</div></section>}
 
@@ -274,10 +279,11 @@ export default function ResidentMapPage() {
   );
 }
 
-function StationDetail({ station, available, total, maxPower, preferred, route, offer, canConfirm, busy, onConfirm, onClose }) {
+function StationDetail({ station, available, availabilityKnown, total, maxPower, preferred, route, offer, canConfirm, busy, onConfirm, onClose }) {
   const statusLabel = station.status === "active" ? "Đang hoạt động" : station.status;
   const travelMinutes = route?.route_duration_minutes ?? route?.travel_minutes;
-  return <section className="station-detail-card station-detail-popup"><button type="button" className="station-popup-close" aria-label="Đóng chi tiết trạm" onClick={onClose}>×</button><div className="station-detail-top"><div><span className="page-kicker">{offer ? "Trạm trợ lý đề xuất" : preferred ? "Trạm ưu tiên" : "Chi tiết trạm"}</span><h2>{station.name}</h2><p>{station.address || "Chưa cập nhật địa chỉ"}</p></div><StatusBadge status={station.status} /></div><div className="station-live-grid"><div><small>Cổng trống</small><strong className={available ? "good" : "bad"}>{available}/{total}</strong></div><div><small>Công suất tối đa</small><strong>{formatNumber(maxPower, " kW")}</strong></div><div><small>Khoảng cách</small><strong>{route?.route_distance_km == null ? "—" : formatNumber(route.route_distance_km, " km")}</strong></div><div><small>Thời gian đi</small><strong>{travelMinutes == null ? "—" : formatNumber(travelMinutes, " phút")}</strong></div>{offer && <div><small>Chi phí dự kiến</small><strong>{offer.user_energy_fee == null ? "—" : formatNumber(offer.user_energy_fee, " đ")}</strong></div>}{offer?.expected_final_soc != null && <div><small>Mức pin dự kiến</small><strong>{formatNumber(offer.expected_final_soc, "%")}</strong></div>}</div>{offer && <div className="station-status-line">Dự kiến sạc từ {formatDateTime(offer.charging_start_at)} đến {formatDateTime(offer.completion_at)} bằng {publicEquipmentName(offer.charger_code)}, cổng số {offer.connector_number}.</div>}{offer?.is_partial_fulfillment && <div className="alert partial-charge-note">Không đủ thời gian để đạt {formatNumber(offer.requested_target_soc, "%")}. Đây là phương án sạc một phần đã được kiểm tra, dự kiến đạt khoảng {formatNumber(offer.expected_final_soc, "%")} trước giờ lấy xe.</div>}{offer && <DecisionEvidence offer={offer} /> }<div className="station-status-line"><span className={`live-dot${available ? "" : " busy"}`} />{statusLabel} · cập nhật lúc {formatDateTime(station.updated_at)}</div>{canConfirm && <button className="button button-primary button-full confirm-station" type="button" disabled={busy} onClick={onConfirm}>{busy ? "Đang kiểm tra lại dữ liệu…" : "Chọn phương án này"}</button>}</section>;
+  const availabilityText = availabilityKnown ? `${available}/${total}` : "Chưa có dữ liệu";
+  return <section className="station-detail-card station-detail-popup"><button type="button" className="station-popup-close" aria-label="Đóng chi tiết trạm" onClick={onClose}>×</button><div className="station-detail-top"><div><span className="page-kicker">{offer ? "Trạm trợ lý đề xuất" : preferred ? "Trạm ưu tiên" : "Chi tiết trạm"}</span><h2>{station.name}</h2><p>{station.address || "Chưa cập nhật địa chỉ"}</p></div><StatusBadge status={station.status} /></div><div className="station-live-grid"><div><small>Cổng trống</small><strong className={!availabilityKnown || available ? "good" : "bad"}>{availabilityText}</strong></div><div><small>Công suất tối đa</small><strong>{formatNumber(maxPower, " kW")}</strong></div><div><small>Khoảng cách</small><strong>{route?.route_distance_km == null ? "—" : formatNumber(route.route_distance_km, " km")}</strong></div><div><small>Thời gian đi</small><strong>{travelMinutes == null ? "—" : formatNumber(travelMinutes, " phút")}</strong></div>{offer && <div><small>Chi phí dự kiến</small><strong>{offer.user_energy_fee == null ? "—" : formatNumber(offer.user_energy_fee, " đ")}</strong></div>}{offer?.expected_final_soc != null && <div><small>Mức pin dự kiến</small><strong>{formatNumber(offer.expected_final_soc, "%")}</strong></div>}</div>{offer && <div className="station-status-line">Dự kiến sạc từ {formatDateTime(offer.charging_start_at)} đến {formatDateTime(offer.completion_at)} bằng {publicEquipmentName(offer.charger_code)}, cổng số {offer.connector_number}.</div>}{offer?.is_partial_fulfillment && <div className="alert partial-charge-note">Không đủ thời gian để đạt {formatNumber(offer.requested_target_soc, "%")}. Đây là phương án sạc một phần đã được kiểm tra, dự kiến đạt khoảng {formatNumber(offer.expected_final_soc, "%")} trước giờ lấy xe.</div>}{offer && <DecisionEvidence offer={offer} /> }<div className="station-status-line"><span className={`live-dot${availabilityKnown && !available ? " busy" : ""}`} />{statusLabel} · cập nhật lúc {formatDateTime(station.updated_at)}</div>{canConfirm && <button className="button button-primary button-full confirm-station" type="button" disabled={busy} onClick={onConfirm}>{busy ? "Đang kiểm tra lại dữ liệu…" : "Chọn phương án này"}</button>}</section>;
 }
 
 function DecisionEvidence({ offer }) {

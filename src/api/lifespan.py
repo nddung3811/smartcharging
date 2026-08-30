@@ -12,6 +12,7 @@ from src.core.config import settings
 from src.core.database import AsyncSessionLocal, engine
 from src.db.models.charging_session import ChargingSessionStatus
 from src.schemas.charging_session import SessionTickRequest
+from src.services.approval_request import ApprovalRequestService
 from src.services.base import utc_now
 from src.services.charging_schedule import ChargingScheduleService
 from src.services.charging_session import ChargingSessionService
@@ -51,6 +52,7 @@ async def _scheduled_session_worker(graph, llm) -> None:
                 schedule_service = ChargingScheduleService(session)
                 await schedule_service.expire_proposals(moment)
                 await schedule_service.expire_orphaned_requests(moment)
+                await ApprovalRequestService(session).expire_pending(moment)
                 await service.expire_missed_confirmed_schedules(moment)
                 # Due execution is allowed only after an explicit physical
                 # check-in; the repository excludes un-plugged waiting rows.

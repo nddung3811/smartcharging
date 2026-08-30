@@ -148,10 +148,50 @@ async def test_station_assistance_filters_connector_and_explains_estimate(monkey
         {"configurable": {"db": object()}},
     )
     assert result["map_station_focus_id"] == str(station_id)
-    assert "ước tính bảo thủ" in result["messages"][0].content.casefold()
-    assert "14.5 kWh/100 km" in result["messages"][0].content
-    assert "thông số tiêu thụ của mẫu xe" in result["messages"][0].content
+    assert "xe có đủ pin để tới trạm" in result["messages"][0].content.casefold()
+    assert "dùng khoảng 0.48% pin" in result["messages"][0].content
+    assert "còn khoảng 9.52%" in result["messages"][0].content
     assert "khoảng 5 phút" in result["messages"][0].content
+
+
+@pytest.mark.asyncio
+async def test_station_assistance_asks_user_to_choose_vehicle(monkeypatch) -> None:
+    monkeypatch.setattr(
+        station_assistance,
+        "list_user_vehicles",
+        SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={
+                    "ok": True,
+                    "data": [
+                        {
+                            "id": str(uuid.uuid4()),
+                            "vehicle_model": {"display_name": "VF 8 Eco"},
+                            "license_plate": "30A-1",
+                        },
+                        {
+                            "id": str(uuid.uuid4()),
+                            "vehicle_model": {"display_name": "VF 9 Plus"},
+                            "license_plate": "30A-2",
+                        },
+                    ],
+                }
+            )
+        ),
+    )
+    result = await station_assistance.station_assistance_node(
+        {
+            "user_id": uuid.uuid4(),
+            "current_location": {"latitude": 20.0, "longitude": 105.0},
+            "extracted_data": {"current_soc": 10},
+        },
+        {"configurable": {"db": object()}},
+    )
+    assert result["next_action"] == "wait_for_user"
+    assert result["missing_fields"] == ["vehicle_ordinal"]
+    assert "VF 8 Eco" in result["messages"][0].content
+
+
 def test_repeated_clarification_does_not_demand_an_example_format() -> None:
     result = clarification_update(
         {

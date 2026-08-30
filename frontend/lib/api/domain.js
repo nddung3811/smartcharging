@@ -53,6 +53,8 @@ export const api = {
     apiRequest(`/station-discovery?${queryString(params)}`, options),
   stationDiscoveryDetail: (id, options = {}) =>
     apiRequest(`/station-discovery/${id}`, options),
+  stationDiscoveryRoute: (id, lat, lon, options = {}) =>
+    apiRequest(`/station-discovery/${id}/route?latitude=${lat}&longitude=${lon}`, options),
   stationDiscoverySummary: (params = {}, options = {}) =>
     apiRequest(`/station-discovery/summary?${queryString(params)}`, options),
   createStation: (body) => apiRequest("/stations", { method: "POST", body, idempotencyKey: body.idempotency_key }),

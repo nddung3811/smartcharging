@@ -45,6 +45,13 @@ class StationDiscoveryDetail(StationDiscoveryListItem):
     promotion_status: str
 
 
+class StationDiscoveryRoute(BaseModel):
+    route_distance_km: Decimal | None = Field(default=None, ge=0)
+    route_duration_minutes: Decimal | None = Field(default=None, ge=0)
+    route_source: str
+    route_reason_code: str | None = None
+
+
 class StationDiscoverySummary(BaseModel):
     snapshot_id: uuid.UUID
     total: int = Field(ge=0)
