@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, localDateTimeToIso, STATUS_LABELS } from "@/lib/format";
+import { decisionMethodLabel, formatDateTime, localDateTimeToIso, optimizationTriggerLabel, STATUS_LABELS, userRoleLabel } from "@/lib/format";
 import { normalizeApiError } from "@/lib/api/client";
 import { validCoordinate } from "@/lib/map";
 import { resolveSessionEquipment, VISIBLE_SESSION_STATUSES } from "@/lib/charging-session";
@@ -15,6 +15,10 @@ describe("frontend contract helpers",()=>{
   it("maps backend statuses without changing their values",()=>{
     expect(STATUS_LABELS.charging).toBe("Đang sạc");
     expect(STATUS_LABELS.pending).toBe("Đang chờ");
+    expect(STATUS_LABELS.succeeded).toBe("Thành công");
+    expect(optimizationTriggerLabel("resident_request")).toBe("Yêu cầu của tài xế");
+    expect(decisionMethodLabel("verified_m3")).toBe("Đã kiểm tra tính khả thi");
+    expect(userRoleLabel("operator")).toBe("Điều hành viên");
   });
   it("turns internal decision codes into natural Vietnamese labels",()=>{
     expect(publicEquipmentName("OCP3-1-VF_DC_300_1-001")).toBe("Trụ sạc nhanh DC 300 kW");
