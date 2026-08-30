@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, cast, func, select, update
+from sqlalchemy import String, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models.notification import Notification
@@ -62,7 +62,15 @@ class NotificationRepository(BaseRepository[Notification]):
             .where(
                 Notification.user_id == user_id,
                 Notification.payload["event"].astext == event,
-                cast(Notification.payload[entity_key].astext, String) == entity_id,
+                or_(
+                    cast(Notification.payload[entity_key].astext, String)
+                    == entity_id,
+                    cast(
+                        Notification.payload["evidence"][entity_key].astext,
+                        String,
+                    )
+                    == entity_id,
+                ),
             )
             .limit(1)
         )

@@ -34,6 +34,12 @@ export const api = {
       body: { conversation_id: conversationId },
     }),
   mySchedules: () => apiRequest("/charging-schedules/mine"),
+  quoteScheduleHoldExtension: (id, minutes) =>
+    apiRequest(`/charging-schedules/${id}/hold-extension/quote`, {
+      method: "POST", body: { minutes },
+    }),
+  extendScheduleHold: (id, body) =>
+    apiRequest(`/charging-schedules/${id}/hold-extension`, { method: "POST", body }),
   conversations: () => apiRequest("/conversations"),
   notifications: () => apiRequest("/notifications"),
   markNotificationRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "POST" }),
