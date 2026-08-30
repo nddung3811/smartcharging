@@ -1,6 +1,7 @@
 """Run a synthetic charging offer and confirmation without external services."""
 
 from dataclasses import dataclass, replace
+from math import isfinite
 
 
 @dataclass(frozen=True)
@@ -8,6 +9,14 @@ class Request:
     energy_kwh: float
     minutes_until_deadline: float
     connector: str
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.energy_kwh) or self.energy_kwh <= 0:
+            raise ValueError("Energy must be positive and finite")
+        if not isfinite(self.minutes_until_deadline) or self.minutes_until_deadline <= 0:
+            raise ValueError("Deadline must be positive and finite")
+        if not self.connector.strip():
+            raise ValueError("Connector must be provided")
 
 
 @dataclass(frozen=True)
@@ -17,6 +26,12 @@ class Station:
     power_kw: float
     connector: str
     available: bool = True
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.travel_minutes) or self.travel_minutes < 0:
+            raise ValueError("Travel time must be nonnegative and finite")
+        if not isfinite(self.power_kw) or self.power_kw <= 0:
+            raise ValueError("Station power must be positive and finite")
 
 
 def verified_minutes(request: Request, station: Station) -> float | None:
