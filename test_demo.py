@@ -1,6 +1,7 @@
 import unittest
+from dataclasses import replace
 
-from demo import Request, Station, find_offer
+from demo import Request, Station, confirm_offer, find_offer
 
 
 class ChargingDemoTest(unittest.TestCase):
@@ -15,3 +16,9 @@ class ChargingDemoTest(unittest.TestCase):
         )
         self.assertIsNone(find_offer(self.request, stations))
         self.assertEqual(find_offer(self.request, (*stations, self.station)), "A")
+
+    def test_confirmation_requires_acceptance_and_current_availability(self):
+        self.assertFalse(confirm_offer(self.request, "A", (self.station,), accepted=False))
+        self.assertTrue(confirm_offer(self.request, "A", (self.station,), accepted=True))
+        unavailable = replace(self.station, available=False)
+        self.assertFalse(confirm_offer(self.request, "A", (unavailable,), accepted=True))
