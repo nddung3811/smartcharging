@@ -8,20 +8,38 @@ export function NotificationCenter({ onUnreadChange, onOpenChat }) {
   const router = useRouter();
   const [toast, setToast] = useState(null);
   const knownIds = useRef(new Set());
+  const refreshRunning = useRef(false);
+
+  useEffect(() => {
+    try {
+      knownIds.current = new Set(JSON.parse(sessionStorage.getItem("smartcharging:notification-popups") || "[]"));
+    } catch {
+      knownIds.current = new Set();
+    }
+  }, []);
 
   const rememberToast = useCallback((id) => {
     knownIds.current.add(id);
+    sessionStorage.setItem(
+      "smartcharging:notification-popups",
+      JSON.stringify([...knownIds.current]),
+    );
   }, []);
 
   const refresh = useCallback(async () => {
+    if (refreshRunning.current) return;
+    refreshRunning.current = true;
     try {
       const items = await api.notifications();
       onUnreadChange(items.filter((item) => !item.is_read).length);
-      const fresh = !toast && items.find(
+      const unseen = !toast ? items.filter(
         (item) => !item.popup_shown_at && !knownIds.current.has(item.id),
-      );
+      ) : [];
+      // Treat the current response as one batch. Only its newest notification
+      // may interrupt the user; older unseen rows must not become a toast queue.
+      unseen.forEach((item) => rememberToast(item.id));
+      const fresh = unseen[0];
       if (fresh) {
-        rememberToast(fresh.id);
         const result = await api.claimNotificationPopup(fresh.id);
         if (result.claimed) {
           setToast(fresh);
@@ -29,6 +47,8 @@ export function NotificationCenter({ onUnreadChange, onOpenChat }) {
       }
     } catch {
       // Polling notifications must not interrupt the active page.
+    } finally {
+      refreshRunning.current = false;
     }
   }, [onUnreadChange, rememberToast, toast]);
 

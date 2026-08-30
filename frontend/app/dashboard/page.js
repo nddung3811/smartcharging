@@ -18,9 +18,7 @@ export default function ResidentMapPage() {
   const { user } = useAuth();
   const {
     stations,
-    loading: discoveryLoading,
     error: discoveryError,
-    hasMore: discoveryHasMore,
     requestViewport,
     loadDetail,
     loadOperationalStations,
@@ -241,9 +239,6 @@ export default function ResidentMapPage() {
     <div className="resident-map-page">
       {chargingRequestFormEnabled && <ChargingRequestForm open={requestFormOpen} onClose={() => setRequestFormOpen(false)} onRecommended={showFormRecommendation} triggerRef={requestFormTriggerRef} />}
       {(error || discoveryError) && <div className="alert alert-error resident-map-error">{error || discoveryError.message}</div>}
-      {discoveryLoading && <div className="resident-map-loading" role="status">Đang tải trạm trong vùng bản đồ…</div>}
-      {discoveryHasMore && <div className="resident-map-loading" role="status">Dữ liệu trong vùng đang được rút gọn. Phóng to bản đồ để xem đầy đủ các trạm.</div>}
-
       <div className="resident-map-layout">
         <section className="resident-map-canvas">
           {chargingRequestFormEnabled && <button ref={requestFormTriggerRef} type="button" className="request-form-toggle" onClick={() => setRequestFormOpen(true)}>+ Lập kế hoạch sạc</button>}
@@ -258,7 +253,7 @@ export default function ResidentMapPage() {
             }}
             stations={mergedStations}
             onViewportChange={requestViewport}
-            isTruncated={discoveryHasMore}
+            cameraStorageKey="smartcharging:resident-map-camera"
             editable={false}
             showLocate
             selectedStationId={selectedId}
@@ -266,7 +261,7 @@ export default function ResidentMapPage() {
             routeOrigin={location}
             routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
           />
-          <div className="map-legend"><span><i className="legend-dot available" />Trạm trong vùng</span><span><i className="legend-dot full" />Đề xuất / đã chọn</span></div>
+          <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
           {selected && <StationDetail station={selected} available={available} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={closeStationDetail} />}
           <div className={`map-overlay-stack${sheetExpanded ? " sheet-expanded" : ""}`}>
             {agentStations.length > 0 && <section className="station-list map-corner-popup recommendation-sheet"><button type="button" className="sheet-drag-handle" aria-label={sheetExpanded ? "Thu gọn danh sách" : "Mở rộng danh sách"} onTouchStart={startSheetDrag} onTouchEnd={finishSheetDrag} onClick={() => setSheetExpanded((value) => !value)} /><div className="recommendation-sticky-header"><div className="station-list-heading"><h2>Trạm trợ lý đề xuất</h2><span><small>{agentStations.length} trạm</small><button type="button" className="map-popup-close" aria-label="Đóng danh sách đề xuất" onClick={closeRecommendationMode}>×</button></span></div></div><div className="recommendation-scroll-body">{agentStations.map((station, index) => { const ports = (station.chargers || []).flatMap((charger) => charger.connectors || []); const free = ports.filter((connector) => connector.status === "available").length; const stationMaxPower = Math.max(0, ...ports.map((connector) => Number(connector.max_power_kw || 0))); return <button type="button" key={station.id} className={`station-list-item${station.id === selectedId ? " active" : ""}`} onClick={() => { setSelectedId(station.id); loadDetail(station).catch((loadError) => setError(loadError.message)); }}><span className={`station-availability${free ? "" : " full"}`}>{index + 1}</span><span><strong>{station.name}</strong><small>{formatNumber(stationMaxPower, " kW")} · {station.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(station.route_distance_km, " km")} · ${formatNumber(station.route_duration_minutes, " phút")}`}</small></span><span>{free}/{ports.length} cổng trống</span></button>; })}</div></section>}
