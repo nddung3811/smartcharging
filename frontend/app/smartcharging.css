@@ -165,6 +165,11 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .request-form-dialog h2 { margin: 3px 0 0; }
 .request-form-dialog form, .request-form-dialog label, .request-form-dialog fieldset { display: grid; gap: 7px; }
 .request-form-dialog form { gap: 14px; }
+.request-form-vehicle-state { display: grid; gap: 10px; margin: 18px 0 4px; padding: 18px; border: 1px dashed #b7c8bd; border-radius: 14px; background: #f6faf7; color: #405148; }
+.request-form-vehicle-state h3, .request-form-vehicle-state p { margin: 0; }
+.request-form-vehicle-state small { color: #718078; }
+.request-form-vehicle-error { border-style: solid; border-color: #efb1ab; background: #fff7f6; }
+.request-form-dialog .form-actions { position: sticky; bottom: -22px; z-index: 1; margin: 0 -22px -22px; padding: 14px 22px 22px; background: linear-gradient(to bottom,rgba(255,255,255,.86),#fff 38%); }
 .request-form-dialog label { color: var(--muted); font-size: 13px; font-weight: 600; }
 .request-form-dialog input, .request-form-dialog select { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; color: var(--ink); background: #fff; font: inherit; }
 .request-form-dialog fieldset { margin: 0; border: 1px solid var(--line); border-radius: 14px; padding: 13px; }
@@ -469,7 +474,8 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 @media (max-width: 860px) {
   .request-form-toggle { top: 70px; left: 12px; padding: 10px 12px; }
   .request-form-backdrop { align-items: end; padding: 0; }
-  .request-form-dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; padding: 18px; }
+  .request-form-dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; padding: 18px; overscroll-behavior: contain; }
+  .request-form-dialog .form-actions { bottom: -18px; margin: 0 -18px -18px; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); }
   .address-row { grid-template-columns: 1fr; }
   .app-shell { display: block; padding-bottom: 72px; }
   .sidebar { display: none; }

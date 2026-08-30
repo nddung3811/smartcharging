@@ -28,9 +28,6 @@ async function installFormFixtures(page) {
     localStorage.setItem("smartcharging:location-denied", "1");
   });
   await page.route("https://api.mapbox.com/**", (route) => {
-    if (route.request().url().includes("/search/geocode/")) {
-      return route.fulfill({ json: { features: [{ geometry: { coordinates: [105.848, 20.985] }, properties: { full_address: "Hoàng Mai, Hà Nội" } }] } });
-    }
     if (route.request().url().includes("/styles/v1/")) {
       return route.fulfill({ json: { version: 8, name: "Form E2E", sources: {}, layers: [] } });
     }
@@ -41,6 +38,7 @@ async function installFormFixtures(page) {
     const path = url.pathname.replace(/^\/api\/v1/, "");
     if (path === "/auth/me") return route.fulfill({ json: { id: "resident-1", email: "resident@example.com", full_name: "Cư dân", role: "resident", max_search_radius_km: 10 } });
     if (path === "/vehicles") return route.fulfill({ json: [vehicle] });
+    if (path === "/geocoding/forward") return route.fulfill({ json: { result: { latitude: 20.985, longitude: 105.848, label: "Hoàng Mai, Hà Nội" } } });
     if (path === "/charging-requests" && route.request().method() === "GET") return route.fulfill({ json: durableRequests });
     if (path === "/charging-requests" && route.request().method() === "POST") {
       createdPayload = route.request().postDataJSON();

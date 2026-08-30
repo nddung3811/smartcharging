@@ -14,6 +14,7 @@ export const api = {
   updateMe: (body) => apiRequest("/users/me", { method: "PATCH", body }),
   vehicles: () => apiRequest("/vehicles"),
   vehicleModels: () => apiRequest("/vehicle-models"),
+  geocodeAddress: (body) => apiRequest("/geocoding/forward", { method: "POST", body }),
   createVehicle: (body) => apiRequest("/vehicles", { method: "POST", body }),
   updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
   chargingRequests: (params = {}) =>

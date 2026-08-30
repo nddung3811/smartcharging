@@ -9,6 +9,7 @@ from src.api.routes.charging_requests import router as charging_requests_router
 from src.api.routes.charging_schedules import router as charging_schedules_router
 from src.api.routes.charging_sessions import router as charging_sessions_router
 from src.api.routes.conversations import router as conversations_router
+from src.api.routes.geocoding import router as geocoding_router
 from src.api.routes.notifications import router as notifications_router
 from src.api.routes.optimization_runs import router as optimization_runs_router
 from src.api.routes.station_discovery import router as station_discovery_router
@@ -22,6 +23,7 @@ from src.api.routes.verified_decisions import router as verified_decisions_route
 api_v1_router = APIRouter()
 
 api_v1_router.include_router(auth_router)
+api_v1_router.include_router(geocoding_router)
 api_v1_router.include_router(system_router)
 api_v1_router.include_router(users_router)
 api_v1_router.include_router(vehicles_router)

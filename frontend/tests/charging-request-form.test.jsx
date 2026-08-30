@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChargingRequestForm } from "@/components/ChargingRequestForm";
 import { api } from "@/lib/api/domain";
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 const vehicle = {
   id: "vehicle-1",
   current_soc: 18,
@@ -13,6 +17,7 @@ const vehicle = {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  push.mockReset();
   localStorage.clear();
 });
 
@@ -72,5 +77,50 @@ describe("ChargingRequestForm", () => {
     }]);
     render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
     expect(await screen.findByText(/Yêu cầu gần nhất:/)).toHaveTextContent("Đã lập lịch");
+  });
+
+  it("shows loading, then a clear add-vehicle CTA instead of an empty select", async () => {
+    let resolveVehicles;
+    vi.spyOn(api, "vehicles").mockImplementation(() => new Promise((resolve) => { resolveVehicles = resolve; }));
+    vi.spyOn(api, "chargingRequests").mockResolvedValue([]);
+    render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Đang tải danh sách xe");
+    resolveVehicles([]);
+    expect(await screen.findByText("Bạn chưa thêm xe")).toBeVisible();
+    expect(screen.queryByLabelText("Xe")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Thêm xe ngay" }));
+    expect(push).toHaveBeenCalledWith("/dashboard/vehicles?return_to=charging-request");
+  });
+
+  it("keeps a vehicle API failure distinct from an empty garage", async () => {
+    vi.spyOn(api, "vehicles").mockRejectedValue(new Error("Không kết nối được garage"));
+    vi.spyOn(api, "chargingRequests").mockResolvedValue([]);
+    render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không thể tải danh sách xe");
+    expect(screen.queryByText("Bạn chưa thêm xe")).not.toBeInTheDocument();
+  });
+
+  it("uses backend geocoding and displays provider failures without a fake candidate", async () => {
+    vi.spyOn(api, "vehicles").mockResolvedValue([vehicle]);
+    vi.spyOn(api, "chargingRequests").mockResolvedValue([]);
+    const geocode = vi.spyOn(api, "geocodeAddress")
+      .mockResolvedValueOnce({ result: { latitude: 20.985, longitude: 105.848, label: "Lương Khánh Thiện, Hà Nội" } })
+      .mockRejectedValueOnce(new Error("Dịch vụ tìm địa chỉ tạm thời không khả dụng. Hãy thử lại hoặc dùng vị trí hiện tại."));
+    render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
+
+    await screen.findByText("VinFast VF 7 Plus");
+    fireEvent.change(screen.getByLabelText("Hoặc nhập địa chỉ/khu vực"), {
+      target: { value: "số 10 ngách 5 ngõ 22 Lương Khánh Thiện" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Tìm" }));
+    expect(await screen.findByText("Lương Khánh Thiện, Hà Nội")).toBeVisible();
+    expect(geocode).toHaveBeenCalledWith({ query: "số 10 ngách 5 ngõ 22 Lương Khánh Thiện" });
+
+    fireEvent.change(screen.getByLabelText("Hoặc nhập địa chỉ/khu vực"), { target: { value: "Hoàng Mai" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tìm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dịch vụ tìm địa chỉ tạm thời không khả dụng");
+    expect(screen.queryByText("Dùng địa điểm này")).not.toBeInTheDocument();
   });
 });

@@ -791,6 +791,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-028 | 2026-08-30 | M13B chỉ cutover sau offline aggregate data gate; public runtime giữ known-good image + rollback RDS và guarded cutover phải có rollback trap | Không để lỗi harness/import/provision làm gián đoạn demo đang phục vụ; success chỉ được công nhận sau health/readiness/Alembic/API smoke trên target | ACTIVE |
 | D-029 | 2026-08-30 | Driver form và chat cùng tạo canonical `ChargingRequest`; form chỉ compose API hiện hữu và geocoder proposal phải được người dùng xác nhận | Đóng W-045 mà không tạo model/endpoint/optimizer thứ hai; backend tiếp tục sở hữu validation, feasibility và state transition | ACTIVE |
 | D-030 | 2026-08-30 | Operator demo account được tạo qua public registration rồi nâng role bằng `UserService.admin_update` trong explicit committed transaction và đọc lại bằng session mới | Có live cross-role evidence mà không dùng SQL, hard-code credential hoặc assertion in-memory có thể rollback giả | ACTIVE |
+| D-031 | 2026-08-30 | Driver form gọi authenticated `/geocoding/forward`; route chỉ điều phối `GeocodingService` hiện hữu và trả kết quả để người dùng xác nhận | Giữ Mapbox server credential ở backend, không tạo geocoder thứ hai hoặc để browser gọi provider trực tiếp; chat vẫn dùng cùng service | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -854,6 +855,7 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-049 | Không có staging Operator credential được phép dùng trong phiên và không được đọc secret hay tạo role bằng SQL/service bypass | Không thể chứng minh live rằng request Driver vừa tạo xuất hiện trong Operator; evidence Operator/KPI hiện là provider-isolated fixture, dù API/domain regression pass | M15 validation | RESOLVED — D-030; ephemeral account, persisted role verification và live Driver → Operator flow pass |
 | W-050 | One-off Operator harness đọc user trước `admin_update`, khiến SQLAlchemy mở transaction ngầm; assertion thấy role in-memory nhưng session close rollback | Có thể báo bootstrap thành công giả và login vẫn nhận role resident | M15 closeout | RESOLVED — explicit outer `session.begin()` và verify bằng session mới |
 | W-051 | Durable latest request trong form hiển thị raw status `charging` | Primary Driver UI trộn enum tiếng Anh/kỹ thuật dù domain state đúng | M15 closeout | RESOLVED — dùng presentation status labels, component test và manual browser pass |
+| W-052 | Driver form gọi trực tiếp Mapbox geocoding từ browser và modal chưa có lifecycle focus/scroll hoàn chỉnh; người dùng chưa có xe thấy select trống | Server credential boundary, accessibility và continuation sau tạo xe không đạt release-safety expectation | M15 release safety quick-fix | RESOLVED — authenticated `GeocodingService` boundary, vehicle continuation và modal focus/scroll lifecycle đã có regression coverage |
 
 ---
 
@@ -1223,6 +1225,15 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - AWS recheck: target image giữ nguyên, `/health=ok`, `/readiness=ready` với 19.206 station/43.258 connector; `deepseek` / `deepseek-v4-flash`, LLM/routing key presence true. Không đọc/in secret và không đổi provider.
 - Evidence: `docs/benchmarks/M15_END_TO_END_VALIDATION.md`, `docs/M15_DEMO_RUNBOOK.md`, `docs/benchmarks/m15-live-screenshots/`. Không deploy Amplify, push/merge hoặc cleanup rollback RDS/snapshot/image cũ.
 - Trạng thái cuối: `M15_COMPLETED — RELEASE_CANDIDATE_READY`. M13 production, W-009 và các quyết định merge/deploy/cleanup vẫn là gate riêng của owner.
+
+### 2026-08-30 — M15 release-safety quick-fix — driver form (COMPLETED)
+
+- Base `a0af2b5ca0348181582a7f8ea3f78b82a3f092cc`, branch `feature/m0-m3-foundations`; không migration, push, merge, deploy hoặc thay đổi AWS.
+- D-031 thực thi: browser không còn gọi Mapbox forward-geocoding trực tiếp. Authenticated `POST /api/v1/geocoding/forward` chỉ điều phối `GeocodingService` hiện hữu, trả `result: null` khi không có kết quả và structured `geocoding_provider_unavailable` khi provider lỗi; không có tọa độ hoặc khoảng cách fallback.
+- Form phân biệt loading / API error / empty vehicle. Empty state “Bạn chưa thêm xe” dẫn tới Vehicle flow, lưu xe xong quay về Dashboard, tự mở form và chọn vehicle vừa tạo; không có select trắng.
+- Modal giữ layout desktop/mobile, lock scroll nền, trap Tab, Escape/backdrop close và trả focus về trigger sau native click; action bar mobile vẫn dễ thao tác. Feature flag `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM` giữ nguyên, flag false không render form/toggle.
+- Regression: backend geocoding `4 passed`; frontend focused `7 passed`, full Vitest `35 passed`; Playwright quick-fix desktop/mobile `4 passed`; ESLint source/test/e2e pass; Next production build flag false và true đều pass; Ruff changed backend scope và `git diff --check` pass.
+- Không đọc/in secret hoặc `.env`; no-result/provider failure đều có thông báo tiếng Việt và không fabricate data. W-052 RESOLVED.
 
 ---
 
