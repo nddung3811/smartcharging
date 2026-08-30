@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar, Union
 
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.base import ServiceError
 
@@ -50,7 +51,11 @@ def failure(exc: Exception) -> dict[str, Any]:
     }
 
 
-async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> Union[ResultT, dict[str, Any]]:
+async def run_tool(
+    operation: Callable[[], Awaitable[ResultT]],
+    *,
+    session: AsyncSession | None = None,
+) -> Union[ResultT, dict[str, Any]]:
     try:
         return await operation()
     except ServiceError as exc:
@@ -65,4 +70,6 @@ async def run_tool(operation: Callable[[], Awaitable[ResultT]]) -> Union[ResultT
         return failure(exc)
     except Exception as exc:  # Tool boundary: errors must be observations for the agent.
         logger.exception("Agent tool operation failed")
+        if session is not None:
+            await session.rollback()
         return failure(exc)

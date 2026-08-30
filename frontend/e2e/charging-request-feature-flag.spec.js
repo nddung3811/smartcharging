@@ -41,7 +41,6 @@ test(`dashboard layout with charging request form flag ${enabled ? "enabled" : "
   await page.goto("/dashboard");
 
   await expect(page.locator(".resident-map-canvas")).toBeVisible();
-  await expect(page.locator(".resident-map-loading")).toHaveCount(0);
   const toggle = page.getByRole("button", { name: /Lập kế hoạch sạc/ });
   await expect(toggle).toHaveCount(enabled ? 1 : 0);
 

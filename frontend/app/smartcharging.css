@@ -99,13 +99,13 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .map-mode .resident-map-canvas .map-shell,
 .map-mode .resident-map-canvas .mapbox-map { min-height: 100%; border: 0; border-radius: 0; }
 .resident-map-error { position: absolute; z-index: 20; top: 14px; left: 50%; width: min(520px, calc(100% - 32px)); margin: 0; transform: translateX(-50%); box-shadow: var(--shadow); }
-.map-toolbar { position: absolute; z-index: 5; top: 12px; left: 12px; right: 62px; margin: 0; align-items: center; pointer-events: none; }
+.map-toolbar { position: absolute; z-index: 5; top: 12px; left: 12px; right: 12px; margin: 0; align-items: center; pointer-events: none; }
 .map-toolbar .button { pointer-events: auto; box-shadow: 0 4px 14px rgba(28,45,35,.14); }
 .map-toolbar small { padding: 8px 11px; border-radius: 8px; background: rgba(255,255,255,.92); color: #536158; box-shadow: 0 3px 10px rgba(28,45,35,.08); }
 .map-legend { position: absolute; z-index: 5; left: 14px; bottom: 14px; display: flex; gap: 13px; flex-wrap: wrap; padding: 9px 12px; border: 1px solid #dde4df; border-radius: 9px; background: rgba(255,255,255,.94); color: #536158; font-size: 11px; box-shadow: 0 4px 14px rgba(28,45,35,.10); }
 .map-legend span { display: flex; align-items: center; gap: 6px; }
 .legend-dot { width: 9px; height: 9px; border-radius: 50%; background: #1769e8; }
-.legend-dot.full { background: #c8f55a; }
+.legend-dot.full { background: #FDB714; }
 .legend-ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #1769e8; }
 .mapbox-station-marker { position: relative; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; appearance: none; cursor: pointer; }
 .mapbox-station-marker.selected,
@@ -119,6 +119,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapbox-current-location-marker { z-index: 4 !important; }
 .mapboxgl-popup-content { border-color: #dbe3de; background: white; color: #26372e; font-family: "DM Sans", sans-serif; box-shadow: var(--shadow); }
 .mapboxgl-popup-tip { border-top-color: white !important; }
+.map-island-label { pointer-events: none; color: #244e75; font: 700 13px/1.1 "DM Sans", sans-serif; letter-spacing: .04em; text-shadow: 0 1px 2px white, 0 0 5px white; white-space: nowrap; }
 .mapboxgl-ctrl-group { border-color: #d7dfda; background: white; }
 .mapboxgl-ctrl-group button { background-color: white; }
 .mapboxgl-ctrl-icon { filter: none; }
