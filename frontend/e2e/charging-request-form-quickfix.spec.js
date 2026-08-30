@@ -71,3 +71,21 @@ test("modal traps focus, locks background scroll, closes with Escape, and restor
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+
+test("planning trigger stays below the current-location control", async ({ page }) => {
+  await installFixtures(page);
+  await page.goto("/dashboard");
+
+  const trigger = page.getByRole("button", { name: /Lập kế hoạch sạc/ });
+  const locateButton = page.getByRole("button", { name: /Vị trí hiện tại/ });
+  await expect(trigger).toBeVisible();
+  await expect(locateButton).toBeVisible();
+
+  const [triggerBox, locateBox] = await Promise.all([
+    trigger.boundingBox(),
+    locateButton.boundingBox(),
+  ]);
+  expect(triggerBox).not.toBeNull();
+  expect(locateBox).not.toBeNull();
+  expect(triggerBox.y).toBeGreaterThanOrEqual(locateBox.y + locateBox.height + 8);
+});

@@ -158,7 +158,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .recommendation-sticky-footer { padding-top: 10px; }
 .recommendation-sticky-header > p { margin: 3px 0 7px; font-size: 10px; line-height: 1.25; }
 .sheet-drag-handle { display: none; }
-.request-form-toggle { position: absolute; z-index: 24; top: 18px; left: 18px; border: 0; border-radius: 12px; padding: 11px 15px; color: #fff; background: var(--lime); box-shadow: var(--shadow); font-weight: 700; cursor: pointer; }
+.request-form-toggle { position: absolute; z-index: 24; top: 64px; left: 12px; border: 0; border-radius: 12px; padding: 11px 15px; color: #fff; background: var(--lime); box-shadow: var(--shadow); font-weight: 700; cursor: pointer; }
 .request-form-backdrop { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12,31,22,.34); }
 .request-form-dialog { width: min(560px,100%); max-height: min(860px,calc(100vh - 40px)); overflow-y: auto; border-radius: 22px; padding: 22px; background: #fff; box-shadow: var(--shadow); }
 .request-form-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 12px; }
@@ -472,7 +472,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } }
 
 @media (max-width: 860px) {
-  .request-form-toggle { top: 70px; left: 12px; padding: 10px 12px; }
+  .request-form-toggle { top: 64px; left: 12px; padding: 10px 12px; }
   .request-form-backdrop { align-items: end; padding: 0; }
   .request-form-dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; padding: 18px; overscroll-behavior: contain; }
   .request-form-dialog .form-actions { bottom: -18px; margin: 0 -18px -18px; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); }
