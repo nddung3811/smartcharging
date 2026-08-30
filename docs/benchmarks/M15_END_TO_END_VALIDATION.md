@@ -1,73 +1,102 @@
 # M15 — End-to-end validation và demo closeout
 
-Ngày đo: 2026-08-30
-Branch/base: `feature/m0-m3-foundations` / `35b6938f6c3896dac5a8761078f108549c2e1e7e`
+Ngày xác minh: 2026-08-30
+Branch/base: `feature/m0-m3-foundations` / `229308e73cd3c4059e5097c98aeadcf5bd70708f`
 
 ## Kết luận
 
-Trạng thái là `M15_PARTIAL — LIVE_OPERATOR_AND_REQUEST_FORM_EVIDENCE_PENDING — M13_PRODUCTION_PENDING`.
+Trạng thái: `M15_COMPLETED — RELEASE_CANDIDATE_READY`.
 
-Backend AWS, regression, frontend production build, desktop/mobile fixture E2E và AWS live Driver smoke đều đạt. Không đánh dấu release candidate ready vì frontend hiện không có form tạo `ChargingRequest`, chưa có tài khoản Operator staging được phép dùng, và routing provider live không được phê duyệt. Không dùng fixture để thay thế các bằng chứng live còn thiếu.
+W-045 và W-049 đã đóng. Frontend feature có form Driver dùng đúng canonical `ChargingRequest`/verified recommendation contract; tài khoản Operator demo được tạo qua public registration rồi nâng role bằng `UserService.admin_update`, không dùng SQL. Một recommendation flow duy nhất đã gọi routing provider live với candidate cap hiện hữu không vượt 24. Các lần chạy tiếp theo chỉ tiếp tục request/reservation đã có và không gọi lại provider.
 
-## Runtime preflight
+Release candidate này chưa phải production release: frontend Amplify chưa deploy, M13 production chưa thực hiện, W-009 chưa giải quyết quyền sử dụng dataset và rollback assets AWS vẫn được giữ.
 
-- AWS backend image index digest: `sha256:213a8c23a89da9a21665f32f814ed594cbc903dc68f1a8d7389cc6e1fb9672a9`.
+## Runtime AWS staging
+
+- Backend image index digest: `sha256:213a8c23a89da9a21665f32f814ed594cbc903dc68f1a8d7389cc6e1fb9672a9`.
 - Database: `smartcharging-db`; Alembic: `f03600000011`.
-- `/health`: đạt; `/readiness`: `ready`.
-- Readiness: 19.206 operational station, 43.258 connector và 43.258 verified-engine-supported connector.
-- LLM presence-only: provider `deepseek`, model `deepseek-v4-flash`, corresponding key present. Không đọc hoặc ghi giá trị key.
-- Không đổi provider, không deploy frontend Amplify, không gọi routing/geocoding provider live.
+- `/health`: `ok`; `/readiness`: `ready`.
+- Readiness: 19.206 operational station, 43.258 connector, 43.258 verified-engine-supported connector.
+- LLM presence-only: provider `deepseek`, model `deepseek-v4-flash`, key tương ứng hiện diện.
+- Routing key presence-only: hiện diện. Không đọc/in giá trị key và không đổi provider/model.
 
-Baseline trước import có 25 station/278 connector. Delta discovery demo là 19.181 station/42.980 connector, nên tổng readiness là 25 + 19.181 = 19.206 station và 278 + 42.980 = 43.258 connector. Dataset này vẫn là dữ liệu demo có provenance nội bộ; W-009 chưa cho phép gọi là dữ liệu production/chính thức.
+Baseline trước import có 25 station/278 connector. Delta demo discovery là 19.181 station/42.980 connector, nên tổng là 19.206 station/43.258 connector. Dataset có provenance nội bộ nhưng W-009 chưa cho phép gọi là dữ liệu production/chính thức.
 
-## Regression và gate
+## W-045 — canonical Driver form
+
+- `ChargingRequestForm` gồm xe, pin hiện tại, pin mục tiêu, hạn hoàn tất và vị trí xuất phát.
+- Vị trí hỗ trợ browser geolocation hoặc địa chỉ/khu vực. Kết quả geocoder chỉ là đề xuất và phải được người dùng xác nhận; khi provider lỗi không tạo tọa độ giả.
+- Submit gọi `POST /charging-requests` với `source=form`, idempotency key và contract validation backend hiện hữu, sau đó gọi canonical `POST /verified-decisions/requests/{id}/recommend`.
+- Không thêm model, endpoint, optimizer hay source of truth thứ hai.
+- Request durable được tải lại trong form sau reload/re-login; recommendation mở trong overlay hiện hữu, không đặt cuối trang.
+- Manual browser phát hiện raw status `charging`; presentation boundary đã đổi sang nhãn “Đang sạc”.
+
+## W-049 — Operator staging account
+
+- Harness đăng ký resident demo bằng API công khai và nâng role bằng `UserService.admin_update` trong one-off container.
+- Transaction owner được mở rõ bằng `session.begin()`; role được đọc lại bằng session mới trước khi chạy E2E. Điều này đóng lỗi harness trước đó chỉ thấy role trong memory rồi rollback khi session đóng.
+- Email/password chỉ tồn tại trong process, không hard-code, không ghi report/artifact và không xuất log. Các demo account tạo trong các lần rehearsal được giữ lại; không xóa bằng SQL.
+
+## Live Driver → Operator evidence
+
+Flow staging thực tế đã đạt:
+
+1. Driver đăng ký/đăng nhập và tạo xe qua UI.
+2. Driver tạo durable request bằng form với SoC 18% → 35%, deadline và browser location.
+3. Một live recommendation trả 5 candidate/3 verified offer; fan-out cap giữ tối đa 24.
+4. Driver chọn verified offer, fresh accept tạo schedule/hold và notification nhắc lịch.
+5. Reload, logout/login lại vẫn thấy request/schedule.
+6. Operator đăng nhập đúng role, thấy request `7dfa1adb…`, OptimizationRun, KPI backend và schedule đã xác minh.
+7. Driver bấm “Cắm sạc”; session chuyển sang `charging`, Operator thấy cùng active session.
+8. Mobile reload thấy session, connector/power/cost và trạng thái đạt target đồng bộ.
+
+Notification hold-expiring hiển thị backend-owned facts. Deterministic fallback, dedupe, no-show và provider-unavailable/failure path được xác minh bằng focused backend + provider-isolated browser tests; không tạo mutation fault/no-show live trên staging dùng chung vì không có rollback nghiệp vụ an toàn. Không có distance/ETA giả.
+
+## Manual browser walkthrough
+
+Walkthrough tách biệt với Playwright đã thực hiện bằng thao tác open/click/type/inspect thật:
+
+- login Driver staging;
+- chọn xe, mở form, xác minh semantic labels và durable latest request;
+- keyboard `Enter` đóng form;
+- viewport desktop và mobile;
+- reload trang sạc và quan sát live SoC/power/cost/session state.
+
+Operator cross-role được kiểm tra trên live Playwright vì credential Operator là ephemeral process-only và không được đưa sang browser/log.
+
+## Screenshot live
+
+1. [Driver nhập nhu cầu](m15-live-screenshots/01-live-driver-form-desktop.png)
+2. [Recommendation overlay và map](m15-live-screenshots/02-live-recommendation-desktop.png)
+3. [Reservation/hold trước check-in](m15-live-screenshots/03-live-reservation-desktop.png)
+4. [Operator thấy request, run và schedule](m15-live-screenshots/04-live-operator-desktop.png)
+5. [Operator thấy active session sau check-in](m15-live-screenshots/05-live-check-in-operator.png)
+6. [Driver mobile sau check-in](m15-live-screenshots/06-live-driver-mobile.png)
+
+Fixture failure screenshot vẫn nằm tại [provider unavailable](m15-screenshots/06-provider-unavailable.png) và không được trình bày như mutation live.
+
+## Gate thực tế
 
 | Gate | Kết quả |
 |---|---:|
-| Backend focused auth/conversation/discovery/verified/reservation/session/notification/optimization | 335 passed, 3 skipped, 1 warning |
+| Backend focused auth/conversation/discovery/verified/reservation/session/notification/optimization | 254 passed, 1 skipped, 1 warning |
 | Backend full | 695 passed, 9 skipped, 1 warning |
-| Ruff `src tests` | pass |
-| Alembic heads/offline SQL | một head, `f03600000011`, pass |
-| Frontend Vitest | 26 passed / 6 files |
+| Frontend focused form/geocoding | 4 passed / 2 files |
+| Frontend Vitest full | 30 passed / 8 files |
 | ESLint | pass |
-| Next.js production build | pass, 18 pages |
-| Playwright fixture desktop/mobile | 12 passed, 4 intentionally skipped |
-| AWS live Driver desktop | 1 passed (15,8 giây) |
-| `git diff --check` | pass |
-| Secret scan ngoài `.env` | pass |
+| Next.js production build | pass, 18 routes |
+| Ruff `src tests` | pass |
+| PowerShell harness parser | pass |
+| Alembic heads/offline SQL | một head `f03600000011`, pass |
+| Playwright default desktop/mobile | 14 passed, 8 live-opt-in skipped |
+| Focused form E2E desktop/mobile | 2 passed |
+| Live cross-role initial + downstream continuation | request/recommend/reservation evidence đạt; continuation cuối 1 passed (46,6 giây) |
+| Manual browser desktop/mobile | pass |
+| AWS health/readiness/provider presence-only | pass |
 
-Bốn Playwright skip là hai screenshot-only scenario trên mobile và AWS-live spec bị opt-in trong default suite cho cả hai project. AWS-live desktop được chạy riêng với gate opt-in và exit code 0.
+Các live specs bị skip trong default suite theo chủ đích và chỉ chạy khi có explicit env gate. Noise `ECONNREFUSED` trong default E2E đến từ provider/error fixtures; exit code tổng là 0. `ResponseAborted` noise vẫn được theo dõi ở W-047.
 
-## E2E evidence
-
-### AWS live Driver
-
-- Đăng ký, đăng nhập, tạo xe qua UI; viewport discovery trả tối đa 250 projection nhẹ, không tải toàn bộ 19.181 record và không nested equipment.
-- Hội thoại gửi câu an toàn `Xe VF 7 Plus pin 18%, trước 5 rưỡi chiều nay`. Assistant giữ deadline và hỏi field vị trí còn thiếu, không hỏi lại deadline.
-- Đăng xuất, đăng nhập lại và reload giữ đúng auth/vehicle state.
-- Không gửi `quanh Hoàng Mai` lên live backend để tránh kích hoạt geocoder/routing chưa được phê duyệt. Câu đầy đủ được kiểm tra bằng backend deterministic tests và provider-isolated browser fixture.
-- Các tài khoản E2E resident tạo qua public registration được giữ lại trong staging; không dùng SQL để xóa hoặc sửa dữ liệu.
-
-### Provider-isolated Driver/Operator/failure
-
-- Recommendation chỉ cho chọn `VerifiedOffer`; detail lazy-load và map/card dùng cùng station.
-- Reservation hiển thị hold/check-in semantics; no-show/session persistence được kiểm tra ở backend state-machine tests.
-- Operator hiển thị network summary, verified schedule, OptimizationRun và KPI do backend cung cấp; primary copy đã chuyển sang tiếng Việt.
-- Provider unavailable hiển thị lỗi có cấu trúc; fixture không tạo road distance/ETA giả.
-- Fixture intercept Mapbox/API đúng contract; không chứa full registry và không gọi provider live.
-
-## Screenshot
-
-1. [Driver nhập nhu cầu](m15-screenshots/01-driver-request.png)
-2. [Modal đề xuất trạm](m15-screenshots/02-recommendation-overlay.png)
-3. [Station detail và map](m15-screenshots/03-station-detail-map.png)
-4. [Giữ chỗ và phiên sạc](m15-screenshots/04-reservation-session.png)
-5. [Operator thấy kết quả tối ưu](m15-screenshots/05-operator-optimization.png)
-6. [Provider unavailable](m15-screenshots/06-provider-unavailable.png)
-
-Các ảnh là deterministic browser fixtures phục vụ UI validation, không phải bằng chứng mutation live trên AWS.
-
-## Benchmark staging được giữ nguyên
+## Benchmark staging giữ nguyên
 
 | Query | p95 gốc | Dạng dễ đọc |
 |---|---:|---:|
@@ -77,26 +106,20 @@ Các ảnh là deterministic browser fixtures phục vụ UI validation, không 
 | summary | 63,493 ms | khoảng 63 ms |
 | detail | 3,568 ms | khoảng 3,6 ms |
 
-Đây là evidence M13B trên AWS staging, provider-isolated; không phải SLA hoặc claim production.
+Đây là evidence M13B provider-isolated, không phải SLA hay claim production.
 
-## Lỗi sửa trong M15
+## Rủi ro còn lại trước merge/deploy
 
-- Next proxy từng forward Chromium `Accept-Encoding` gồm `zstd` nhưng bỏ `Content-Encoding` response, khiến body registration hợp lệ bị đọc như JSON nhị phân. Proxy nay để upstream trả identity encoding và lọc hop-by-hop/encoding headers; có unit regression và AWS live registration pass.
-- Operator primary UI từng lộ raw English enum/technical labels. Backend-owned status/trigger/method nay được map sang copy tiếng Việt tại presentation boundary; không chuyển KPI computation sang frontend.
+- W-009: chưa giải quyết license/provenance để publish 19.181 record như dữ liệu chính thức.
+- W-042: historical migration chưa có hai pricing check constraint đang khai báo trong ORM.
+- W-044: rollback RDS/snapshot/image cũ tiếp tục phát sinh retention cost cho tới khi owner duyệt cleanup.
+- W-047: abort viewport đúng contract nhưng Next dev proxy còn ghi `ResponseAborted` noise.
+- Frontend feature chưa deploy Amplify; public UI hiện chưa có W-045/M15 UX.
+- Staging có test Driver/Operator accounts do rehearsal; cần supported admin cleanup riêng nếu owner muốn dọn, không dùng SQL tùy tiện.
 
-## Evidence còn thiếu và rủi ro
+## Bước tiếp theo được đề xuất
 
-- W-045: không có form tạo charging request; không thể chứng minh form/chat cùng dùng một request source of truth mà không bổ sung interaction sản phẩm mới.
-- W-049: chưa có staging Operator account được phép dùng; Driver → Operator live chưa được chứng minh.
-- Không chạy full live recommendation/accept/hold/check-in/no-show vì routing provider live chưa được phê duyệt và staging là môi trường dùng chung.
-- W-009 license chưa giải quyết; 19.181 record không được gọi là official/production data.
-- W-044 rollback RDS/snapshot/image cũ tiếp tục phát sinh retention cost cho tới khi owner phê duyệt cleanup.
-- W-047 abort viewport tạo `ResponseAborted` noise trong Next dev proxy dù stale response protection pass.
-
-## Điều kiện để close M15
-
-1. Bổ sung hoặc quyết định loại bỏ request form; nếu giữ yêu cầu, form và chat phải tạo cùng canonical `ChargingRequest`.
-2. Cấp Operator staging credential chuyên E2E hoặc quy trình bootstrap role được phê duyệt, không dùng SQL bypass.
-3. Phê duyệt routing provider live với cost/fan-out cap, hoặc chấp nhận rõ provider-isolated evidence cho demo.
-4. Chạy lại live Driver → Operator → verified offer → reservation/check-in/no-show/fault và lưu evidence.
-5. Sau khi M15 đạt mới xem xét merge/deploy frontend; M13 production và W-009 vẫn là gate riêng.
+1. Review commit M15 và screenshot/evidence.
+2. Merge theo flow `feature → final → main` sau review; không bỏ qua W-009 cho production publication.
+3. Deploy frontend staging/Amplify bằng commit đã review, rồi smoke lại form và cross-role flow không gọi routing lặp nếu không cần.
+4. Chỉ cleanup rollback RDS/snapshot/image cũ và demo accounts sau owner approval cùng retention decision.

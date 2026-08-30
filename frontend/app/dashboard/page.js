@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MapPicker } from "@/components/MapPicker";
+import { ChargingRequestForm } from "@/components/ChargingRequestForm";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useStationDiscovery } from "@/features/stations/useStationDiscovery";
@@ -35,6 +36,7 @@ export default function ResidentMapPage() {
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [requestFormOpen, setRequestFormOpen] = useState(false);
   const sheetTouchStart = useRef(null);
   const radius = Math.min(10, Number(user?.max_search_radius_km || 10));
 
@@ -148,6 +150,20 @@ export default function ResidentMapPage() {
     window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: value }));
   }
 
+  function showFormRecommendation({ request, recommendation }) {
+    const offers = recommendation.offers || [];
+    const selection = {
+      stationIds: offers.map((item) => item.station_id),
+      focusId: offers[0]?.station_id || null,
+      presentation: "recommendations",
+      verifiedOffers: offers,
+      conversationId: null,
+      requestId: request.id,
+    };
+    localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+    window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
+  }
+
   async function confirmProposal() {
     if (!selectedVerifiedOffer || !selectedId) return;
     setBusy(true); setError("");
@@ -214,12 +230,14 @@ export default function ResidentMapPage() {
 
   return (
     <div className="resident-map-page">
+      <ChargingRequestForm open={requestFormOpen} onClose={() => setRequestFormOpen(false)} onRecommended={showFormRecommendation} />
       {(error || discoveryError) && <div className="alert alert-error resident-map-error">{error || discoveryError.message}</div>}
       {discoveryLoading && <div className="resident-map-loading" role="status">Đang tải trạm trong vùng bản đồ…</div>}
       {discoveryHasMore && <div className="resident-map-loading" role="status">Dữ liệu trong vùng đang được rút gọn. Phóng to bản đồ để xem đầy đủ các trạm.</div>}
 
       <div className="resident-map-layout">
         <section className="resident-map-canvas">
+          <button type="button" className="request-form-toggle" onClick={() => setRequestFormOpen(true)}>+ Lập kế hoạch sạc</button>
           <MapPicker
             latitude={location?.latitude}
             longitude={location?.longitude}

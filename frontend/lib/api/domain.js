@@ -16,6 +16,12 @@ export const api = {
   vehicleModels: () => apiRequest("/vehicle-models"),
   createVehicle: (body) => apiRequest("/vehicles", { method: "POST", body }),
   updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
+  chargingRequests: (params = {}) =>
+    apiRequest(`/charging-requests?${queryString(params)}`),
+  createChargingRequest: (body, idempotencyKey) =>
+    apiRequest("/charging-requests", { method: "POST", body, idempotencyKey }),
+  recommendChargingRequest: (id) =>
+    apiRequest(`/verified-decisions/requests/${id}/recommend`, { method: "POST" }),
   verifiedStrategyComparison: (id) =>
     apiRequest(`/verified-decisions/requests/${id}/strategy-comparison`),
   optimizationRuns: (params = {}) =>

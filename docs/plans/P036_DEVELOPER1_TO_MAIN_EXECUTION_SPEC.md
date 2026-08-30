@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M15_PARTIAL — LIVE_OPERATOR_AND_REQUEST_FORM_EVIDENCE_PENDING — M13_PRODUCTION_PENDING`
+`M15_COMPLETED — RELEASE_CANDIDATE_READY`
 
 ### Baseline khi lập tài liệu
 
@@ -654,7 +654,7 @@ Không chuyển sang `IN_PROGRESS` nếu chưa ghi rõ điều kiện kích ho�
 
 ## Phase M15 — Chứng minh giá trị và đóng tích hợp
 
-**Trạng thái:** `PARTIAL`
+**Trạng thái:** `COMPLETED`
 
 - Chạy regression/full suite và demo Driver → Operator → fault/re-evaluation.
 - Đối chiếu KPI chờ/tải/chi phí/đúng hạn bằng backend evidence.
@@ -789,6 +789,8 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-026 | 2026-08-29 | Thay phần free-form rendering của D-024 bằng template selection giới hạn; backend sở hữu toàn bộ title/content/fact interpolation, provider chỉ chọn presentation hợp lệ | Literal-presence không chứng minh absence của claim mới; contract mới loại bỏ khả năng LLM thêm giá, ETA, ưu đãi, trạm, nguyên nhân hoặc action | ACTIVE |
 | D-027 | 2026-08-30 | Giữ `StationService.provision()` cho API đơn trạm; bulk demo path dùng chung canonical validation/row builders rồi prefetch và multi-row insert theo batch | Loại round-trip/reload tăng theo từng station mà không tạo service/domain/source of truth cạnh tranh; link discovery và operational equipment vẫn commit atomically | ACTIVE |
 | D-028 | 2026-08-30 | M13B chỉ cutover sau offline aggregate data gate; public runtime giữ known-good image + rollback RDS và guarded cutover phải có rollback trap | Không để lỗi harness/import/provision làm gián đoạn demo đang phục vụ; success chỉ được công nhận sau health/readiness/Alembic/API smoke trên target | ACTIVE |
+| D-029 | 2026-08-30 | Driver form và chat cùng tạo canonical `ChargingRequest`; form chỉ compose API hiện hữu và geocoder proposal phải được người dùng xác nhận | Đóng W-045 mà không tạo model/endpoint/optimizer thứ hai; backend tiếp tục sở hữu validation, feasibility và state transition | ACTIVE |
+| D-030 | 2026-08-30 | Operator demo account được tạo qua public registration rồi nâng role bằng `UserService.admin_update` trong explicit committed transaction và đọc lại bằng session mới | Có live cross-role evidence mà không dùng SQL, hard-code credential hoặc assertion in-memory có thể rollback giả | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -845,11 +847,13 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-042 | Model `PricingPolicy` khai báo check constraint cho giá điện không âm và version dương nhưng migration lịch sử không có hai constraint này | ORM metadata và fresh PostgreSQL schema lệch nhau; bulk path vẫn chỉ sinh canonical pricing backend-owned nhưng database chưa tự chặn mọi writer ngoài luồng | M15/schema maintenance | OPEN — ghi nhận trong M13A.1, không mở corrective migration ngoài scope tối ưu provisioning |
 | W-043 | M13B aggregate harness ban đầu assert typo `invalid_station_metata`; harness kế tiếp chưa bootstrap `/app` vào `sys.path` | Validation command fail dù dữ liệu đã import/provision đúng; nếu dùng `.get(..., 0)` có thể biến missing evidence thành pass giả | M13B | RESOLVED — dùng canonical key `invalid_station_metadata`, required-key hard fail và aggregate command `c514e045-e75f-4adb-83cc-92c6af4ad8ae` pass |
 | W-044 | Rollback RDS, manual snapshot và image cũ được giữ sau successful cutover | Bảo toàn rollback nhưng tiếp tục phát sinh compute/storage cost cho đến khi owner phê duyệt cleanup | M13B operations | OPEN — deletion protection giữ nguyên; không cleanup trong phase này |
-| W-045 | Frontend feature hiện không có form tạo `ChargingRequest`; chỉ `ChatWidget` có thể tạo yêu cầu qua hội thoại | Không thể chứng minh story “form và hội thoại cùng tạo một charging request thống nhất” hoặc screenshot Driver nhập nhu cầu bằng form mà không bổ sung interaction sản phẩm mới | M15 validation | OPEN — phát hiện trước live E2E; không che bằng API-only test hoặc gọi chat là form |
+| W-045 | Frontend feature hiện không có form tạo `ChargingRequest`; chỉ `ChatWidget` có thể tạo yêu cầu qua hội thoại | Không thể chứng minh story “form và hội thoại cùng tạo một charging request thống nhất” hoặc screenshot Driver nhập nhu cầu bằng form mà không bổ sung interaction sản phẩm mới | M15 validation | RESOLVED — D-029; canonical form/component/API/E2E và live staging flow pass |
 | W-046 | Next.js API proxy chuyển nguyên `Accept-Encoding` của Chromium (có `zstd`) sang Caddy nhưng xóa `Content-Encoding` ở response | Response đăng ký live có body zstd chưa decode nhưng bị trình duyệt hiểu là JSON thô, làm auth E2E hỏng dù backend trả hợp lệ | M15 validation | RESOLVED — proxy không forward browser encoding negotiation; unit regression và AWS live registration pass |
 | W-047 | Viewport/stale request bị abort đúng contract nhưng Next dev proxy ghi `ResponseAborted` như error | Tạo noise trong local/staging observability dù UI giữ đúng state và E2E pass | Proxy observability follow-up | OPEN — không thay abort semantics trong M15 closeout |
 | W-048 | Operator primary dashboard còn nhãn/kỹ thuật tiếng Anh như `LIVE OPERATIONS`, `OPTIMIZATION RUNS`, raw trigger/status/method | Demo không đạt tiêu chí copy tiếng Việt và làm lộ technical clutter ở màn hình chính | M15 validation | RESOLVED — primary copy, role, trigger, status và decision method đã dùng nhãn tiếng Việt; frontend regression/E2E pass |
-| W-049 | Không có staging Operator credential được phép dùng trong phiên và không được đọc secret hay tạo role bằng SQL/service bypass | Không thể chứng minh live rằng request Driver vừa tạo xuất hiện trong Operator; evidence Operator/KPI hiện là provider-isolated fixture, dù API/domain regression pass | M15 validation | OPEN — owner cần cấp một tài khoản Operator staging chuyên cho E2E hoặc quy trình bootstrap được phê duyệt |
+| W-049 | Không có staging Operator credential được phép dùng trong phiên và không được đọc secret hay tạo role bằng SQL/service bypass | Không thể chứng minh live rằng request Driver vừa tạo xuất hiện trong Operator; evidence Operator/KPI hiện là provider-isolated fixture, dù API/domain regression pass | M15 validation | RESOLVED — D-030; ephemeral account, persisted role verification và live Driver → Operator flow pass |
+| W-050 | One-off Operator harness đọc user trước `admin_update`, khiến SQLAlchemy mở transaction ngầm; assertion thấy role in-memory nhưng session close rollback | Có thể báo bootstrap thành công giả và login vẫn nhận role resident | M15 closeout | RESOLVED — explicit outer `session.begin()` và verify bằng session mới |
+| W-051 | Durable latest request trong form hiển thị raw status `charging` | Primary Driver UI trộn enum tiếng Anh/kỹ thuật dù domain state đúng | M15 closeout | RESOLVED — dùng presentation status labels, component test và manual browser pass |
 
 ---
 
@@ -1198,6 +1202,27 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Chưa đủ điều kiện đánh dấu `COMPLETED`: W-045 không có request form để chứng minh form/chat thống nhất; W-049 không có Operator staging credential nên chưa chứng minh live Driver → Operator; full live recommendation/hold/check-in/no-show không chạy vì routing provider live không được phê duyệt và không mutation nguy hiểm trên AWS dùng chung. Các flow này có focused backend và fixture E2E nhưng không được trình bày như live evidence.
 - Báo cáo: `docs/benchmarks/M15_END_TO_END_VALIDATION.md`; runbook: `docs/M15_DEMO_RUNBOOK.md`. Không deploy Amplify, không gọi routing provider live, không push/merge, không cleanup rollback RDS/snapshot/image cũ.
 - Trạng thái cuối: `M15_PARTIAL — LIVE_OPERATOR_AND_REQUEST_FORM_EVIDENCE_PENDING — M13_PRODUCTION_PENDING`; chưa đủ điều kiện `RELEASE_CANDIDATE_READY`.
+
+### 2026-08-30 — Phase M15 — Close W-045/W-049 và live cross-role validation (IN_PROGRESS)
+
+- Base commit: `229308e73cd3c4059e5097c98aeadcf5bd70708f`; branch `feature/m0-m3-foundations`, tracking `origin/feature/m0-m3-foundations`, worktree sạch.
+- Repository discrepancy: canonical `POST /charging-requests` đã có `ChargingRequestSource.FORM`, idempotency, immutable connector snapshot và durable list/get; canonical `POST /verified-decisions/requests/{id}/recommend` cũng đã có. W-045 là interaction/frontend composition còn thiếu, không cần model, endpoint hay optimizer thứ hai.
+- W-049 supported path hiện có là admin API/`UserService.admin_update`; phiên này chỉ được tạo resident demo qua public registration rồi nâng role bằng chính service boundary trong one-off staging process. Không sửa SQL, không log password/hash/token và không hard-code credential.
+- Phạm vi: form Driver nhỏ gọn dùng canonical request/recommend contracts; browser/address location confirmation; desktop/mobile component/API/E2E; một live routing smoke tối đa 24 candidate; live Driver → Operator evidence; manual browser walkthrough và screenshot thật.
+- Gate dự kiến: focused backend/frontend, backend full, Vitest, ESLint, production build, Playwright desktop/mobile, manual browser, AWS health/readiness/Alembic/provider presence-only, Ruff, offline Alembic, diff/secret scan.
+- Ràng buộc: không Amplify deploy, không push/merge, không cleanup rollback assets, không benchmark/lặp paid provider và không fabricate distance/ETA.
+- Trạng thái đầu phiên: `M15_IN_PROGRESS — CLOSING_W045_W049`.
+
+### 2026-08-30 — Phase M15 — W-045/W-049 và release-candidate closeout (COMPLETED)
+
+- W-045: thêm compact Driver form dùng canonical `POST /charging-requests` + verified recommendation contract, durable reload, browser/address location confirmation và existing overlay; không thêm backend model/API/optimizer. Manual browser phát hiện raw `charging` và đã sửa presentation label sang “Đang sạc”.
+- W-049: demo Operator được tạo qua public registration và `UserService.admin_update`. Lỗi transaction harness W-050 được đóng bằng explicit `session.begin()` và persisted-role verification từ session mới; không SQL, không log/hard-code credential.
+- Live evidence: đúng một recommendation routing live, candidate fan-out cap 24; request `7dfa1adb…` trả 5 candidate/3 verified offer, accept/hold pass, reload/re-login durable, Operator thấy cùng request/run/schedule, Driver check-in chuyển session sang charging và Operator/mobile đồng bộ. Các continuation run không gọi `/recommend`.
+- Failure/no-show/notification fallback giữ provider-isolated/focused evidence vì staging dùng chung không có rollback nghiệp vụ an toàn; không mutation fault/no-show nguy hiểm và không tạo distance/ETA giả.
+- Gate: focused backend `254 passed, 1 skipped`; backend full `695 passed, 9 skipped`; frontend focused `4 passed`, full `30 passed`; ESLint/build/Ruff/PowerShell parser pass; Playwright default desktop/mobile `14 passed, 8 live-opt-in skipped`; focused form desktop/mobile `2 passed`; live continuation cuối `1 passed`; Alembic một head/offline `f03600000011`; manual browser desktop/mobile và AWS health/readiness/provider presence-only pass.
+- AWS recheck: target image giữ nguyên, `/health=ok`, `/readiness=ready` với 19.206 station/43.258 connector; `deepseek` / `deepseek-v4-flash`, LLM/routing key presence true. Không đọc/in secret và không đổi provider.
+- Evidence: `docs/benchmarks/M15_END_TO_END_VALIDATION.md`, `docs/M15_DEMO_RUNBOOK.md`, `docs/benchmarks/m15-live-screenshots/`. Không deploy Amplify, push/merge hoặc cleanup rollback RDS/snapshot/image cũ.
+- Trạng thái cuối: `M15_COMPLETED — RELEASE_CANDIDATE_READY`. M13 production, W-009 và các quyết định merge/deploy/cleanup vẫn là gate riêng của owner.
 
 ---
 
