@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M13_PARTIAL — M13A.1_PROVISIONING_OPTIMIZED — AWS_STAGING_READY`
+`M13_PARTIAL — M13B_AWS_STAGING_VALIDATED — PRODUCTION_PENDING`
 
 ### Baseline khi lập tài liệu
 
@@ -607,7 +607,7 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 
 ## Phase M13 — Benchmark 5.850/19.181 và AWS staging rollout
 
-**Trạng thái:** `PARTIAL — M13A.1 PROVISIONING OPTIMIZED; AWS STAGING READY BUT NOT STARTED`
+**Trạng thái:** `PARTIAL — M13B AWS STAGING VALIDATED; PRODUCTION PENDING`
 
 ### M13A.1 — Bulk demo provisioning và benchmark reliability
 
@@ -618,6 +618,18 @@ Các phase phải thực hiện theo thứ tự. Không import registry lớn tr
 - First-run 19.181 record có engineering budget local tối đa 15 phút trên cùng máy/container; đây không phải SLA hoặc claim thương mại.
 - Sửa W-041 bằng snapshot có dữ liệu thật; cursor benchmark phải chứng minh trang kế tiếp thực sự có dữ liệu, không duplicate/gap và dùng cùng limit khi so sánh hai quy mô.
 - Chỉ chuyển sang `AWS_STAGING_READY` khi fresh import/provision, interrupt/resume, rerun idempotency và các gate regression đều đạt.
+
+### M13B — AWS staging rollout
+
+**Trạng thái:** `COMPLETED`
+
+- Snapshot/rollback được tạo trước migration; public runtime được giữ ở known-good image/database trong toàn bộ offline data gate.
+- Target image immutable tại commit `03048120d647bb63cbbbe8492821079ee8e24777`; RDS target migrate đến `f03600000011`.
+- Import/provision đủ 19.181 record bằng bulk path, rerun idempotent, aggregate profile/provenance/link gate đạt trước cutover.
+- Cutover target image/database thành công; health, readiness, Alembic và API smoke đạt.
+- AWS benchmark dùng routing provider-isolated deterministic stub; không gọi provider live và unavailable distance/ETA vẫn là `null`.
+- Rollback RDS, snapshot và image cũ được giữ; bucket S3 transfer tạm đã cleanup sau khi lưu evidence.
+- Evidence: `docs/benchmarks/M13B_AWS_STAGING.md`. Production vẫn bị chặn bởi license/provenance và owner approval; vì vậy toàn Phase M13 còn `PARTIAL`.
 
 ### Công việc
 
@@ -776,6 +788,7 @@ Không sửa hoặc xóa quyết định cũ. Nếu thay đổi, thêm quyết �
 | D-025 | 2026-08-29 | `OptimizationRun` chỉ được đánh dấu `succeeded` trong cùng transaction với `VerifiedOffer`; failure audit dùng transaction độc lập sau rollback | Ngăn audit báo thành công khi offer rollback, vẫn giữ evidence cho infeasible/unresolved/failure | ACTIVE |
 | D-026 | 2026-08-29 | Thay phần free-form rendering của D-024 bằng template selection giới hạn; backend sở hữu toàn bộ title/content/fact interpolation, provider chỉ chọn presentation hợp lệ | Literal-presence không chứng minh absence của claim mới; contract mới loại bỏ khả năng LLM thêm giá, ETA, ưu đãi, trạm, nguyên nhân hoặc action | ACTIVE |
 | D-027 | 2026-08-30 | Giữ `StationService.provision()` cho API đơn trạm; bulk demo path dùng chung canonical validation/row builders rồi prefetch và multi-row insert theo batch | Loại round-trip/reload tăng theo từng station mà không tạo service/domain/source of truth cạnh tranh; link discovery và operational equipment vẫn commit atomically | ACTIVE |
+| D-028 | 2026-08-30 | M13B chỉ cutover sau offline aggregate data gate; public runtime giữ known-good image + rollback RDS và guarded cutover phải có rollback trap | Không để lỗi harness/import/provision làm gián đoạn demo đang phục vụ; success chỉ được công nhận sau health/readiness/Alembic/API smoke trên target | ACTIVE |
 
 D-004 được giữ nguyên để bảo toàn lịch sử quyết định. Từ ngày 2026-08-29, D-008 có hiệu lực cao hơn và cấm import toàn bộ registry trực tiếp vào `ChargingStation`.
 D-013 mở ngoại lệ có kiểm soát cho demo/staging: được bulk-materialize toàn bộ registry sang operational projection bằng profile deterministic. Ngoại lệ này không áp dụng cho production real-data mode.
@@ -830,6 +843,8 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-040 | Chạy PostgreSQL async test trực tiếp bằng pytest trên Windows có thể dùng `ProactorEventLoop`, psycopg từ chối connection | PostgreSQL test fail trước query dù container/schema hợp lệ | M13A validation | RESOLVED_OPERATIONALLY — bootstrap `WindowsSelectorEventLoopPolicy` trước PostgreSQL test command; không đổi application behavior |
 | W-041 | PostgreSQL query-plan test EXPLAIN một `snapshot_id` ngẫu nhiên không tồn tại; planner hợp lệ chọn scan rỗng thay vì range index | Gate index fail dù `EXPLAIN ANALYZE` trên snapshot import thật dùng `ix_discovery_snapshot_latitude_id` | M13A validation | RESOLVED — PostgreSQL test tạo snapshot 1.000 row thật, `ANALYZE` và EXPLAIN đúng fixture; benchmark full cũng lưu plan snapshot import thật |
 | W-042 | Model `PricingPolicy` khai báo check constraint cho giá điện không âm và version dương nhưng migration lịch sử không có hai constraint này | ORM metadata và fresh PostgreSQL schema lệch nhau; bulk path vẫn chỉ sinh canonical pricing backend-owned nhưng database chưa tự chặn mọi writer ngoài luồng | M15/schema maintenance | OPEN — ghi nhận trong M13A.1, không mở corrective migration ngoài scope tối ưu provisioning |
+| W-043 | M13B aggregate harness ban đầu assert typo `invalid_station_metata`; harness kế tiếp chưa bootstrap `/app` vào `sys.path` | Validation command fail dù dữ liệu đã import/provision đúng; nếu dùng `.get(..., 0)` có thể biến missing evidence thành pass giả | M13B | RESOLVED — dùng canonical key `invalid_station_metadata`, required-key hard fail và aggregate command `c514e045-e75f-4adb-83cc-92c6af4ad8ae` pass |
+| W-044 | Rollback RDS, manual snapshot và image cũ được giữ sau successful cutover | Bảo toàn rollback nhưng tiếp tục phát sinh compute/storage cost cho đến khi owner phê duyệt cleanup | M13B operations | OPEN — deletion protection giữ nguyên; không cleanup trong phase này |
 
 ---
 
@@ -1149,6 +1164,17 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Discovered Work: W-042 — ORM pricing check constraints thiếu trong migration lịch sử; deferred tới schema maintenance/M15, không mở migration ngoài scope. License dataset W-009 vẫn là production blocker.
 - Evidence: `docs/benchmarks/M13A1_BULK_DEMO_PROVISIONING.md` và bốn JSON nhỏ; không commit raw CSV/database dump.
 - Trạng thái cuối: `M13_PARTIAL — M13A.1_PROVISIONING_OPTIMIZED — AWS_STAGING_READY`; chưa bắt đầu M13B/AWS/M15.
+
+### 2026-08-30 — Phase M13B — AWS staging rollout closeout
+
+- Base commit/target image: `03048120d647bb63cbbbe8492821079ee8e24777`; AWS profile/region `p036-staging` / `ap-southeast-1`. Target image index digest `sha256:213a8c23a89da9a21665f32f814ed594cbc903dc68f1a8d7389cc6e1fb9672a9`; rollback image digest `sha256:3ad67cbd5f78683a2f66f4366a284d633c277853f4ac654351e00508510c036e`.
+- Backup/rollback: snapshot `smartcharging-db-m13b-pre-03048120-20260830-0148` và rollback RDS `smartcharging-db-m13b-rollback-03048120` đều `available`; rollback RDS bật deletion protection. Một failed import dry-run do ad-hoc `--user root` đã kích hoạt rollback đúng runbook; repository không chứa `--user root`, nên không sửa production code.
+- Offline resume dùng image `USER` mặc định `appuser` UID 1000; `pydantic` presence pass. Dry-run 19.181 valid/0 rejected; import 19.181 created rồi rerun 19.181 unchanged. Provision rehearsal 500 station, resume tạo 18.681 còn lại trong 48 giây, rerun 19.181 unchanged/0 conflict.
+- W-043: aggregate harness xác minh payload thật, sửa `invalid_station_metata` thành canonical `invalid_station_metadata` và hard-fail nếu thiếu evidence. Gate pass: 19.181 discovery/link/demo station; 13.174 AC-only, 3.541 DC, 2.309 mixed, 157 fallback; 21.490 charger, 31.280 Type 2, 11.700 CCS2, 19.181 pricing; invalid provenance/metadata/conflict đều 0.
+- Presence-only LLM gate chỉ xuất boolean provider/model/key tương ứng, không đọc/in secret. Guarded cutover sang target image + original RDS thành công; final verification `f66b651b-df12-4eb8-8d02-0ff141a749e4`: container healthy, `/health` ok, `/readiness` ready, Alembic `f03600000011`, OpenAPI HTTP 200.
+- Provider-isolated AWS benchmark 15 warm repetition: bbox 100 item p95 19,971 ms; radius p95 90,314 ms; filter p95 108,193 ms; cursor hai trang 100 item không duplicate/gap; summary toàn 19.181 p95 63,493 ms; detail p95 3,568 ms. Initial viewport không full-load/nested equipment; routing stub fan-out 24, unavailable distance/ETA là null.
+- S3 transfer bucket private/encrypted đã cleanup sau khi evidence an toàn. Rollback RDS, snapshot và image cũ vẫn giữ theo yêu cầu; W-044 ghi chi phí retention cần owner quyết định sau. Không frontend deploy, routing provider live, production, push/merge hoặc M15.
+- Evidence đầy đủ: `docs/benchmarks/M13B_AWS_STAGING.md`. Trạng thái: `M13_PARTIAL — M13B_AWS_STAGING_VALIDATED — PRODUCTION_PENDING`; M15 vẫn `NOT_STARTED`.
 
 ---
 
