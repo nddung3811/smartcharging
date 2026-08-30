@@ -13,7 +13,7 @@ Tài liệu có bốn mục đích:
 
 ### Trạng thái tổng thể
 
-`M13_PARTIAL — M13B_AWS_STAGING_VALIDATED — PRODUCTION_PENDING`
+`M15_PARTIAL — LIVE_OPERATOR_AND_REQUEST_FORM_EVIDENCE_PENDING — M13_PRODUCTION_PENDING`
 
 ### Baseline khi lập tài liệu
 
@@ -654,7 +654,7 @@ Không chuyển sang `IN_PROGRESS` nếu chưa ghi rõ điều kiện kích ho�
 
 ## Phase M15 — Chứng minh giá trị và đóng tích hợp
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `PARTIAL`
 
 - Chạy regression/full suite và demo Driver → Operator → fault/re-evaluation.
 - Đối chiếu KPI chờ/tải/chi phí/đúng hạn bằng backend evidence.
@@ -845,6 +845,11 @@ Mọi phát hiện mới phải thêm vào bảng này trước khi mở rộng 
 | W-042 | Model `PricingPolicy` khai báo check constraint cho giá điện không âm và version dương nhưng migration lịch sử không có hai constraint này | ORM metadata và fresh PostgreSQL schema lệch nhau; bulk path vẫn chỉ sinh canonical pricing backend-owned nhưng database chưa tự chặn mọi writer ngoài luồng | M15/schema maintenance | OPEN — ghi nhận trong M13A.1, không mở corrective migration ngoài scope tối ưu provisioning |
 | W-043 | M13B aggregate harness ban đầu assert typo `invalid_station_metata`; harness kế tiếp chưa bootstrap `/app` vào `sys.path` | Validation command fail dù dữ liệu đã import/provision đúng; nếu dùng `.get(..., 0)` có thể biến missing evidence thành pass giả | M13B | RESOLVED — dùng canonical key `invalid_station_metadata`, required-key hard fail và aggregate command `c514e045-e75f-4adb-83cc-92c6af4ad8ae` pass |
 | W-044 | Rollback RDS, manual snapshot và image cũ được giữ sau successful cutover | Bảo toàn rollback nhưng tiếp tục phát sinh compute/storage cost cho đến khi owner phê duyệt cleanup | M13B operations | OPEN — deletion protection giữ nguyên; không cleanup trong phase này |
+| W-045 | Frontend feature hiện không có form tạo `ChargingRequest`; chỉ `ChatWidget` có thể tạo yêu cầu qua hội thoại | Không thể chứng minh story “form và hội thoại cùng tạo một charging request thống nhất” hoặc screenshot Driver nhập nhu cầu bằng form mà không bổ sung interaction sản phẩm mới | M15 validation | OPEN — phát hiện trước live E2E; không che bằng API-only test hoặc gọi chat là form |
+| W-046 | Next.js API proxy chuyển nguyên `Accept-Encoding` của Chromium (có `zstd`) sang Caddy nhưng xóa `Content-Encoding` ở response | Response đăng ký live có body zstd chưa decode nhưng bị trình duyệt hiểu là JSON thô, làm auth E2E hỏng dù backend trả hợp lệ | M15 validation | RESOLVED — proxy không forward browser encoding negotiation; unit regression và AWS live registration pass |
+| W-047 | Viewport/stale request bị abort đúng contract nhưng Next dev proxy ghi `ResponseAborted` như error | Tạo noise trong local/staging observability dù UI giữ đúng state và E2E pass | Proxy observability follow-up | OPEN — không thay abort semantics trong M15 closeout |
+| W-048 | Operator primary dashboard còn nhãn/kỹ thuật tiếng Anh như `LIVE OPERATIONS`, `OPTIMIZATION RUNS`, raw trigger/status/method | Demo không đạt tiêu chí copy tiếng Việt và làm lộ technical clutter ở màn hình chính | M15 validation | RESOLVED — primary copy, role, trigger, status và decision method đã dùng nhãn tiếng Việt; frontend regression/E2E pass |
+| W-049 | Không có staging Operator credential được phép dùng trong phiên và không được đọc secret hay tạo role bằng SQL/service bypass | Không thể chứng minh live rằng request Driver vừa tạo xuất hiện trong Operator; evidence Operator/KPI hiện là provider-isolated fixture, dù API/domain regression pass | M15 validation | OPEN — owner cần cấp một tài khoản Operator staging chuyên cho E2E hoặc quy trình bootstrap được phê duyệt |
 
 ---
 
@@ -1175,6 +1180,24 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Provider-isolated AWS benchmark 15 warm repetition: bbox 100 item p95 19,971 ms; radius p95 90,314 ms; filter p95 108,193 ms; cursor hai trang 100 item không duplicate/gap; summary toàn 19.181 p95 63,493 ms; detail p95 3,568 ms. Initial viewport không full-load/nested equipment; routing stub fan-out 24, unavailable distance/ETA là null.
 - S3 transfer bucket private/encrypted đã cleanup sau khi evidence an toàn. Rollback RDS, snapshot và image cũ vẫn giữ theo yêu cầu; W-044 ghi chi phí retention cần owner quyết định sau. Không frontend deploy, routing provider live, production, push/merge hoặc M15.
 - Evidence đầy đủ: `docs/benchmarks/M13B_AWS_STAGING.md`. Trạng thái: `M13_PARTIAL — M13B_AWS_STAGING_VALIDATED — PRODUCTION_PENDING`; M15 vẫn `NOT_STARTED`.
+
+### 2026-08-30 — Phase M15 — End-to-end validation và demo closeout (IN_PROGRESS)
+
+- Base commit: `35b6938f6c3896dac5a8761078f108549c2e1e7e`; branch `feature/m0-m3-foundations`, tracking `origin/feature/m0-m3-foundations`, worktree sạch.
+- AWS baseline: target image index digest `sha256:213a8c23a89da9a21665f32f814ed594cbc903dc68f1a8d7389cc6e1fb9672a9`, RDS `smartcharging-db`, Alembic `f03600000011`, 19.181 discovery/demo station đã import/provision; rollback RDS/snapshot/image cũ giữ nguyên.
+- Phạm vi: read-only runtime/provider preflight; backend/frontend full regression; local feature frontend trỏ backend AWS; Driver/Operator/failure E2E desktop/mobile và screenshot; báo cáo/demo runbook closeout. Không Amplify deploy, routing provider live, merge/push, production publication hoặc cleanup rollback assets.
+- Tiêu chí: auth/form/chat Vietnamese/viewport/verified-offer/reservation/check-in/reload/notification/operator KPI/failure boundary đều có evidence; không full-load registry, không fabricate distance/ETA, LLM chỉ render backend facts; full tests/lint/build/Alembic/diff/secret gate đạt.
+- Trạng thái đầu phiên: `M15_IN_PROGRESS`; chỉ chuyển `M15_COMPLETED — RELEASE_CANDIDATE_READY` khi browser/AWS/provider gate thực tế đều đạt.
+
+### 2026-08-30 — Phase M15 — End-to-end validation closeout (PARTIAL)
+
+- Runtime preflight qua SSM read-only giữ nguyên AWS: image index digest `sha256:213a8c23a89da9a21665f32f814ed594cbc903dc68f1a8d7389cc6e1fb9672a9`, Alembic `f03600000011`, `/health` đạt và `/readiness` báo `ready` với 19.206 station/43.258 connector. LLM presence-only là `deepseek` / `deepseek-v4-flash`, key tương ứng hiện diện; không đọc/in secret và không đổi provider.
+- W-046 đã đóng: Next proxy không còn forward browser `Accept-Encoding` sang upstream khi response encoding header không được bảo toàn. AWS live Driver smoke đăng ký/đăng nhập, tạo xe, viewport bounded, hội thoại deadline và đăng nhập lại pass. W-048 đã đóng bằng copy tiếng Việt/backend-owned enum labels ở Operator.
+- Regression: backend focused `335 passed, 3 skipped`; backend full `695 passed, 9 skipped`; Ruff `src tests` pass; Alembic một head/offline SQL tới `f03600000011`; frontend Vitest `26 passed`, ESLint pass, Next production build pass; Playwright fixture desktop/mobile `12 passed, 4 skipped`; AWS live resident desktop `1 passed`. `git diff --check` và secret scan ngoài `.env` pass tại closeout.
+- Evidence provider-isolated chụp sáu trạng thái Driver/Operator/failure; viewport/routing không gọi provider live và không tạo distance/ETA giả. Baseline cũ 25 station/278 connector cộng delta demo 19.181/42.980 giải thích readiness 19.206/43.258. AWS p95 giữ nguyên evidence M13B: bbox 19,971 ms; radius 90,314 ms; connector filter 108,193 ms; summary 63,493 ms; detail 3,568 ms.
+- Chưa đủ điều kiện đánh dấu `COMPLETED`: W-045 không có request form để chứng minh form/chat thống nhất; W-049 không có Operator staging credential nên chưa chứng minh live Driver → Operator; full live recommendation/hold/check-in/no-show không chạy vì routing provider live không được phê duyệt và không mutation nguy hiểm trên AWS dùng chung. Các flow này có focused backend và fixture E2E nhưng không được trình bày như live evidence.
+- Báo cáo: `docs/benchmarks/M15_END_TO_END_VALIDATION.md`; runbook: `docs/M15_DEMO_RUNBOOK.md`. Không deploy Amplify, không gọi routing provider live, không push/merge, không cleanup rollback RDS/snapshot/image cũ.
+- Trạng thái cuối: `M15_PARTIAL — LIVE_OPERATOR_AND_REQUEST_FORM_EVIDENCE_PENDING — M13_PRODUCTION_PENDING`; chưa đủ điều kiện `RELEASE_CANDIDATE_READY`.
 
 ---
 
