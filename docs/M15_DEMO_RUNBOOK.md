@@ -9,6 +9,7 @@ Runbook này chạy frontend feature branch cục bộ với backend AWS staging
 - Frontend/map/routing/LLM credential chỉ được cấp qua process environment hoặc secret store; không ghi giá trị vào lệnh, repo hoặc log.
 - Một live routing smoke cần owner phê duyệt chi phí và giữ fan-out tối đa 24. Không chạy lại nếu chỉ cần tiếp tục reservation đã có.
 - Dataset 19.181 record là demo/provenance nội bộ cho tới khi W-009 được giải quyết.
+- Form Driver được bảo vệ bằng build-time flag `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM`; mặc định `false`/không khai báo sẽ không render nút hoặc form.
 
 ## Regression
 
@@ -29,6 +30,14 @@ npm.cmd run test:e2e
 Nếu Playwright trả session sau 30 giây, tiếp tục poll tới exit code thật. Live specs bị opt-in skip trong default suite.
 
 ## Driver form
+
+Trước khi build/chạy frontend cho demo M15, bật form rõ ràng trong process build:
+
+```powershell
+$env:NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM = "true"
+```
+
+Nếu flag là `false` hoặc không được khai báo, dashboard dùng layout trước M15 và chat/recommendation hiện hữu không thay đổi.
 
 1. Đăng ký/đăng nhập Driver và tạo hoặc chọn xe.
 2. Trên bản đồ chọn **Lập kế hoạch sạc**.
@@ -71,6 +80,7 @@ Không hard-code hoặc lưu Driver/Operator password/token vào file. Nếu pro
 ## Evidence
 
 - Live screenshots: `docs/benchmarks/m15-live-screenshots/`.
+- Release-flag layout screenshots (`true`/`false`, cùng viewport): `docs/benchmarks/m15-feature-flag-screenshots/`.
 - Full report: `docs/benchmarks/M15_END_TO_END_VALIDATION.md`.
 - AWS benchmark/cutover evidence: `docs/benchmarks/M13B_AWS_STAGING.md`.
 

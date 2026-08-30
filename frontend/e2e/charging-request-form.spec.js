@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+test.skip(
+  process.env.NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM !== "true",
+  "Charging request form is disabled by its build-time release flag.",
+);
+
 const vehicle = {
   id: "33333333-3333-4333-8333-333333333333",
   current_soc: 18,

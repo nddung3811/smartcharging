@@ -36,6 +36,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     env: {
       NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: "pk.test-p036-map-boundary",
+      ...(process.env.NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM
+        ? { NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM: process.env.NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM }
+        : {}),
     },
   },
 });

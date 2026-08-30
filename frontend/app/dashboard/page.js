@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useStationDiscovery } from "@/features/stations/useStationDiscovery";
 import { api } from "@/lib/api/domain";
+import { chargingRequestFormEnabled } from "@/lib/feature-flags";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
 import { preferLocation } from "@/lib/location";
@@ -230,14 +231,14 @@ export default function ResidentMapPage() {
 
   return (
     <div className="resident-map-page">
-      <ChargingRequestForm open={requestFormOpen} onClose={() => setRequestFormOpen(false)} onRecommended={showFormRecommendation} />
+      {chargingRequestFormEnabled && <ChargingRequestForm open={requestFormOpen} onClose={() => setRequestFormOpen(false)} onRecommended={showFormRecommendation} />}
       {(error || discoveryError) && <div className="alert alert-error resident-map-error">{error || discoveryError.message}</div>}
       {discoveryLoading && <div className="resident-map-loading" role="status">Đang tải trạm trong vùng bản đồ…</div>}
       {discoveryHasMore && <div className="resident-map-loading" role="status">Dữ liệu trong vùng đang được rút gọn. Phóng to bản đồ để xem đầy đủ các trạm.</div>}
 
       <div className="resident-map-layout">
         <section className="resident-map-canvas">
-          <button type="button" className="request-form-toggle" onClick={() => setRequestFormOpen(true)}>+ Lập kế hoạch sạc</button>
+          {chargingRequestFormEnabled && <button type="button" className="request-form-toggle" onClick={() => setRequestFormOpen(true)}>+ Lập kế hoạch sạc</button>}
           <MapPicker
             latitude={location?.latitude}
             longitude={location?.longitude}

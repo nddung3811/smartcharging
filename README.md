@@ -86,6 +86,7 @@ cp .env.example .env
 | `APP_ENV`, `APP_DEBUG` | Không | Chế độ ứng dụng | `development`, `false` |
 | `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
 | `NEXT_PUBLIC_API_BASE_URL` | Không | API URL cùng origin qua Next.js proxy | `/api/v1` |
+| `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM` | Không | Bật form Driver tạo yêu cầu sạc tại build time; chỉ giá trị chính xác `true` mới bật | `false` |
 | `BACKEND_INTERNAL_URL` | Không | Backend đích trong mạng Docker | `http://backend:8000` |
 | `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
@@ -93,7 +94,7 @@ cp .env.example .env
 | `VERIFIED_SOLVE_LIMIT_SECONDS` | Không | Ngân sách solver cho mỗi trạm | Xem `.env.example` |
 | `VERIFIED_CANDIDATE_STATION_LIMIT` | Không | Số trạm gần nhất tối đa đưa vào solver trước khi chọn Top-K | Xem `.env.example` |
 
-`docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
+`docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token và `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM` được truyền vào frontend tại build time; sau khi đổi giá trị cần build lại frontend. Form tạo yêu cầu sạc mặc định không được render; đặt flag thành `true` để phát hành interaction này.
 
 ## Chạy bằng Docker Compose
 
