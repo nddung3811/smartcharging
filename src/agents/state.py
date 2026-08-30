@@ -48,6 +48,7 @@ AwaitingInputKind = Literal[
     "station_selection",
     "session_selection_for_action",
     "location",
+    "vehicle_selection",
 ]
 
 PolicyErrorCode = Literal[
@@ -95,6 +96,10 @@ MissingField = Literal[
     "location_confirmation",
     "station_query",
     "charging_session_id",
+    "vehicle_ordinal",
+    "offer_ordinal",
+    "date_from",
+    "date_to",
 ]
 
 WorkflowOutcome = Literal[

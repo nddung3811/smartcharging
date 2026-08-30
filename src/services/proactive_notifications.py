@@ -1,10 +1,11 @@
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.timezone import ensure_app_timezone
 from src.db.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
@@ -107,7 +108,7 @@ class ProactiveNotificationService:
                     title="Lịch sạc sắp bắt đầu",
                     fallback_content=(
                         f"Bạn còn khoảng {remaining_minutes} phút để đến trạm. "
-                        f"Hệ thống sẽ giữ chỗ đến {schedule.hold_until.isoformat()}; "
+                        f"Hệ thống sẽ giữ chỗ đến {_format_vietnam_datetime(schedule.hold_until)}; "
                         "hãy check-in trước mốc này."
                     ),
                     facts={
@@ -175,7 +176,7 @@ class ProactiveNotificationService:
                     title="Xe sắp sạc đầy",
                     fallback_content=(
                         f"Xe dự kiến đầy 100% sau khoảng {remaining_minutes} phút, "
-                        f"vào lúc {estimated_full_at.isoformat()}."
+                        f"vào lúc {_format_vietnam_datetime(estimated_full_at)}."
                     ),
                     facts={
                         "remaining_minutes": remaining_minutes,
@@ -219,7 +220,8 @@ class ProactiveNotificationService:
                     title="Thời gian giữ chỗ sắp hết",
                     fallback_content=(
                         f"Bạn còn khoảng {settings.hold_expiring_reminder_minutes} phút để check-in. "
-                        f"Thời gian giữ chỗ kết thúc lúc {schedule.hold_until.isoformat()}."
+                        "Thời gian giữ chỗ kết thúc lúc "
+                        f"{_format_vietnam_datetime(schedule.hold_until)}."
                     ),
                     facts={
                         "hold_until": schedule.hold_until.isoformat(),
@@ -230,7 +232,6 @@ class ProactiveNotificationService:
             )
             created += int(notification is not None)
         return created
-
     async def _remind_pending_system_approvals(self) -> int:
         now = utc_now()
         approvals = list(
@@ -275,3 +276,7 @@ class ProactiveNotificationService:
             )
             created += int(notification is not None)
         return created
+
+
+def _format_vietnam_datetime(value: datetime) -> str:
+    return ensure_app_timezone(value).strftime("%H:%M ngày %d/%m/%Y")

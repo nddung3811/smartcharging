@@ -8,13 +8,12 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from src.agents.dialogue import clarification_update, dialogue_frame
-from src.agents.formatting import display_number
+from src.agents.formatting import display_number, vehicle_label
 from src.agents.nodes._shared import _manual_location_update, _runtime, _tool_error, _unexpected_error
 from src.agents.state import AgentState
 from src.agents.tools import find_nearby_charging_stations, list_user_vehicles
-
-FALLBACK_CONSUMPTION_KWH_PER_100_KM = Decimal("20")
-MINIMUM_ARRIVAL_RESERVE_PERCENT = Decimal("5")
+from src.agents.policy import planned_arguments
+from src.agents.vehicle_range import estimate_vehicle_range
 
 
 def _compatible_connectors(station: dict[str, Any], connector_type: str) -> list[dict[str, Any]]:
@@ -61,14 +60,8 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
                 ),
                 "next_action": "wait_for_user",
             }
+        arguments = planned_arguments(state, "station_assistance") or {}
         selected_vehicle_id = state.get("selected_vehicle_id")
-        if selected_vehicle_id is None:
-            return {
-                "error_code": "vehicle_not_selected",
-                "error_message": "Hãy chọn xe trên giao diện để mình kiểm tra đầu nối và khả năng tới trạm.",
-                "retryable": False,
-                "next_action": "handle_error",
-            }
         current_soc = (state.get("extracted_data") or {}).get("current_soc")
         if current_soc is None:
             clarification = clarification_update(
@@ -91,16 +84,34 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
         error = _tool_error(vehicles_result, "Không thể lấy thông số xe đã chọn")
         if error:
             return error
-        vehicle = next(
-            (item for item in vehicles_result.get("data", []) if str(item.get("id")) == str(selected_vehicle_id)),
-            None,
-        )
+        vehicles = list(vehicles_result.get("data", []))
+        ordinal = arguments.get("vehicle_ordinal")
+        if selected_vehicle_id is not None:
+            vehicle = next((item for item in vehicles if str(item.get("id")) == str(selected_vehicle_id)), None)
+        elif ordinal is not None and 1 <= int(ordinal) <= len(vehicles):
+            vehicle = vehicles[int(ordinal) - 1]
+        elif len(vehicles) == 1:
+            vehicle = vehicles[0]
+        else:
+            vehicle = None
         if vehicle is None:
+            options = "\n".join(
+                f"{index}. {vehicle_label(item)} – {item.get('license_plate') or 'chưa có biển số'}"
+                for index, item in enumerate(vehicles, 1)
+            )
             return {
-                "error_code": "selected_vehicle_unavailable",
-                "error_message": "Xe đã chọn không còn khả dụng.",
-                "retryable": False,
-                "next_action": "handle_error",
+                "messages": [
+                    AIMessage(
+                        content=("Bạn muốn kiểm tra xe nào?\n" + options)
+                        if vehicles
+                        else "Bạn chưa có xe đang hoạt động trong tài khoản."
+                    )
+                ],
+                "missing_fields": ["vehicle_ordinal"] if vehicles else [],
+                "dialogue_frame": dialogue_frame(
+                    "station_assistance", awaiting="vehicle_selection", expected_fields=["vehicle_ordinal"]
+                ),
+                "next_action": "wait_for_user" if vehicles else "end",
             }
         stations_result = await find_nearby_charging_stations.ainvoke(
             {
@@ -123,35 +134,51 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
         if not compatible:
             return {
                 "messages": [AIMessage(content=f"Không tìm thấy trạm gần đây có đầu nối {connector_type} đang trống.")],
+                "tool_result": stations_result,
                 "map_station_ids": [],
                 "next_action": "end",
             }
 
+        requested_station_id = arguments.get("station_id") or state.get("selected_station_id")
+        station_query = str(arguments.get("station_query") or "").casefold().strip()
+        if requested_station_id is not None:
+            compatible = [item for item in compatible if str(item.get("id")) == str(requested_station_id)]
+        elif station_query:
+            compatible = [
+                item
+                for item in compatible
+                if station_query in str(item.get("name", "")).casefold()
+                or station_query in str(item.get("code", "")).casefold()
+            ]
+        if not compatible:
+            return {
+                "messages": [
+                    AIMessage(
+                        content="Không tìm thấy trạm được yêu cầu trong bán kính tìm kiếm với đầu nối tương thích đang trống."
+                    )
+                ],
+                "tool_result": stations_result,
+                "map_station_ids": [],
+                "next_action": "end",
+            }
         station = compatible[0]
         distance = Decimal(str(station.get("route_distance_km") or station["straight_line_distance_km"]))
-        battery = Decimal(str(vehicle["battery_capacity_kwh"]))
-        soc = Decimal(str(current_soc))
-        usable_kwh = battery * max(Decimal("0"), soc - MINIMUM_ARRIVAL_RESERVE_PERCENT) / Decimal("100")
-        raw_consumption = vehicle.get("energy_consumption_kwh_per_100_km")
-        consumption = (
-            Decimal(str(raw_consumption)) if raw_consumption is not None else FALLBACK_CONSUMPTION_KWH_PER_100_KM
-        )
-        estimated_range_km = usable_kwh / consumption * Decimal("100")
+        estimate = estimate_vehicle_range(vehicle, current_soc)
+        estimated_range_km = Decimal(str(estimate["estimated_range_km"]))
+        max_range_km = Decimal(str(estimate["max_range_km"]))
+        used_percent = distance / max_range_km * Decimal("100")
+        remaining_percent = max(Decimal("0"), Decimal(str(current_soc)) - used_percent)
         reachable = estimated_range_km >= distance
         duration = station.get("route_duration_minutes")
         reachability = (
-            "Theo ước tính bảo thủ, xe có đủ pin để tới trạm"
+            "Xe có đủ pin để tới trạm"
             if reachable
-            else "Theo ước tính bảo thủ, mức pin hiện tại không đủ an toàn để tới trạm"
+            else "Mức pin hiện tại không đủ an toàn để tới trạm"
         )
-        consumption_source = (
-            "thông số tiêu thụ của mẫu xe"
-            if raw_consumption is not None
-            else "mức dự phòng 20 kWh/100 km do mẫu xe chưa có thông số tiêu thụ"
-        )
-        warning = (
-            f"Ước tính dùng {consumption_source} ({display_number(consumption)} kWh/100 km) "
-            "và giữ lại 5% pin; kết quả thực tế còn phụ thuộc điều kiện vận hành."
+        battery_summary = (
+            f"Quãng đường này dự kiến dùng khoảng {display_number(used_percent, max_decimal_places=2)}% pin, "
+            f"khi tới nơi còn khoảng {display_number(remaining_percent, max_decimal_places=2)}%. "
+            "Kết quả thực tế có thể thay đổi theo điều kiện vận hành."
         )
         station_id = str(station["id"])
         return {
@@ -165,7 +192,7 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
                             if duration is not None
                             else ""
                         )
-                        + f". {reachability}. {warning}"
+                        + f". {reachability}. {battery_summary}"
                     )
                 )
             ],
@@ -174,6 +201,7 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
             "map_station_focus_id": station_id,
             "map_presentation": "station",
             "selected_station_id": UUID(station_id),
+            "vehicle_id": UUID(str(vehicle["id"])),
             "missing_fields": [],
             "next_action": "end",
         }

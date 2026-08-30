@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -15,12 +16,15 @@ class VehicleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     vehicle_model_id: uuid.UUID
-    license_plate: str | None = Field(default=None, min_length=1, max_length=30)
+    license_plate: str = Field(min_length=10, max_length=10, examples=["30A-123.45"])
 
     @field_validator("license_plate", mode="before")
     @classmethod
-    def normalize_license_plate(cls, value: str | None) -> str | None:
-        return _normalize_license_plate(value)
+    def normalize_license_plate(cls, value: str) -> str:
+        normalized = _normalize_license_plate(value)
+        if normalized is None:
+            raise ValueError("License plate is required")
+        return normalized
 
 
 class VehicleUpdate(BaseModel):
@@ -56,4 +60,8 @@ def _normalize_license_plate(value: str | None) -> str | None:
     if value is None:
         return None
     normalized = " ".join(value.strip().upper().split())
-    return normalized or None
+    if not normalized:
+        return None
+    if not re.fullmatch(r"\d{2}[A-Z]-\d{3}\.\d{2}", normalized):
+        raise ValueError("License plate must match format 30A-123.45")
+    return normalized

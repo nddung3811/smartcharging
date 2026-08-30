@@ -185,6 +185,26 @@ def test_policy_rejects_identical_call_in_same_turn() -> None:
     assert "already executed" in str(repeated.reason)
 
 
+@pytest.mark.parametrize(
+    ("tool_name", "arguments"),
+    [
+        ("estimate_charging_cost", {"current_soc": 10, "target_soc": 100}),
+        ("explain_verified_offer", {"offer_ordinal": 2}),
+        ("compare_charging_strategies", {"charging_request_id": uuid.uuid4()}),
+        ("get_live_session_status", {}),
+        ("get_charging_spend_summary", {}),
+        ("get_vehicle_range_estimate", {"current_soc": 10}),
+        ("station_assistance", {"station_query": "OCP3", "current_soc": 10}),
+    ],
+)
+def test_policy_accepts_new_read_only_capabilities(tool_name, arguments) -> None:
+    result = AgentToolPolicy().evaluate(
+        {"trigger_source": "user", "agent_tool_steps": 0, "agent_tool_history": []},  # type: ignore[arg-type]
+        _tool_decision(tool_name, **arguments),
+    )
+    assert result.allowed is True
+
+
 def test_policy_enforces_finite_tool_budget() -> None:
     decision = _tool_decision("list_user_vehicles")
     result = AgentToolPolicy().evaluate(

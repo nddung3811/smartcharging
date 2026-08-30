@@ -25,6 +25,14 @@ from src.agents.nodes.station import (
     get_directions_node,
     get_station_realtime_node,
 )
+from src.agents.nodes.insights import (
+    compare_charging_strategies_node,
+    estimate_charging_cost_node,
+    explain_verified_offer_node,
+    get_charging_spend_summary_node,
+    get_live_session_status_node,
+    get_vehicle_range_estimate_node,
+)
 from src.agents.planning import (
     agent_finalize_node,
     agent_planner_node,
@@ -208,6 +216,12 @@ def build_graph() -> StateGraph:
     graph.add_node("get_station_realtime", get_station_realtime_node)
     graph.add_node("get_directions", get_directions_node)
     graph.add_node("list_user_vehicles", list_user_vehicles_node)
+    graph.add_node("estimate_charging_cost", estimate_charging_cost_node)
+    graph.add_node("explain_verified_offer", explain_verified_offer_node)
+    graph.add_node("compare_charging_strategies", compare_charging_strategies_node)
+    graph.add_node("get_live_session_status", get_live_session_status_node)
+    graph.add_node("get_charging_spend_summary", get_charging_spend_summary_node)
+    graph.add_node("get_vehicle_range_estimate", get_vehicle_range_estimate_node)
     graph.add_node("explain_schedule", explain_schedule_node)
     graph.add_node("action_response", action_response_node)
     graph.add_node("handle_error", handle_error_node)
@@ -245,6 +259,12 @@ def build_graph() -> StateGraph:
             "station_assistance": "station_assistance_flow",
             "cancel_charging_request": "cancel_request_flow",
             "request_sensitive_action": "extract_sensitive_action",
+            "estimate_charging_cost": "estimate_charging_cost",
+            "explain_verified_offer": "explain_verified_offer",
+            "compare_charging_strategies": "compare_charging_strategies",
+            "get_live_session_status": "get_live_session_status",
+            "get_charging_spend_summary": "get_charging_spend_summary",
+            "get_vehicle_range_estimate": "get_vehicle_range_estimate",
             "policy_error": "agent_policy_error",
         },
     )
@@ -324,6 +344,12 @@ def build_graph() -> StateGraph:
         "get_station_realtime",
         "get_directions",
         "list_user_vehicles",
+        "estimate_charging_cost",
+        "explain_verified_offer",
+        "compare_charging_strategies",
+        "get_live_session_status",
+        "get_charging_spend_summary",
+        "get_vehicle_range_estimate",
     ):
         graph.add_conditional_edges(
             node,

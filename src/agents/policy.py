@@ -28,6 +28,12 @@ AgentToolName = Literal[
     "station_assistance",
     "cancel_charging_request",
     "request_sensitive_action",
+    "estimate_charging_cost",
+    "explain_verified_offer",
+    "compare_charging_strategies",
+    "get_live_session_status",
+    "get_charging_spend_summary",
+    "get_vehicle_range_estimate",
 ]
 
 AGENT_TOOL_NAMES: frozenset[str] = frozenset(AgentToolName.__args__)
@@ -42,6 +48,7 @@ class AgentToolArguments(BaseModel):
     charging_request_id: UUID | None = None
     charging_schedule_id: UUID | None = None
     charging_session_id: UUID | None = None
+    offer_id: UUID | None = None
     station_id: UUID | None = None
     station_query: str | None = Field(default=None, max_length=200)
     current_soc: int | None = Field(default=None, ge=0, le=100)
@@ -51,6 +58,9 @@ class AgentToolArguments(BaseModel):
     radius_km: Decimal | None = Field(default=None, gt=0, le=200)
     limit: int | None = Field(default=None, ge=1, le=10)
     offer_ordinal: int | None = Field(default=None, ge=1, le=10)
+    vehicle_ordinal: int | None = Field(default=None, ge=1, le=10)
+    date_from: datetime | None = None
+    date_to: datetime | None = None
     result_selection: StationResultSelection | None = None
     scope: Literal["current", "history"] | None = None
     action_type: Literal["reduce_power", "pause_charging", "stop_charging", "reschedule"] | None = None
@@ -126,7 +136,7 @@ _ALLOWED_ARGUMENTS: dict[str, frozenset[str]] = {
     "find_nearby_stations": frozenset({"radius_km", "limit", "result_selection"}),
     "get_station_realtime": frozenset({"station_id", "station_query"}),
     "get_directions": frozenset({"station_id", "station_query"}),
-    "station_assistance": frozenset({"current_soc", "radius_km"}),
+    "station_assistance": frozenset({"current_soc", "radius_km", "station_id", "station_query", "vehicle_ordinal"}),
     "cancel_charging_request": frozenset({"charging_request_id"}),
     "request_sensitive_action": frozenset(
         {
@@ -137,6 +147,14 @@ _ALLOWED_ARGUMENTS: dict[str, frozenset[str]] = {
             "reason",
         }
     ),
+    "estimate_charging_cost": frozenset(
+        {"current_soc", "target_soc", "station_id", "station_query", "vehicle_ordinal"}
+    ),
+    "explain_verified_offer": frozenset({"offer_id", "offer_ordinal"}),
+    "compare_charging_strategies": frozenset({"charging_request_id"}),
+    "get_live_session_status": frozenset({"vehicle_ordinal"}),
+    "get_charging_spend_summary": frozenset({"date_from", "date_to"}),
+    "get_vehicle_range_estimate": frozenset({"current_soc", "vehicle_ordinal"}),
 }
 
 
