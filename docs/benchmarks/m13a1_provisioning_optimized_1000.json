@@ -1,0 +1,83 @@
+{
+  "batch_size": 100,
+  "dataset_name": "m13a1-profile",
+  "dataset_version": "optimized-1000",
+  "elapsed_seconds": 13.281035,
+  "peak_tracemalloc_bytes": 9749384,
+  "report": {
+    "batch_seconds": [
+      1.089045,
+      1.15183,
+      1.11696,
+      1.209166,
+      1.027938,
+      1.969068,
+      1.276672,
+      1.14103,
+      1.236194,
+      1.416334
+    ],
+    "batches": 10,
+    "conflicted": 0,
+    "created": 1000,
+    "environment": "testing",
+    "max_batch_rows": {
+      "chargers": 116,
+      "connectors": 232,
+      "links": 100,
+      "pricing": 100,
+      "stations": 100
+    },
+    "phase_seconds": {
+      "commit": 1.168947,
+      "insert_chargers": 2.336841,
+      "insert_connectors": 3.362565,
+      "insert_pricing": 2.416645,
+      "insert_stations": 2.624698,
+      "lookup_existing_station": 0.166269,
+      "validate_templates": 0.059937
+    },
+    "selected": 1000,
+    "snapshot_id": "b7743ba0-256b-5c2a-9728-ffb60e7a68de",
+    "unchanged": 0
+  },
+  "sql": {
+    "database_seconds": 4.703922,
+    "statement_bytes": 3248713,
+    "statement_kinds": {
+      "INSERT": 40,
+      "SELECT": 32,
+      "UPDATE": 10
+    },
+    "statements": 82,
+    "statements_per_1000_selected": 82.0,
+    "statements_per_100_selected": 8.2
+  },
+  "timings": {
+    "batch_elapsed_seconds": [
+      1.443393,
+      1.181737,
+      1.140624,
+      1.231534,
+      1.050459,
+      1.992639,
+      1.339399,
+      1.166085,
+      1.267162,
+      1.451112
+    ],
+    "calls": {
+      "commit": 10,
+      "validate_templates": 10
+    },
+    "seconds": {
+      "commit": 1.168463,
+      "flush_station": 0.0,
+      "lookup_station_code": 0.0,
+      "lookup_template": 0.0,
+      "reload_design": 0.0,
+      "validate_templates": 0.059651
+    },
+    "station_provision_unattributed_seconds": 0.0
+  }
+}

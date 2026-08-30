@@ -126,6 +126,53 @@ def evaluate_station(
     _clock: Callable[[], float] | None = None,
     _backend: _Backend | None = None,
 ) -> StationOffer:
+    """Evaluate every declared vehicle capability and return one best station offer."""
+
+    capabilities = request.connector_capabilities
+    if not capabilities:
+        return _evaluate_single_capability(
+            eligible,
+            request,
+            _clock=_clock,
+            _backend=_backend,
+        )
+    capability_budget = request.per_station_solve_limit_seconds / len(capabilities)
+    results = tuple(
+        _evaluate_single_capability(
+            eligible,
+            replace(
+                request,
+                connector_type=capability.connector_type,
+                max_power_kw=capability.max_power_kw,
+                per_station_solve_limit_seconds=capability_budget,
+                connector_capabilities=(),
+            ),
+            _clock=_clock,
+            _backend=_backend,
+        )
+        for capability in capabilities
+    )
+    verified = tuple(item for item in results if item.status is OfferStatus.VERIFIED_FEASIBLE)
+    if verified:
+        return min(
+            verified,
+            key=lambda item: (
+                item.completion_minute if item.completion_minute is not None else float("inf"),
+                item.charging_start_minute if item.charging_start_minute is not None else float("inf"),
+                item.planned_charger_id or "",
+            ),
+        )
+    unresolved = tuple(item for item in results if item.status is OfferStatus.UNRESOLVED)
+    return unresolved[0] if unresolved else results[0]
+
+
+def _evaluate_single_capability(
+    eligible: EligibleStation,
+    request: InitialNetworkRequest,
+    *,
+    _clock: Callable[[], float] | None = None,
+    _backend: _Backend | None = None,
+) -> StationOffer:
     """Evaluate one eligible station without mutating runtime or reference state."""
     state_before = eligible.state
     if eligible.arrival_minute >= request.energy_deadline_minute:

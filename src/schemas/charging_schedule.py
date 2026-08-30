@@ -22,6 +22,10 @@ class ChargingScheduleBase(BaseModel):
     version: int = Field(default=1, gt=0)
     planned_start_time: datetime
     planned_end_time: datetime
+    arrival_due_at: datetime
+    hold_until: datetime
+    released_at: datetime | None = None
+    release_reason: str | None = Field(default=None, max_length=40)
     expected_energy_kwh: Decimal = Field(
         gt=0, max_digits=10, decimal_places=3
     )
@@ -39,6 +43,10 @@ class ChargingScheduleBase(BaseModel):
     def validate_window(self) -> "ChargingScheduleBase":
         if self.planned_end_time <= self.planned_start_time:
             raise ValueError("planned_end_time must be after planned_start_time")
+        if self.hold_until <= self.arrival_due_at:
+            raise ValueError("hold_until must be after arrival_due_at")
+        if (self.released_at is None) != (self.release_reason is None):
+            raise ValueError("released_at and release_reason must be set together")
         return self
 
 

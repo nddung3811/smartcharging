@@ -7,6 +7,10 @@ from src.repositories.notification import NotificationRepository
 from src.repositories.user import UserRepository
 from src.schemas.notification import NotificationCreate
 from src.services.base import ResourceNotFoundError, transaction, utc_now
+from src.services.notification_rendering import (
+    BoundedNotificationRenderer,
+    NotificationFactBundle,
+)
 
 
 class NotificationService:
@@ -60,6 +64,29 @@ class NotificationService:
             if await self.users.get_by_id(payload.user_id) is None:
                 raise ResourceNotFoundError("User not found")
             return await self.notifications.create(payload.model_dump())
+
+    async def create_from_facts(
+        self,
+        *,
+        user_id: uuid.UUID,
+        bundle: NotificationFactBundle,
+        renderer: BoundedNotificationRenderer | None = None,
+    ) -> Notification | None:
+        """Persist one deduplicated notification from domain facts and evidence."""
+        rendered = (renderer or BoundedNotificationRenderer()).render(bundle)
+        payload = bundle.payload() | {"rendered_by": rendered.rendered_by}
+        return await self.create_once(
+            NotificationCreate(
+                user_id=user_id,
+                notification_type=bundle.notification_type,
+                title=rendered.title,
+                content=rendered.content,
+                payload=payload,
+            ),
+            event=bundle.event,
+            entity_key=bundle.entity_key,
+            entity_id=bundle.entity_id,
+        )
 
     async def mark_as_read(
         self,

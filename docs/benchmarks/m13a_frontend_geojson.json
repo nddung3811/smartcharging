@@ -1,0 +1,45 @@
+{
+  "benchmark_version": "m13a-frontend-geojson-v1",
+  "runtime": "vitest/jsdom; production build is validated separately",
+  "iterations": 7,
+  "heap_before_bytes": 30124584,
+  "heap_after_bytes": 81020232,
+  "dom_marker_construction_sites": 2,
+  "clustered_geojson": true,
+  "results": {
+    "5850": {
+      "create": {
+        "p50_ms": 1.259,
+        "p95_ms": 6.285,
+        "max_ms": 6.285,
+        "feature_count": 5850,
+        "geojson_bytes": 1335699
+      },
+      "update": {
+        "p50_ms": 0.972,
+        "p95_ms": 2.021,
+        "max_ms": 2.021,
+        "feature_count": 5850,
+        "geojson_bytes": 1335696
+      },
+      "initial_viewport_payload_bytes": 29675
+    },
+    "19181": {
+      "create": {
+        "p50_ms": 5.543,
+        "p95_ms": 14.264,
+        "max_ms": 14.264,
+        "feature_count": 19181,
+        "geojson_bytes": 4414976
+      },
+      "update": {
+        "p50_ms": 6.795,
+        "p95_ms": 12.953,
+        "max_ms": 12.953,
+        "feature_count": 19181,
+        "geojson_bytes": 4414973
+      },
+      "initial_viewport_payload_bytes": 29675
+    }
+  }
+}

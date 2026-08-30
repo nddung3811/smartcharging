@@ -5,7 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from src.db.models.charger import ConnectorStatus, ConnectorType
+from src.core.connectors import ConnectorType
+from src.db.models.charger import ConnectorStatus
 from src.db.models.station import StationStatus
 from src.schemas.catalog import ChargerTypeResponse
 from src.schemas.common import ORMModel
@@ -83,3 +84,4 @@ class NearbyStationResponse(StationResponse):
     route_distance_km: Decimal | None = None
     route_duration_minutes: Decimal | None = None
     route_source: str | None = None
+    route_reason_code: str | None = None

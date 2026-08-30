@@ -105,7 +105,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .map-legend { position: absolute; z-index: 5; left: 14px; bottom: 14px; display: flex; gap: 13px; flex-wrap: wrap; padding: 9px 12px; border: 1px solid #dde4df; border-radius: 9px; background: rgba(255,255,255,.94); color: #536158; font-size: 11px; box-shadow: 0 4px 14px rgba(28,45,35,.10); }
 .map-legend span { display: flex; align-items: center; gap: 6px; }
 .legend-dot { width: 9px; height: 9px; border-radius: 50%; background: #1769e8; }
-.legend-dot.full { background: #f2a900; }
+.legend-dot.full { background: #c8f55a; }
 .legend-ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #1769e8; }
 .mapbox-station-marker { position: relative; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; appearance: none; cursor: pointer; }
 .mapbox-station-marker.selected,
@@ -158,6 +158,26 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .recommendation-sticky-footer { padding-top: 10px; }
 .recommendation-sticky-header > p { margin: 3px 0 7px; font-size: 10px; line-height: 1.25; }
 .sheet-drag-handle { display: none; }
+.request-form-toggle { position: absolute; z-index: 24; top: 18px; left: 18px; border: 0; border-radius: 12px; padding: 11px 15px; color: #fff; background: var(--lime); box-shadow: var(--shadow); font-weight: 700; cursor: pointer; }
+.request-form-backdrop { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12,31,22,.34); }
+.request-form-dialog { width: min(560px,100%); max-height: min(860px,calc(100vh - 40px)); overflow-y: auto; border-radius: 22px; padding: 22px; background: #fff; box-shadow: var(--shadow); }
+.request-form-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 12px; }
+.request-form-dialog h2 { margin: 3px 0 0; }
+.request-form-dialog form, .request-form-dialog label, .request-form-dialog fieldset { display: grid; gap: 7px; }
+.request-form-dialog form { gap: 14px; }
+.request-form-vehicle-state { display: grid; gap: 10px; margin: 18px 0 4px; padding: 18px; border: 1px dashed #b7c8bd; border-radius: 14px; background: #f6faf7; color: #405148; }
+.request-form-vehicle-state h3, .request-form-vehicle-state p { margin: 0; }
+.request-form-vehicle-state small { color: #718078; }
+.request-form-vehicle-error { border-style: solid; border-color: #efb1ab; background: #fff7f6; }
+.request-form-dialog .form-actions { position: sticky; bottom: -22px; z-index: 1; margin: 0 -22px -22px; padding: 14px 22px 22px; background: linear-gradient(to bottom,rgba(255,255,255,.86),#fff 38%); }
+.request-form-dialog label { color: var(--muted); font-size: 13px; font-weight: 600; }
+.request-form-dialog input, .request-form-dialog select { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; color: var(--ink); background: #fff; font: inherit; }
+.request-form-dialog fieldset { margin: 0; border: 1px solid var(--line); border-radius: 14px; padding: 13px; }
+.request-form-dialog legend { padding: 0 5px; color: var(--ink); font-weight: 700; }
+.request-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.address-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 9px; }
+.address-candidate { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 10px; padding: 10px; background: var(--mint); }
+.location-confirmed, .request-durable-state { margin: 0; color: var(--lime-2); font-size: 13px; }
 .map-nearby-toggle { justify-self: end; padding: 10px 13px; border: 1px solid #d7e1da; border-radius: 10px; background: rgba(255,255,255,.96); color: #17623d; font-size: 12px; font-weight: 700; }
 .map-popup-close { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #eef2ef; color: #536158; font-size: 18px; line-height: 1; }
 .proposal-heading { display: flex; justify-content: space-between; color: #17623d; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
@@ -452,6 +472,11 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } }
 
 @media (max-width: 860px) {
+  .request-form-toggle { top: 70px; left: 12px; padding: 10px 12px; }
+  .request-form-backdrop { align-items: end; padding: 0; }
+  .request-form-dialog { width: 100%; max-height: 88vh; border-radius: 22px 22px 0 0; padding: 18px; overscroll-behavior: contain; }
+  .request-form-dialog .form-actions { bottom: -18px; margin: 0 -18px -18px; padding: 14px 18px calc(18px + env(safe-area-inset-bottom)); }
+  .address-row { grid-template-columns: 1fr; }
   .app-shell { display: block; padding-bottom: 72px; }
   .sidebar { display: none; }
   .sidebar-collapse-button { display: none; }
@@ -514,6 +539,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 }
 
 @media (max-width: 560px) {
+  .request-form-grid { grid-template-columns: 1fr 1fr; }
   .page-header { align-items: flex-start; }
   .resident-map-header h1 { font-size: 28px; }
   .resident-map-canvas .mapbox-map { min-height: 50dvh; height: 50dvh; }

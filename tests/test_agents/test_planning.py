@@ -621,7 +621,11 @@ async def test_pending_soc_pair_returns_safe_answer_after_planner_provider_failu
 
 
 @pytest.mark.asyncio
-async def test_pending_charging_follow_up_repairs_mismatched_capability() -> None:
+async def test_pending_charging_follow_up_repairs_mismatched_capability(
+    monkeypatch,
+) -> None:
+    fixed_now = datetime.fromisoformat("2026-08-29T10:00:00+07:00")
+    monkeypatch.setattr("src.agents.planning.local_now", lambda: fixed_now)
     llm = _ScriptedPlanner(
         [
             {

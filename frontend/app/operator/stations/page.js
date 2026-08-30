@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api/domain";
 import { MapPicker } from "@/components/MapPicker";
 import { LoadingBlock } from "@/components/AsyncState";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useStationDiscovery } from "@/features/stations/useStationDiscovery";
 import { formatNumber } from "@/lib/format";
 
 const empty = {
@@ -27,8 +28,18 @@ const stationForm = (station) => ({
 });
 
 export default function StationsPage() {
-  const [stations, setStations] = useState(null);
+  const {
+    stations,
+    loading: discoveryLoading,
+    error: discoveryError,
+    hasMore: discoveryHasMore,
+    requestViewport,
+    loadDetail,
+    mergeStations,
+    removeStation,
+  } = useStationDiscovery();
   const [types, setTypes] = useState(null);
+  const [summary, setSummary] = useState(null);
   const [form, setForm] = useState(empty);
   const [mix, setMix] = useState({});
   const [show, setShow] = useState(false);
@@ -38,22 +49,21 @@ export default function StationsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      const [stationData, typeData] = await Promise.all([
-        api.stations(false),
-        api.chargerTypes(),
-      ]);
-      setStations(stationData);
-      setTypes(typeData);
-    } catch (loadError) {
-      setError(loadError.message);
-    }
-  }, []);
-
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+    Promise.all([api.chargerTypes(), api.stationDiscoverySummary()])
+      .then(([typeData, summaryData]) => {
+        if (cancelled) return;
+        setTypes(typeData);
+        setSummary(summaryData);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setError(loadError.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const totals = useMemo(
     () =>
@@ -71,13 +81,19 @@ export default function StationsPage() {
     [mix, types],
   );
 
-  function openStation(station) {
-    setSelected(station);
-    setEditForm(stationForm(station));
+  async function openStation(station) {
     setError("");
-    requestAnimationFrame(() =>
-      document.getElementById("station-detail")?.scrollIntoView({ behavior: "smooth" }),
-    );
+    try {
+      const detail = await loadDetail(station);
+      if (!detail) return;
+      setSelected(detail);
+      setEditForm(stationForm(detail));
+      requestAnimationFrame(() =>
+        document.getElementById("station-detail")?.scrollIntoView({ behavior: "smooth" }),
+      );
+    } catch (loadError) {
+      setError(loadError.message);
+    }
   }
 
   function locateNewStation() {
@@ -104,7 +120,7 @@ export default function StationsPage() {
     setBusy(true);
     setError("");
     try {
-      await api.createStation({
+      const created = await api.createStation({
         ...form,
         idempotency_key: crypto.randomUUID(),
         charger_mix: types.map((type) => ({
@@ -115,7 +131,11 @@ export default function StationsPage() {
       setForm(empty);
       setMix({});
       setShow(false);
-      await load();
+      mergeStations([created]);
+      setSummary((current) => current ? {
+        ...current,
+        operational_projection_count: current.operational_projection_count + 1,
+      } : current);
     } catch (submitError) {
       setError(submitError.message);
     } finally {
@@ -129,9 +149,7 @@ export default function StationsPage() {
     setError("");
     try {
       const updated = await api.updateStation(selected.id, editForm);
-      setStations((current) =>
-        current.map((station) => (station.id === updated.id ? updated : station)),
-      );
+      mergeStations([updated]);
       setSelected(updated);
       setEditForm(stationForm(updated));
     } catch (saveError) {
@@ -147,9 +165,9 @@ export default function StationsPage() {
     setError("");
     try {
       await api.deleteStation(selected.id);
+      removeStation(selected.id);
       setSelected(null);
       setEditForm(null);
-      await load();
     } catch (deleteError) {
       setError(deleteError.message);
     } finally {
@@ -157,7 +175,9 @@ export default function StationsPage() {
     }
   }
 
-  if (!stations || !types) return <LoadingBlock />;
+  if (!types) return <LoadingBlock />;
+
+  const selectedIsOperational = Boolean(selected && !selected.discovery_id);
 
   return (
     <>
@@ -172,12 +192,19 @@ export default function StationsPage() {
         </button>
       </header>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {(error || discoveryError) && <div className="alert alert-error">{error || discoveryError.message}</div>}
+      <div className="station-network-summary" role="status">
+        {summary ? `${summary.total} trạm trong mạng` : "Đang tải thống kê mạng…"}
+        {discoveryLoading ? " · đang tải vùng bản đồ" : ""}
+        {discoveryHasMore ? " · dữ liệu vùng đang rút gọn, phóng to để xem đủ trạm" : ""}
+      </div>
 
       <MapPicker
         latitude={show ? form.latitude : null}
         longitude={show ? form.longitude : null}
         stations={stations}
+        onViewportChange={requestViewport}
+        isTruncated={discoveryHasMore}
         editable={show}
         onStationSelect={openStation}
         onChange={({ lat, lon }) =>
@@ -276,7 +303,7 @@ export default function StationsPage() {
             latitude={editForm.latitude}
             longitude={editForm.longitude}
             stations={stations}
-            editable
+            editable={selectedIsOperational}
             onChange={({ lat, lon }) =>
               setEditForm((current) => ({
                 ...current,
@@ -286,13 +313,19 @@ export default function StationsPage() {
             }
           />
 
+          {!selectedIsOperational && (
+            <div className="alert">
+              Trạm này mới có dữ liệu khám phá; cần được cấp phát vận hành trước khi chỉnh sửa.
+            </div>
+          )}
+
           <form onSubmit={saveStation}>
             <div className="form-grid">
               <Field label="Tên trạm">
-                <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required />
+                <input disabled={!selectedIsOperational} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required />
               </Field>
               <Field label="Trạng thái">
-                <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+                <select disabled={!selectedIsOperational} value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
                   <option value="draft">Bản nháp</option>
                   <option value="active">Hoạt động</option>
                   <option value="busy">Bận</option>
@@ -301,16 +334,16 @@ export default function StationsPage() {
                 </select>
               </Field>
               <Field label="Địa chỉ">
-                <input value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} />
+                <input disabled={!selectedIsOperational} value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} />
               </Field>
               <Field label="Tọa độ">
                 <input readOnly value={`${editForm.latitude}, ${editForm.longitude}`} />
               </Field>
             </div>
             <div className="form-actions">
-              <button type="button" className="button button-danger" disabled={busy || saving} onClick={deleteStation}>{busy ? "Đang xóa…" : "Xóa trạm"}</button>
-              <button type="button" className="button button-quiet" onClick={() => setEditForm(stationForm(selected))}>Hoàn tác</button>
-              <button className="button button-primary" disabled={saving}>
+              <button type="button" className="button button-danger" disabled={!selectedIsOperational || busy || saving} onClick={deleteStation}>{busy ? "Đang xóa…" : "Xóa trạm"}</button>
+              <button type="button" className="button button-quiet" disabled={!selectedIsOperational} onClick={() => setEditForm(stationForm(selected))}>Hoàn tác</button>
+              <button className="button button-primary" disabled={!selectedIsOperational || saving}>
                 {saving ? "Đang lưu…" : "Lưu thay đổi"}
               </button>
             </div>

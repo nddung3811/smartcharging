@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.db.models.charger import ChargerStatus
-from src.db.models.charger_telemetry import ChargerTelemetry
+from src.db.models.charger_telemetry import ChargerTelemetry, TelemetryProcessingStatus
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.grid import GridTelemetry
@@ -24,10 +24,10 @@ from src.repositories.telemetry import (
 from src.schemas.charger_telemetry import ChargerTelemetryCreate
 from src.schemas.charging_session import SessionTickRequest
 from src.schemas.grid import GridTelemetryCreate
-from src.schemas.notification import NotificationCreate
-from src.services.base import BusinessRuleError, ResourceNotFoundError, transaction
+from src.services.base import BusinessRuleError, ConflictError, ResourceNotFoundError, transaction
 from src.services.charging_session import ChargingSessionService
 from src.services.notification import NotificationService
+from src.services.notification_rendering import NotificationFactBundle
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +47,19 @@ class TelemetryService:
         payload: ChargerTelemetryCreate,
     ) -> ChargerTelemetry:
         async with transaction(self.session):
-            charger = await self.chargers.get_by_id(payload.charger_id)
+            charger = await self.chargers.get_for_update(payload.charger_id)
             if charger is None:
                 raise ResourceNotFoundError("Charger not found")
-            if payload.power_kw is not None and payload.power_kw > charger.max_power_kw:
-                raise BusinessRuleError("Telemetry power exceeds charger limit")
+            replay = await self.charger_telemetry.get_by_source_event(
+                payload.source, payload.source_event_id
+            )
+            if replay is not None:
+                if replay.charger_id != payload.charger_id:
+                    raise ConflictError(
+                        "Telemetry event identity belongs to another charger",
+                        detail_code="telemetry_event_identity_conflict",
+                    )
+                return replay
             charging_session = None
             if payload.charging_session_id:
                 charging_session = await self.sessions.get_by_id(
@@ -64,20 +72,67 @@ class TelemetryService:
                 if payload.connector_id and charging_session.connector_id != payload.connector_id:
                     raise BusinessRuleError("Session does not belong to connector")
             telemetry = await self.charger_telemetry.create(payload.model_dump())
+            if payload.power_kw is not None and payload.power_kw > charger.max_power_kw:
+                return await self._finish_observation(
+                    telemetry,
+                    TelemetryProcessingStatus.REJECTED_POWER_LIMIT,
+                    "power_exceeds_charger_limit",
+                )
             status = charger.status
             if payload.status:
                 try:
                     status = ChargerStatus(payload.status)
                 except ValueError:
-                    pass
+                    return await self._finish_observation(
+                        telemetry,
+                        TelemetryProcessingStatus.REJECTED_INVALID_STATUS,
+                        "unknown_charger_status",
+                    )
+            state_times = [charger.last_seen_at]
+            if charging_session is not None:
+                state_times.append(charging_session.last_meter_at)
+            latest_state_time = max((item for item in state_times if item is not None), default=None)
+            if latest_state_time is not None and payload.occurred_at <= latest_state_time:
+                return await self._finish_observation(
+                    telemetry,
+                    TelemetryProcessingStatus.IGNORED_OUT_OF_ORDER,
+                    "event_time_not_newer_than_current_state",
+                )
+            if charging_session is not None and charging_session.status == ChargingSessionStatus.CHARGING:
+                if (
+                    payload.energy_kwh is not None
+                    and charging_session.last_meter_value_kwh is not None
+                    and payload.energy_kwh < charging_session.last_meter_value_kwh
+                ):
+                    return await self._finish_observation(
+                        telemetry,
+                        TelemetryProcessingStatus.REJECTED_METER_REGRESSION,
+                        "session_meter_value_decreased",
+                    )
+                if (
+                    charging_session.last_meter_at is not None
+                    and (payload.occurred_at - charging_session.last_meter_at).total_seconds() > 300
+                ):
+                    return await self._finish_observation(
+                        telemetry,
+                        TelemetryProcessingStatus.REJECTED_TELEMETRY_GAP,
+                        "session_meter_gap_exceeds_300_seconds",
+                    )
+            current_power = (
+                Decimal("0")
+                if status is ChargerStatus.FAULTED
+                else payload.power_kw
+                if payload.power_kw is not None
+                else charger.current_power_kw
+            )
             await self.chargers.update_operational_status(
                 charger,
                 status=status,
-                current_power_kw=payload.power_kw or 0,
-                last_seen_at=payload.measured_at,
+                current_power_kw=current_power,
+                last_seen_at=payload.occurred_at,
             )
             if status is ChargerStatus.FAULTED:
-                await self._recover_from_charger_fault(charger.id, payload.measured_at)
+                await self._recover_from_charger_fault(charger.id, payload.occurred_at)
             if (
                 charging_session is not None
                 and charging_session.status == ChargingSessionStatus.CHARGING
@@ -85,13 +140,27 @@ class TelemetryService:
                 await ChargingSessionService(self.session).tick(
                     payload.charging_session_id,
                     SessionTickRequest(
-                        measured_at=payload.measured_at,
+                        measured_at=payload.occurred_at,
                         power_kw=payload.power_kw,
                         meter_energy_kwh=payload.energy_kwh,
                         measured_soc=payload.soc,
                     ),
                 )
-            return telemetry
+            return await self._finish_observation(
+                telemetry,
+                TelemetryProcessingStatus.APPLIED,
+            )
+
+    async def _finish_observation(
+        self,
+        telemetry: ChargerTelemetry,
+        status: TelemetryProcessingStatus,
+        reason: str | None = None,
+    ) -> ChargerTelemetry:
+        return await self.charger_telemetry.update(
+            telemetry,
+            {"processing_status": status.value, "processing_reason": reason},
+        )
 
     async def _recover_from_charger_fault(
         self, charger_id: uuid.UUID, occurred_at: datetime
@@ -185,28 +254,29 @@ class TelemetryService:
             if offer_payload
             else "Trụ đang sạc gặp sự cố. Chưa thể xác minh trạm thay thế; hệ thống sẽ giữ yêu cầu ở trạng thái chờ."
         )
-        await NotificationService(self.session).create_once(
-            NotificationCreate(
-                user_id=actor.id,
+        await NotificationService(self.session).create_from_facts(
+            user_id=actor.id,
+            bundle=NotificationFactBundle(
+                event="verified_charger_fault_reroute",
+                entity_key="charging_session_id",
+                entity_id=str(active.id),
                 notification_type=NotificationType.CHARGER_FAULT,
                 title="Cần chuyển trạm sạc",
-                content=content,
-                payload={
-                    "event": "verified_charger_fault_reroute",
-                    "charging_session_id": str(active.id),
+                fallback_content=content,
+                facts={
+                    "decision_verdict": decision_verdict,
+                    "decision_reason": decision_reason,
+                    "verified_offer_count": len(offer_payload),
+                },
+                evidence={
                     "charging_request_id": str(request.id),
                     "faulted_charger_id": str(charger_id),
                     "occurred_at": occurred_at.isoformat(),
-                    "decision_verdict": decision_verdict,
-                    "decision_reason": decision_reason,
                     "requires_fresh_acceptance": True,
                     "authority": "telemetry_and_verified_m3_m4",
                     "verified_offers": offer_payload,
                 },
             ),
-            event="verified_charger_fault_reroute",
-            entity_key="charging_session_id",
-            entity_id=str(active.id),
         )
 
     async def ingest_grid(self, payload: GridTelemetryCreate) -> GridTelemetry:

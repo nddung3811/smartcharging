@@ -53,6 +53,7 @@ class ChargingScheduleService:
                 ChargingScheduleStatus.PROPOSED,
                 ChargingScheduleStatus.CONFIRMED,
                 ChargingScheduleStatus.ACTIVE,
+                ChargingScheduleStatus.CANCELLED,
             ]
         )
 

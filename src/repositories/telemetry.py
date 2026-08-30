@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.charger_telemetry import ChargerTelemetry
+from src.db.models.charger_telemetry import ChargerTelemetry, TelemetryProcessingStatus
 from src.db.models.grid import GridTelemetry
 from src.repositories.base import BaseRepository
 
@@ -19,11 +19,26 @@ class ChargerTelemetryRepository(BaseRepository[ChargerTelemetry]):
     ) -> ChargerTelemetry | None:
         statement = (
             select(ChargerTelemetry)
-            .where(ChargerTelemetry.charger_id == charger_id)
-            .order_by(ChargerTelemetry.measured_at.desc())
+            .where(
+                ChargerTelemetry.charger_id == charger_id,
+                ChargerTelemetry.processing_status.in_(
+                    (TelemetryProcessingStatus.APPLIED, TelemetryProcessingStatus.APPLIED_LEGACY)
+                ),
+            )
+            .order_by(ChargerTelemetry.occurred_at.desc(), ChargerTelemetry.id.desc())
             .limit(1)
         )
         return await self.session.scalar(statement)
+
+    async def get_by_source_event(
+        self, source: str, source_event_id: str
+    ) -> ChargerTelemetry | None:
+        return await self.session.scalar(
+            select(ChargerTelemetry).where(
+                ChargerTelemetry.source == source,
+                ChargerTelemetry.source_event_id == source_event_id,
+            )
+        )
 
     async def list_for_charger_in_range(
         self,
@@ -37,10 +52,10 @@ class ChargerTelemetryRepository(BaseRepository[ChargerTelemetry]):
             select(ChargerTelemetry)
             .where(
                 ChargerTelemetry.charger_id == charger_id,
-                ChargerTelemetry.measured_at >= start_time,
-                ChargerTelemetry.measured_at < end_time,
+                ChargerTelemetry.occurred_at >= start_time,
+                ChargerTelemetry.occurred_at < end_time,
             )
-            .order_by(ChargerTelemetry.measured_at)
+            .order_by(ChargerTelemetry.occurred_at, ChargerTelemetry.received_at, ChargerTelemetry.id)
             .limit(limit)
         )
         result = await self.session.scalars(statement)

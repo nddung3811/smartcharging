@@ -51,6 +51,30 @@ def test_candidate_is_served_with_normalized_canonical_slices() -> None:
     ) == pytest.approx(10.0)
 
 
+def test_type_2_demo_capability_is_verified_without_ccs2_mapping() -> None:
+    station = Station(
+        "demo-ac",
+        22.0,
+        [Charger("ac-1", ConnectorType.TYPE_2, 11.0)],
+    )
+    candidate = CandidateRequest(
+        "candidate-ac",
+        "demo-ac",
+        ConnectorType.TYPE_2,
+        0,
+        60,
+        5.0,
+        11.0,
+    )
+
+    result = optimize_station(StationOptimizationInput(0, 60, 15, station, (), candidate))
+
+    assert result.status is OptimizationStatus.OPTIMAL
+    assert result.candidate_served is True
+    assert result.verification_status.value == "PASS"
+    assert station.chargers[0].connector_type is ConnectorType.TYPE_2
+
+
 def test_protected_sessions_share_site_cap() -> None:
     sessions = (
         FlexibleSession("a", "station-a", ConnectorType.CCS2, 0, 60, None, 50.0, 60.0, SessionPhase.WAITING, None),

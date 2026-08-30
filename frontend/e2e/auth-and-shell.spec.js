@@ -10,9 +10,13 @@ test("login surfaces a backend error without leaving the page", async ({ page })
   );
   await page.goto("/login");
   await page.getByLabel("Email").fill("resident@example.com");
-  await page.getByLabel("Mật khẩu").fill("wrong-password");
+  const password = page.getByLabel("Mật khẩu", { exact: true });
+  await expect(password).toHaveCount(1);
+  await password.fill("wrong-password");
   await page.getByRole("button", { name: /Đăng nhập/ }).click();
-  await expect(page.getByRole("alert")).toContainText("Email hoặc mật khẩu không đúng");
+  await expect(page.locator(".alert-error[role='alert']")).toContainText(
+    "Email hoặc mật khẩu không đúng",
+  );
   await expect(page).toHaveURL(/\/login$/);
 });
 

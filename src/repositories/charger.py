@@ -16,6 +16,11 @@ class ChargerRepository(BaseRepository[Charger]):
         statement = select(Charger).where(Charger.code == code.strip().upper())
         return await self.session.scalar(statement)
 
+    async def get_for_update(self, charger_id) -> Charger | None:
+        return await self.session.scalar(
+            select(Charger).where(Charger.id == charger_id).with_for_update()
+        )
+
     async def list_available(self) -> list[Charger]:
         statement = select(Charger).where(
             Charger.status == ChargerStatus.AVAILABLE,

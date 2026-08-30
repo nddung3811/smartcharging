@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     mapbox_api_key: SecretStr = Field(validation_alias="MAPBOX_API_KEY")
     mapbox_api_base_url: str = "https://api.mapbox.com"
     routing_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    routing_candidate_limit: int = Field(default=24, ge=1, le=24)
 
     overload_trigger_ratio: float = Field(default=0.90, gt=0, le=1.5)
     overload_safe_ratio: float = Field(default=0.85, gt=0, le=1.0)
@@ -52,10 +53,16 @@ class Settings(BaseSettings):
     overload_min_power_kw: float = Field(default=10, gt=0, le=100)
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
+    reservation_hold_minutes: int = Field(default=15, ge=1, le=120)
+    hold_expiring_reminder_minutes: int = Field(default=5, ge=1, le=60)
     proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
     verified_top_k: int = Field(default=3, ge=1, le=10)
     verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)
     verified_candidate_station_limit: int = Field(default=5, ge=1, le=24)
+    demo_capability_profile_version: str = Field(default="p036-demo-capability-v1", min_length=1)
+    demo_ac_charger_type_code: str = Field(default="VF_AC_11_2", min_length=1)
+    demo_dc_charger_type_code: str = Field(default="VF_DC_60_2", min_length=1)
+    demo_missing_power_charger_type_code: str = Field(default="VF_AC_11_2", min_length=1)
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-secret")

@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LoadingBlock } from "@/components/AsyncState";
 import { VehicleCarousel } from "@/components/VehicleCarousel";
 import { api } from "@/lib/api/domain";
@@ -11,6 +12,9 @@ import { vehicleImage } from "@/lib/vehicle-image";
 const emptyForm = { vehicle_model_id: "", license_plate: "" };
 
 export default function VehiclesPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const startedReturnFlow = useRef(false);
   const [items, setItems] = useState(null);
   const [models, setModels] = useState(null);
   const [form, setForm] = useState(emptyForm);
@@ -33,6 +37,14 @@ export default function VehiclesPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (startedReturnFlow.current || searchParams.get("return_to") !== "charging-request" || !models?.length) return;
+    startedReturnFlow.current = true;
+    setEditing("");
+    setForm({ ...emptyForm, vehicle_model_id: models[0].id });
+    setShow(true);
+  }, [models, searchParams]);
 
   function startAdding() {
     setEditing("");
@@ -65,10 +77,16 @@ export default function VehiclesPage() {
       if (editing) {
         await api.updateVehicle(editing, { ...personal, is_active: form.is_active });
       } else {
-        await api.createVehicle({
+        const created = await api.createVehicle({
           ...personal,
           vehicle_model_id: form.vehicle_model_id,
         });
+        if (searchParams.get("return_to") === "charging-request") {
+          localStorage.setItem("smartcharging:selected-vehicle", created.id);
+          localStorage.setItem("smartcharging:resume-charging-request-form", "1");
+          router.push("/dashboard");
+          return;
+        }
       }
       cancel();
       await load();
