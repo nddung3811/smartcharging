@@ -54,7 +54,15 @@ class Settings(BaseSettings):
     overload_approval_reminder_minutes: int = Field(default=10, ge=1, le=120)
     schedule_reminder_minutes: int = Field(default=15, ge=1, le=180)
     reservation_hold_minutes: int = Field(default=15, ge=1, le=120)
-    hold_expiring_reminder_minutes: int = Field(default=5, ge=1, le=60)
+    reservation_buffer_ratio: float = Field(default=0.20, gt=0, le=1)
+    reservation_buffer_min_minutes: int = Field(default=10, ge=1, le=60)
+    reservation_buffer_max_minutes: int = Field(default=20, ge=1, le=120)
+    hold_expiring_reminder_minutes: int = Field(default=10, ge=1, le=60)
+    full_charge_reminder_minutes: int = Field(default=10, ge=1, le=60)
+    reservation_extension_fee_vnd_per_minute: int = Field(
+        default=1000, ge=0, le=100000
+    )
+    reservation_extension_max_total_minutes: int = Field(default=30, ge=1, le=120)
     proposal_ttl_seconds: int = Field(default=180, ge=30, le=3600)
     verified_top_k: int = Field(default=3, ge=1, le=10)
     verified_solve_limit_seconds: float = Field(default=8.0, gt=0, le=60)

@@ -8,12 +8,16 @@ import {
   normalizeDiscoveryStation,
 } from "@/lib/station-discovery";
 
+const VIEWPORT_CACHE_TTL_MS = 30_000;
+let viewportCache = null;
+
 export function useStationDiscovery() {
-  const [viewportStations, setViewportStations] = useState([]);
+  const cachedViewport = process.env.NODE_ENV === "test" ? null : viewportCache;
+  const [viewportStations, setViewportStations] = useState(() => cachedViewport?.stations || []);
   const [details, setDetails] = useState({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedViewport);
   const [error, setError] = useState(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [hasMore, setHasMore] = useState(() => cachedViewport?.hasMore || false);
   const coordinatorRef = useRef(null);
   const detailControllerRef = useRef(null);
   const detailGenerationRef = useRef(0);
@@ -24,8 +28,15 @@ export function useStationDiscovery() {
         { ...viewport, limit: DISCOVERY_PAGE_LIMIT },
         { signal },
       ),
-      onData: (page) => {
-        setViewportStations(page.items.map(normalizeDiscoveryStation));
+      onData: (page, viewport) => {
+        const normalized = page.items.map(normalizeDiscoveryStation);
+        viewportCache = {
+          viewportKey: viewport?.bbox,
+          stations: normalized,
+          hasMore: page.has_more,
+          cachedAt: Date.now(),
+        };
+        setViewportStations(normalized);
         setHasMore(page.has_more);
         setLoading(false);
         setError(null);
@@ -43,6 +54,11 @@ export function useStationDiscovery() {
 
   const requestViewport = useCallback((viewport) => {
     if (!viewport?.bbox) return;
+    if (
+      process.env.NODE_ENV !== "test"
+      && viewportCache?.viewportKey === viewport.bbox
+      && Date.now() - viewportCache.cachedAt < VIEWPORT_CACHE_TTL_MS
+    ) return;
     setLoading(true);
     setError(null);
     coordinatorRef.current?.schedule(viewport);

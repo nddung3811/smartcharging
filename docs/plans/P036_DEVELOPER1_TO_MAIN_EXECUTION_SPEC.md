@@ -1235,6 +1235,14 @@ Mỗi lượt làm việc thêm một mục mới ở cuối, không viết đè
 - Regression: backend geocoding `4 passed`; frontend focused `7 passed`, full Vitest `35 passed`; Playwright quick-fix desktop/mobile `4 passed`; ESLint source/test/e2e pass; Next production build flag false và true đều pass; Ruff changed backend scope và `git diff --check` pass.
 - Không đọc/in secret hoặc `.env`; no-result/provider failure đều có thông báo tiếng Việt và không fabricate data. W-052 RESOLVED.
 
+### 2026-08-30 — Post-M15 reservation/notification hardening (COMPLETED)
+
+- Sửa root cause notification lặp mỗi scheduler tick: fact payload nay lưu canonical entity key/id ở top-level; repository vẫn nhận legacy ID trong `evidence`, còn frontend gom các bản cũ theo `event + entity`. Reminder đến trạm loại trừ session đã check-in.
+- Thêm notification deduplicated `charging_started` khi cấp điện thật, `battery_full_soon` khi ETA đầy pin còn tối đa 10 phút; giữ nguyên `target_soc_reached` và `battery_full` hiện hữu.
+- Lịch mới dùng travel ETA đã verified và buffer động bằng 20% thời gian di chuyển, bounded 10–20 phút. Driver thấy ETA, buffer, arrival deadline và hold deadline; cảnh báo hủy mặc định trước 10 phút.
+- Thêm quote/accept gia hạn giữ chỗ: policy demo cấu hình mặc định 1.000 VND/phút, tổng tối đa 30 phút; chỉ dùng trước expiry và trước check-in. Acceptance có idempotency, lock, audit trong schedule facts và ghi `fee_commitment_recorded`; không tuyên bố thanh toán thật khi chưa có payment gateway.
+- Gate: backend full `704 passed, 9 skipped, 1 warning`; frontend Vitest `36 passed`; scoped ESLint, Next production build, Ruff `src/tests` và `git diff --check` pass. Không migration hoặc AWS mutation trong scope này.
+
 ---
 
 ## 13. Hướng dẫn khôi phục context

@@ -129,7 +129,7 @@ describe("station discovery viewport flow", () => {
     unmount();
   });
 
-  it("builds clustered GeoJSON data without creating one DOM marker per station", () => {
+  it("keeps viewport discovery data while rendering each returned station as an icon marker", () => {
     const stations = Array.from({ length: 19_181 }, (_, index) => ({
       id: `station-${index}`,
       name: `Station ${index}`,
@@ -148,9 +148,18 @@ describe("station discovery viewport flow", () => {
     expect(collection.features).toHaveLength(19_181);
     expect(collection.features[7].properties.selected).toBe(true);
     expect(collection.features[9].properties.highlighted).toBe(true);
-    expect(mapSource).toContain("cluster: true");
-    expect(mapSource.match(/new mapboxgl\.Marker/g)).toHaveLength(2);
-    expect(mapSource).not.toContain("stations.map((station) => new mapboxgl.Marker");
+    expect(mapSource).not.toContain("cluster: true");
+    expect(mapSource).toContain("mapbox-station-marker");
+    expect(mapSource).toContain("/map-markers/${markerColor}");
+    expect(mapSource.match(/new mapboxgl\.Marker/g)).toHaveLength(3);
+    expect(mapSource).toContain("onViewportChangeRef.current?.(viewportBounds(map.getBounds()))");
+    expect(mapSource).toContain("cameraStorageKey");
+    expect(mapSource).toContain("Hoàng Sa");
+    expect(mapSource).toContain("Trường Sa");
+    expect(mapSource).toContain("maximumAge: 0");
+    expect(mapSource).toContain("fitCurrentLocation(mapRef.current, knownLocation.lat, knownLocation.lon)");
+    expect(mapSource).not.toContain("NavigationControl");
+    expect(mapSource).not.toContain("Dùng vị trí của bạn để");
   });
 
   it("hides partial cluster counts when a viewport response is truncated", () => {

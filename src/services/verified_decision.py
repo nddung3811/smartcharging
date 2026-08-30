@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import math
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -84,6 +85,18 @@ from src.verified_decision_agent.recommendation_flow import (
     RecommendationOutcomeKind,
     RecommendationTurnInput,
 )
+
+
+def reservation_arrival_buffer_minutes(route_duration_minutes: Decimal) -> int:
+    """Return a bounded traffic/check-in buffer derived from verified travel time."""
+
+    calculated = math.ceil(
+        float(route_duration_minutes) * settings.reservation_buffer_ratio
+    )
+    return max(
+        settings.reservation_buffer_min_minutes,
+        min(settings.reservation_buffer_max_minutes, calculated),
+    )
 
 
 class _DatabaseGroundingProvider:
@@ -821,6 +834,9 @@ class VerifiedDecisionService:
             await self.schedules.update_status(latest, ChargingScheduleStatus.SUPERSEDED)
         route = bundle.routes[str(offer.station_id)]
         arrival_due_at = offer.arrival_at
+        arrival_buffer_minutes = reservation_arrival_buffer_minutes(
+            route.duration_minutes
+        )
         schedule = await self.schedules.create(
             {
                 "request_id": request.id,
@@ -835,7 +851,7 @@ class VerifiedDecisionService:
                 "planned_end_time": _from_minute(max(item.end_minute for item in slices)),
                 "arrival_due_at": arrival_due_at,
                 "hold_until": arrival_due_at
-                + timedelta(minutes=settings.reservation_hold_minutes),
+                + timedelta(minutes=arrival_buffer_minutes),
                 "expected_energy_kwh": (
                     offer.verified_energy_kwh or request.required_energy_kwh
                 ),
@@ -850,6 +866,7 @@ class VerifiedDecisionService:
                     "source_version": action.source_sequence_or_version,
                     "allocation_fingerprint": action.exact_verified_allocation.fingerprint,
                     "routing_source": route.source,
+                    "arrival_buffer_minutes": arrival_buffer_minutes,
                     "solver": offer.solver_payload,
                     "economics": offer.economics,
                     "is_partial_fulfillment": offer.is_partial_fulfillment,
