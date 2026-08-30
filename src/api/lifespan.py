@@ -52,6 +52,8 @@ async def _scheduled_session_worker(graph, llm) -> None:
                 await schedule_service.expire_proposals(moment)
                 await schedule_service.expire_orphaned_requests(moment)
                 await service.expire_missed_confirmed_schedules(moment)
+                # Due execution is allowed only after an explicit physical
+                # check-in; the repository excludes un-plugged waiting rows.
                 await service.activate_due_scheduled_sessions(moment)
                 sessions = await service.sessions.list_by_statuses(
                     [ChargingSessionStatus.CHARGING]

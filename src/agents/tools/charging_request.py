@@ -70,9 +70,13 @@ async def create_charging_request(
             payload,
             idempotency_key=idempotency_key,
         )
+        # Optimization audit uses a separate session with a foreign key to
+        # this request, so the request must be durable before the graph moves
+        # to recommendation.
+        await db.commit()
         return success(ChargingRequestResponse.model_validate(request))
 
-    return await run_tool(operation)
+    return await run_tool(operation, session=db)
 
 
 @tool

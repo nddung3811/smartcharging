@@ -12,9 +12,10 @@ MAPBOX_REQUEST_ATTEMPTS = 2
 
 @dataclass(frozen=True)
 class RouteMetric:
-    distance_km: Decimal
-    duration_minutes: Decimal
+    distance_km: Decimal | None
+    duration_minutes: Decimal | None
     source: str
+    reason_code: str | None = None
 
 
 def haversine_km(lat1: Decimal, lon1: Decimal, lat2: Decimal, lon2: Decimal) -> Decimal:
@@ -80,7 +81,7 @@ class RoutingService:
                             source="mapbox_driving",
                         )
                         if distance is not None and duration is not None
-                        else _straight_line_metric(origin, destination)
+                        else _unavailable_metric("routing_provider_no_route")
                     )
                     for destination, distance, duration in zip(
                         destinations, distances, durations, strict=True
@@ -88,13 +89,13 @@ class RoutingService:
                 ]
             except (httpx.HTTPError, KeyError, TypeError, ValueError):
                 continue
-        return [_straight_line_metric(origin, destination) for destination in destinations]
+        return [_unavailable_metric("routing_provider_unavailable") for _ in destinations]
 
 
-def _straight_line_metric(origin: tuple[Decimal, Decimal], destination: tuple[Decimal, Decimal]) -> RouteMetric:
-    distance = haversine_km(origin[0], origin[1], destination[0], destination[1])
+def _unavailable_metric(reason_code: str) -> RouteMetric:
     return RouteMetric(
-        distance_km=distance,
-        duration_minutes=distance / Decimal("30") * Decimal("60"),
-        source="straight_line_estimate",
+        distance_km=None,
+        duration_minutes=None,
+        source="unavailable",
+        reason_code=reason_code,
     )

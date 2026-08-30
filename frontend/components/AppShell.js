@@ -9,6 +9,7 @@ import { NotificationCenter } from "@/components/NotificationCenter";
 import { LogoMark, NavIcon } from "@/components/Icons";
 import { VehicleSwitcher } from "@/components/VehicleSwitcher";
 import { locationFromPosition, preferLocation } from "@/lib/location";
+import { userRoleLabel } from "@/lib/format";
 
 const residentNav = [
   { href: "/dashboard", label: "Bản đồ", icon: "map" },
@@ -171,7 +172,7 @@ export function AppShell({ children, operator = false, admin = false }) {
           {!operatorView && ["operator", "admin"].includes(user.role) && <Link className="switch-space" href="/operator">Mở trung tâm điều hành</Link>}
           <div className="user-card">
             <span className="avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
-            <span><strong>{user.full_name || "Người dùng"}</strong><small>{user.role}</small></span>
+            <span><strong>{user.full_name || "Người dùng"}</strong><small>{userRoleLabel(user.role)}</small></span>
             <button className="icon-button" onClick={signOut} title="Đăng xuất" aria-label="Đăng xuất"><NavIcon name="logout" /></button>
           </div>
         </div>

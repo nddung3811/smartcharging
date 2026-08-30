@@ -63,7 +63,7 @@ async def recommend_verified_charging_request(
             }
         )
 
-    return await run_tool(operation)
+    return await run_tool(operation, session=db)
 
 
 @tool

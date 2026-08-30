@@ -118,10 +118,10 @@ async def test_fault_reroute_notification_carries_verdict_and_fresh_evidence() -
 
     notification = create_once.await_args.args[0]
     assert request.status.value == "waiting"
-    assert notification.payload["decision_verdict"] == "VERIFIED_FEASIBLE"
-    assert notification.payload["decision_reason"] == "FRESH_VERIFIED_ALTERNATIVES"
-    assert notification.payload["requires_fresh_acceptance"] is True
-    assert notification.payload["faulted_charger_id"] == str(charger_id)
-    assert notification.payload["verified_offers"][0]["source_version"] == offer.source_version
-    assert notification.payload["verified_offers"][0]["evidence_refs"] == offer.evidence_refs
-    assert notification.payload["verified_offers"][0]["is_partial_fulfillment"] is True
+    assert notification.payload["facts"]["decision_verdict"] == "VERIFIED_FEASIBLE"
+    assert notification.payload["facts"]["decision_reason"] == "FRESH_VERIFIED_ALTERNATIVES"
+    assert notification.payload["evidence"]["requires_fresh_acceptance"] is True
+    assert notification.payload["evidence"]["faulted_charger_id"] == str(charger_id)
+    assert notification.payload["evidence"]["verified_offers"][0]["source_version"] == offer.source_version
+    assert notification.payload["evidence"]["verified_offers"][0]["evidence_refs"] == offer.evidence_refs
+    assert notification.payload["evidence"]["verified_offers"][0]["is_partial_fulfillment"] is True

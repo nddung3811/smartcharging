@@ -69,6 +69,11 @@ async def test_create_with_new_key_cancels_existing_pending_requests() -> None:
             is_active=True,
             battery_capacity_kwh=Decimal("75"),
             charging_efficiency=Decimal("0.9"),
+            vehicle_model=SimpleNamespace(
+                connector_types=["type_2", "ccs2"],
+                max_ac_power_kw=Decimal("11"),
+                max_dc_power_kw=Decimal("150"),
+            ),
         )
     )
     old_requests = [
@@ -97,6 +102,10 @@ async def test_create_with_new_key_cancels_existing_pending_requests() -> None:
         call(old_requests[1], ChargingRequestStatus.CANCELLED),
     ]
     service.requests.create.assert_awaited_once()
+    assert service.requests.create.await_args.args[0]["connector_capabilities"] == [
+        {"connector_type": "type_2", "max_power_kw": "11"},
+        {"connector_type": "ccs2", "max_power_kw": "150"},
+    ]
 
 
 @pytest.mark.asyncio
@@ -113,6 +122,11 @@ async def test_create_still_rejects_request_with_real_reservation() -> None:
             is_active=True,
             battery_capacity_kwh=Decimal("75"),
             charging_efficiency=Decimal("0.9"),
+            vehicle_model=SimpleNamespace(
+                connector_types=["ccs2"],
+                max_ac_power_kw=Decimal("11"),
+                max_dc_power_kw=Decimal("150"),
+            ),
         )
     )
     service.requests.get_blocking_for_new_request = AsyncMock(

@@ -22,11 +22,15 @@ class CatalogService:
 
     async def create_vehicle_model(self, payload: VehicleModelCreate) -> VehicleModel:
         async with transaction(self.session):
-            return await self.vehicle_models.create(payload.model_dump())
+            values = payload.model_dump()
+            values["connector_types"] = [item.value for item in payload.connector_types]
+            return await self.vehicle_models.create(values)
 
     async def create_charger_type(self, payload: ChargerTypeCreate) -> ChargerType:
         async with transaction(self.session):
-            return await self.charger_types.create(payload.model_dump())
+            values = payload.model_dump()
+            values["connector_type"] = payload.connector_type.value
+            return await self.charger_types.create(values)
 
     async def set_vehicle_status(self, model_id: uuid.UUID, status: CatalogStatus) -> VehicleModel:
         async with transaction(self.session):

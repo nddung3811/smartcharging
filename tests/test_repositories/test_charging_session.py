@@ -20,5 +20,6 @@ async def test_starting_due_query_only_activates_confirmed_schedules() -> None:
     assert items == []
     sql = str(session.scalars.await_args.args[0])
     assert "charging_sessions.status" in sql
+    assert "charging_sessions.plugged_at IS NOT NULL" in sql
     assert "charging_schedules.status" in sql
     assert "charging_schedules.planned_start_time <=" in sql

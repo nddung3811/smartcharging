@@ -120,6 +120,7 @@ async def find_nearby_charging_stations(
                 route_distance_km=str(route.distance_km) if route.distance_km is not None else None,
                 route_duration_minutes=str(route.duration_minutes) if route.duration_minutes is not None else None,
                 route_source=route.source,
+                route_reason_code=route.reason_code,
             )
             items.append(item)
         items, distance_basis = _rank_nearby_station_items(items)

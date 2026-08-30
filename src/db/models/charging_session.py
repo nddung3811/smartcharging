@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 class ChargingSessionStatus(str, enum.Enum):
     STARTING = "starting"
+    RELEASED = "released"
     CHARGING = "charging"
     PAUSED = "paused"
     CHARGE_FINISHED = "charge_finished"

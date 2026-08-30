@@ -4,6 +4,7 @@ from decimal import Decimal
 import httpx
 
 from src.core.config import settings
+from src.services.base import VerificationUnresolvedError
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,10 @@ class GeocodedLocation:
     source: str = "mapbox_geocoding"
 
 
+class GeocodingProviderUnavailableError(VerificationUnresolvedError):
+    code = "geocoding_provider_unavailable"
+
+
 class GeocodingService:
     """Resolve a user-supplied place into a coordinate for confirmation."""
 
@@ -21,6 +26,8 @@ class GeocodingService:
         self,
         query: str,
         proximity: tuple[Decimal, Decimal] | None = None,
+        *,
+        raise_on_provider_unavailable: bool = False,
     ) -> GeocodedLocation | None:
         normalized = " ".join(query.split()).strip()
         if len(normalized) < 3:
@@ -47,6 +54,8 @@ class GeocodingService:
                 )
                 response.raise_for_status()
                 features = response.json().get("features", [])
+                if not features:
+                    return None
                 feature = max(
                     features,
                     key=lambda item: float((item.get("properties") or {}).get("match_code", {}).get("confidence") == "exact")
@@ -65,8 +74,19 @@ class GeocodingService:
                     longitude=Decimal(str(coordinates[0])),
                     display_name=str(name),
                 )
-        except (httpx.HTTPError, IndexError, KeyError, TypeError, ValueError):
+        except httpx.HTTPError as exc:
+            if raise_on_provider_unavailable:
+                raise GeocodingProviderUnavailableError(
+                    "Dịch vụ tìm địa chỉ tạm thời không khả dụng. Hãy thử lại hoặc dùng vị trí hiện tại.",
+                    detail_code="geocoding_provider_unavailable",
+                ) from exc
+            return None
+        except (IndexError, KeyError, TypeError, ValueError):
             return None
 
 
-__all__ = ["GeocodedLocation", "GeocodingService"]
+__all__ = [
+    "GeocodedLocation",
+    "GeocodingProviderUnavailableError",
+    "GeocodingService",
+]

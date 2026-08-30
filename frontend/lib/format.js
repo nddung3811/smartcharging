@@ -32,6 +32,7 @@ export const STATUS_LABELS = {
   waiting: "Đang đợi",
   charging: "Đang sạc",
   starting: "Chờ giờ sạc",
+  released: "Đã giải phóng",
   active: "Hoạt động",
   busy: "Bận",
   completed: "Hoàn tất",
@@ -49,7 +50,37 @@ export const STATUS_LABELS = {
   paused: "Tạm dừng",
   stopped: "Đã dừng",
   failed: "Thất bại",
+  succeeded: "Thành công",
+  running: "Đang xử lý",
   available: "Sẵn sàng",
   offline: "Ngoại tuyến",
   faulted: "Có lỗi",
 };
+
+export const OPTIMIZATION_TRIGGER_LABELS = {
+  resident_request: "Yêu cầu của tài xế",
+  schedule_change: "Lịch sạc thay đổi",
+  station_fault: "Trạm hoặc bộ sạc gặp sự cố",
+  eta_change: "Thời gian di chuyển thay đổi",
+};
+
+export const DECISION_METHOD_LABELS = {
+  verified_m3: "Đã kiểm tra tính khả thi",
+  verified_engine: "Đã kiểm tra tính khả thi",
+};
+
+export function optimizationTriggerLabel(value) {
+  return OPTIMIZATION_TRIGGER_LABELS[value] || "Tái đánh giá hệ thống";
+}
+
+export function decisionMethodLabel(value) {
+  return DECISION_METHOD_LABELS[value] || "Phương án đã xác minh";
+}
+
+export function userRoleLabel(value) {
+  return {
+    resident: "Cư dân",
+    operator: "Điều hành viên",
+    admin: "Quản trị viên",
+  }[value] || "Người dùng";
+}

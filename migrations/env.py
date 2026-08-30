@@ -6,10 +6,10 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from src.core.asyncio_compat import configure_windows_selector_event_loop
 from src.core.config import settings
+from src.db import models  # noqa: F401 -- register model metadata for Alembic
 from src.db.base import Base
-from src.db import models
-
 
 # Alembic Config object.
 config = context.config
@@ -93,6 +93,7 @@ async def run_async_migrations() -> None:
 def run_migrations_online() -> None:
     """Khởi động quá trình migration online."""
 
+    configure_windows_selector_event_loop()
     asyncio.run(run_async_migrations())
 
 
