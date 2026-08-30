@@ -471,6 +471,10 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } }
 
+.schedule-hold-extension { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding: 14px; border: 1px solid #dce5df; border-radius: 12px; background: #f7faf8; }
+.schedule-hold-extension p { margin: 0; color: #5f6f65; font-size: 12px; line-height: 1.55; }
+.schedule-hold-extension .button { flex: 0 0 auto; }
+
 @media (max-width: 860px) {
   .request-form-toggle { top: 64px; left: 12px; padding: 10px 12px; }
   .request-form-backdrop { align-items: end; padding: 0; }
@@ -534,6 +538,8 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
   .vehicle-showcase-specs { right: 10px; bottom: 10px; left: 10px; }
   .vehicle-showcase-specs small { padding: 6px 8px; }
   .charging-history-card { grid-template-columns: 1fr 1fr 22px; }
+  .schedule-hold-extension { align-items: stretch; flex-direction: column; }
+  .schedule-hold-extension .button { width: 100%; }
   .charging-history-date, .charging-history-total { grid-row: 2; }
   .charging-history-card > .nav-svg { grid-column: 3; grid-row: 1 / 3; }
 }
