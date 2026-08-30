@@ -179,6 +179,20 @@ class ApprovalRequestService:
                     entity_key="approval_id",
                     entity_id=str(approval.id),
                 )
+                await AuditLogService(self.session).append(
+                    AuditLogCreate(
+                        event_type="approval.cancelled_after_revalidation",
+                        entity_type="approval_request",
+                        entity_id=str(approval.id),
+                        actor_type="system",
+                        old_value={"status": ApprovalStatus.PENDING.value},
+                        new_value={"status": ApprovalStatus.CANCELLED.value},
+                        event_metadata={
+                            "trigger_reason": approval.trigger_reason,
+                            "revalidation_result": "no_longer_valid",
+                        },
+                    )
+                )
                 return approval
             approval = await self.approvals.record_decision(
                 approval,

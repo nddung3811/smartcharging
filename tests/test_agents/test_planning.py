@@ -393,7 +393,10 @@ class _ScriptedPlanner:
 
     async def ainvoke(self, messages):
         self.calls.append(messages)
-        return self.outputs.pop(0)
+        output = self.outputs.pop(0)
+        if isinstance(output, Exception):
+            raise output
+        return output
 
 
 @pytest.mark.asyncio
@@ -599,6 +602,22 @@ async def test_planner_retries_one_invalid_structured_output() -> None:
     assert update["agent_decision"]["kind"] == "final_answer"
     assert "Chào đại ca" in update["agent_decision"]["message"]
     assert llm.outputs == []
+
+
+@pytest.mark.asyncio
+async def test_planner_does_not_retry_provider_failure() -> None:
+    llm = _ScriptedPlanner([RuntimeError("provider unavailable")])
+
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        await agent_planner_node(
+            {
+                "messages": [HumanMessage(content="Tìm trạm gần nhất")],
+                "trigger_source": "user",
+            },  # type: ignore[arg-type]
+            {"configurable": {"llm": llm}},
+        )
+
+    assert len(llm.calls) == 1
 
 
 @pytest.mark.asyncio

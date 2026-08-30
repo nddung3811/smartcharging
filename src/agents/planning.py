@@ -32,6 +32,11 @@ MAX_TOOL_RESULT_ITEMS = 10
 MAX_TOOL_RESULT_DEPTH = 4
 MAX_TOOL_RESULT_TEXT = 500
 
+
+class PlannerOutputError(ValueError):
+    """A model decision failed a planner-owned output coherence check."""
+
+
 AGENT_PLANNER_SYSTEM_PROMPT = """Bạn là SmartCharging Bot - bộ lập kế hoạch có giới hạn cho Smart City EV Charging Agent.
 
 Bạn không tự quyết định business logic. Ở mỗi bước chỉ được chọn đúng một trong
@@ -218,7 +223,7 @@ def _validate_planned_departure(decision: AgentDecision, current_time) -> None:
         return
     departure = decision.arguments.departure_time
     if departure is not None and ensure_app_timezone(departure) <= current_time:
-        raise ValueError("planner produced a departure_time that is not in the future")
+        raise PlannerOutputError("planner produced a departure_time that is not in the future")
 
 
 def _format_evening_departure_suggestion(departure) -> str:
@@ -312,7 +317,7 @@ def _validate_vietnamese_response(decision: AgentDecision) -> None:
     """Reject an obvious non-Vietnamese response before it reaches the user."""
 
     if decision.kind != "tool_call" and _HAN_SCRIPT.search(str(decision.message)):
-        raise ValueError("planner response contains Han-script text")
+        raise PlannerOutputError("planner response contains Han-script text")
 
 
 async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig] = None) -> dict[str, Any]:
@@ -343,12 +348,12 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
             _validate_vietnamese_response(candidate)
             try:
                 _validate_planned_departure(candidate, current_time)
-            except ValueError:
+            except PlannerOutputError:
                 stale_departure = candidate.arguments.departure_time
                 raise
             decision = candidate
             break
-        except Exception as exc:
+        except (ValidationError, PlannerOutputError) as exc:
             details = None
             if isinstance(exc, ValidationError):
                 details = [
