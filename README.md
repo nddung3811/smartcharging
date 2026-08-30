@@ -86,6 +86,7 @@ cp .env.example .env
 | `APP_ENV`, `APP_DEBUG` | Không | Chế độ ứng dụng | `development`, `false` |
 | `APP_PORT`, `FRONTEND_PORT` | Không | Port backend/frontend | `8000`, `3000` |
 | `NEXT_PUBLIC_API_BASE_URL` | Không | API URL cùng origin qua Next.js proxy | `/api/v1` |
+| `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM` | Không | Bật form Driver tạo yêu cầu sạc tại build time; chỉ giá trị chính xác `true` mới bật | `false` |
 | `BACKEND_INTERNAL_URL` | Không | Backend đích trong mạng Docker | `http://backend:8000` |
 | `LANGCHAIN_TRACING_V2` | Không | Bật LangSmith tracing | `false` |
 | `LANGCHAIN_API_KEY` | Khi tracing | LangSmith credential | Không commit giá trị thật |
@@ -93,7 +94,7 @@ cp .env.example .env
 | `VERIFIED_SOLVE_LIMIT_SECONDS` | Không | Ngân sách solver cho mỗi trạm | Xem `.env.example` |
 | `VERIFIED_CANDIDATE_STATION_LIMIT` | Không | Số trạm gần nhất tối đa đưa vào solver trước khi chọn Top-K | Xem `.env.example` |
 
-`docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token được truyền vào frontend tại build time; sau khi đổi token cần build lại frontend.
+`docker-compose.yml` tự ghi đè `DATABASE_URL` để backend kết nối PostgreSQL qua hostname nội bộ `postgres`. Mapbox token và `NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM` được truyền vào frontend tại build time; sau khi đổi giá trị cần build lại frontend. Form tạo yêu cầu sạc mặc định không được render; đặt flag thành `true` để phát hành interaction này.
 
 ## Chạy bằng Docker Compose
 
@@ -105,9 +106,48 @@ docker compose ps
 - Web app: <http://localhost:3000>
 - Swagger UI: <http://localhost:8000/docs>
 - API health: <http://localhost:8000/health>
+- Business readiness: <http://localhost:8000/readiness>
 - API prefix: <http://localhost:8000/api/v1>
 
 Migration được chạy tự động bằng `alembic upgrade head` trước khi backend mở port.
+
+Migration production không tự tạo trạm/cổng sạc demo. Khi cần dữ liệu mô phỏng ở `development` hoặc `testing`, chạy lệnh opt-in riêng sau migration:
+
+```bash
+python scripts/seed_demo_network.py
+```
+
+Lệnh dùng đúng charger template `VF_DC_60_2` version 1, chạy lặp lại không tạo trùng và bị chặn trong `production`. `/health` chỉ là process liveness cho Docker/ECS; `/readiness` trả reason code nghiệp vụ khi database chưa dùng được, chưa có trạm vận hành, chưa có connector hoặc chưa có connector được verified engine hỗ trợ.
+
+Registry discovery là read model riêng, không thay thế `ChargingStation → Charger → ChargerConnector`. Migration và backend startup không tự import registry. Kiểm tra raw CSV không ghi database bằng lệnh:
+
+```bash
+python -m scripts.import_station_discovery <clean_supply.csv> \
+  --dataset-version <version> \
+  --expected-checksum <sha256> \
+  --dry-run
+```
+
+Sau khi chủ động import trên database demo/test, materialize operational projection theo batch bằng lệnh opt-in riêng:
+
+```bash
+python -m scripts.provision_demo_discovery_network \
+  --dataset-version <version> \
+  --batch-size 100
+```
+
+Bulk provisioning dùng capability profile versioned, giữ raw fields và provenance nội bộ, chạy lại không tạo trùng, và luôn bị chặn khi runtime là `production`.
+
+Map/network client phải dùng discovery API theo vùng; không tải registry đầy đủ:
+
+```text
+GET /api/v1/station-discovery?bbox=min_lon,min_lat,max_lon,max_lat&limit=100&cursor=...
+GET /api/v1/station-discovery?latitude=...&longitude=...&radius_km=...&connector_type=ccs2
+GET /api/v1/station-discovery/{station_id}
+GET /api/v1/station-discovery/summary
+```
+
+List API có hard limit 250, cursor gắn với snapshot và filter, chỉ trả projection nhẹ. Detail được tải riêng; summary được aggregate trong database. Nearby/routing chỉ gửi tối đa 24 spatial candidates sang provider. Khi provider không có route hoặc không khả dụng, API trả `source=unavailable` và reason code, không tự dựng road distance/ETA.
 
 ```bash
 docker compose logs -f backend frontend

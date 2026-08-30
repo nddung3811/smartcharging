@@ -57,6 +57,15 @@ class ChargingSchedule(Base):
             name="valid_schedule_window",
         ),
         CheckConstraint(
+            "hold_until > arrival_due_at",
+            name="valid_schedule_hold_window",
+        ),
+        CheckConstraint(
+            "(released_at IS NULL AND release_reason IS NULL) OR "
+            "(released_at IS NOT NULL AND release_reason IS NOT NULL)",
+            name="schedule_release_audit_complete",
+        ),
+        CheckConstraint(
             "expected_energy_kwh > 0",
             name="expected_energy_positive",
         ),
@@ -94,6 +103,11 @@ class ChargingSchedule(Base):
             "ix_charging_schedules_status_start_time",
             "status",
             "planned_start_time",
+        ),
+        Index(
+            "ix_charging_schedules_status_hold_until",
+            "status",
+            "hold_until",
         ),
     )
 
@@ -148,6 +162,26 @@ class ChargingSchedule(Base):
     planned_end_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+    )
+
+    arrival_due_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    hold_until: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    release_reason: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
     )
 
     expected_energy_kwh: Mapped[Decimal] = mapped_column(

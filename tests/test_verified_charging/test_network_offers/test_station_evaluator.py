@@ -13,6 +13,7 @@ from src.verified_charging.network_offers.contracts import (
     OfferProofStage,
     OfferReason,
     OfferStatus,
+    VehicleConnectorCapability,
 )
 from src.verified_charging.network_offers.station_evaluator import (
     _Backend,
@@ -135,6 +136,92 @@ def test_candidate_served_exact_normalized_verified_and_state_immutable() -> Non
     assert abs(delivered - 5.0) <= 1e-6
     assert result.completion_minute == result.candidate_charging_slices[-1].end_minute
     assert state == before
+
+
+def test_type_2_only_vehicle_receives_ac_station() -> None:
+    state = _state(chargers=[Charger("ac", ConnectorType.TYPE_2, 22.0)])
+    request = _request(
+        connector_type=ConnectorType.TYPE_2,
+        max_power_kw=11.0,
+        connector_capabilities=(
+            VehicleConnectorCapability(ConnectorType.TYPE_2, 11.0),
+        ),
+    )
+
+    result = evaluate_station(_eligible(state), request)
+
+    assert result.status is OfferStatus.VERIFIED_FEASIBLE
+    assert result.planned_charger_id == "ac"
+
+
+def test_ccs2_only_vehicle_receives_dc_station() -> None:
+    state = _state(chargers=[Charger("dc", ConnectorType.CCS2, 60.0)])
+    request = _request(
+        connector_capabilities=(
+            VehicleConnectorCapability(ConnectorType.CCS2, 50.0),
+        ),
+    )
+
+    result = evaluate_station(_eligible(state), request)
+
+    assert result.status is OfferStatus.VERIFIED_FEASIBLE
+    assert result.planned_charger_id == "dc"
+
+
+def test_multi_connector_vehicle_can_use_ac_and_dc_without_duplicate_station_offer() -> None:
+    capabilities = (
+        VehicleConnectorCapability(ConnectorType.TYPE_2, 11.0),
+        VehicleConnectorCapability(ConnectorType.CCS2, 50.0),
+    )
+    request = _request(connector_capabilities=capabilities)
+
+    ac = evaluate_station(
+        _eligible(_state(chargers=[Charger("ac", ConnectorType.TYPE_2, 22.0)])),
+        request,
+    )
+    dc = evaluate_station(
+        _eligible(_state(chargers=[Charger("dc", ConnectorType.CCS2, 60.0)])),
+        request,
+    )
+    mixed = evaluate_station(
+        _eligible(
+            _state(
+                chargers=[
+                    Charger("mixed-ac", ConnectorType.TYPE_2, 22.0),
+                    Charger("mixed-dc", ConnectorType.CCS2, 60.0),
+                ]
+            )
+        ),
+        request,
+    )
+
+    assert ac.status is dc.status is mixed.status is OfferStatus.VERIFIED_FEASIBLE
+    assert ac.planned_charger_id == "ac"
+    assert dc.planned_charger_id == "dc"
+    assert mixed.planned_charger_id == "mixed-dc"
+
+
+def test_short_deadline_rejects_slow_ac_and_selects_dc_on_mixed_station() -> None:
+    request = _request(
+        required_energy_kwh=10.0,
+        energy_deadline_minute=15,
+        connector_capabilities=(
+            VehicleConnectorCapability(ConnectorType.TYPE_2, 11.0),
+            VehicleConnectorCapability(ConnectorType.CCS2, 50.0),
+        ),
+    )
+    state = _state(
+        chargers=[
+            Charger("ac", ConnectorType.TYPE_2, 22.0),
+            Charger("dc", ConnectorType.CCS2, 60.0),
+        ]
+    )
+
+    result = evaluate_station(_eligible(state), request)
+
+    assert result.status is OfferStatus.VERIFIED_FEASIBLE
+    assert result.planned_charger_id == "dc"
+    assert result.completion_minute == 15
 
 
 def test_existing_protected_obligation_is_hard_and_candidate_is_optional() -> None:

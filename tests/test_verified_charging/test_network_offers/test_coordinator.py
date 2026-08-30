@@ -18,6 +18,7 @@ from src.verified_charging.network_offers.contracts import (
     OfferStatus,
     StationOffer,
     StationTravelTime,
+    VehicleConnectorCapability,
 )
 from src.verified_charging.network_offers.coordinator import StationEvaluator, recommend_initial_network
 from src.verified_charging.optimization.contracts import (
@@ -35,10 +36,15 @@ from src.verified_charging.runtime.models import (
 )
 
 
-def _state(station_id: str, *, current: int = 0) -> StationRuntimeState:
+def _state(
+    station_id: str,
+    *,
+    current: int = 0,
+    connector_type: ConnectorType = ConnectorType.CCS2,
+) -> StationRuntimeState:
     return StationRuntimeState(
         current,
-        Station(station_id, 100.0, [Charger(f"{station_id}-c1", ConnectorType.CCS2, 60.0)]),
+        Station(station_id, 100.0, [Charger(f"{station_id}-c1", connector_type, 60.0)]),
         (),
         ReferencePlan.empty(),
         PlanSource.NONE,
@@ -181,6 +187,27 @@ def test_shortest_travel_ranking_exact_key() -> None:
         travel={key: value.travel_minutes for key, value in offers.items()},
     )
     assert [item.station_id for item in _run(offers, request).offers] == ["C", "B", "A"]
+
+
+def test_multi_connector_request_returns_ac_and_dc_station_candidates() -> None:
+    snapshot = NetworkSnapshotInput(
+        0,
+        (
+            _state("ac", connector_type=ConnectorType.TYPE_2),
+            _state("dc", connector_type=ConnectorType.CCS2),
+        ),
+    )
+    request = replace(
+        _request(("ac", "dc"), travel={"ac": 1, "dc": 1}),
+        connector_capabilities=(
+            VehicleConnectorCapability(ConnectorType.TYPE_2, 11.0),
+            VehicleConnectorCapability(ConnectorType.CCS2, 50.0),
+        ),
+    )
+
+    result = recommend_initial_network(snapshot, request, 5)
+
+    assert {offer.station_id for offer in result.offers} == {"ac", "dc"}
 
 
 def test_preferred_station_ranks_first_only_when_verified() -> None:

@@ -10,6 +10,7 @@ from enum import StrEnum
 class ConnectorType(StrEnum):
     """Connector vocabulary used by the verified charging engine."""
 
+    TYPE_2 = "TYPE_2"
     CCS2 = "CCS2"
     CHADEMO = "CHADEMO"
 

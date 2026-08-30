@@ -196,3 +196,16 @@ def _validate_scalar_input(snapshot: NetworkSnapshotInput, request: InitialNetwo
         raise NetworkOfferInputError("candidate deadline must follow request minute")
     if not math.isfinite(request.per_station_solve_limit_seconds) or request.per_station_solve_limit_seconds <= 0:
         raise NetworkOfferInputError("per-station solve limit must be finite and positive")
+    capabilities = request.connector_capabilities
+    if capabilities:
+        connector_types = [item.connector_type for item in capabilities]
+        if len(connector_types) != len(set(connector_types)):
+            raise NetworkOfferInputError("connector capability types must be unique")
+        if any(
+            isinstance(item.max_power_kw, bool)
+            or not isinstance(item.max_power_kw, int | float)
+            or not math.isfinite(item.max_power_kw)
+            or item.max_power_kw <= 0
+            for item in capabilities
+        ):
+            raise NetworkOfferInputError("connector capability power must be finite and positive")

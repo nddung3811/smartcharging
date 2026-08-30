@@ -1,0 +1,559 @@
+{
+  "api_contract": {
+    "bbox_page": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 16.082,
+      "coldish_payload_bytes": 47002,
+      "coldish_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 17.974,
+      "p50_ms": 16.164,
+      "p95_ms": 17.974,
+      "payload_bytes": 47002,
+      "warm_repetitions": 15
+    },
+    "concurrent_bbox": {
+      "all_payloads_bytes": [
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002,
+        47002
+      ],
+      "concurrency": 12,
+      "wall_ms": 330.854
+    },
+    "connector_capability_filter": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 22.036,
+      "coldish_payload_bytes": 45814,
+      "coldish_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 20.139,
+      "p50_ms": 17.603,
+      "p95_ms": 20.139,
+      "payload_bytes": 45814,
+      "warm_repetitions": 15
+    },
+    "contract_assertions": {
+      "bbox": "105.75,21.00,106.00,21.25",
+      "hard_limit": 250,
+      "initial_items": 100,
+      "initial_map_is_not_full_dataset": true,
+      "list_has_no_nested_equipment": true,
+      "snapshot_id": "4c82a862-cd6a-5929-a91b-85dcc1f90d2c"
+    },
+    "cursor_contract": {
+      "first_has_more": true,
+      "first_items": 100,
+      "no_duplicates": true,
+      "no_missing_against_direct_200": true,
+      "page_limit": 100,
+      "second_items": 100
+    },
+    "cursor_first_page": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 16.36,
+      "coldish_payload_bytes": 47002,
+      "coldish_result": {
+        "items": 100,
+        "next_cursor": "eyJyZWNvcmRfaWQiOiIxYTFmNzhmYS1mNzU1LTViOGMtOTc3MS1kMDc1NjI2MGUxYjEiLCJzY29wZSI6ImJkNTc1Yzc3NGU0MGY3NmYiLCJzbmFwc2hvdF9pZCI6IjRjODJhODYyLWNkNmEtNTkyOS1hOTFiLTg1ZGNjMWY5MGQyYyJ9"
+      },
+      "last_result": {
+        "items": 100,
+        "next_cursor": "eyJyZWNvcmRfaWQiOiIxYTFmNzhmYS1mNzU1LTViOGMtOTc3MS1kMDc1NjI2MGUxYjEiLCJzY29wZSI6ImJkNTc1Yzc3NGU0MGY3NmYiLCJzbmFwc2hvdF9pZCI6IjRjODJhODYyLWNkNmEtNTkyOS1hOTFiLTg1ZGNjMWY5MGQyYyJ9"
+      },
+      "max_ms": 23.779,
+      "p50_ms": 16.287,
+      "p95_ms": 23.779,
+      "payload_bytes": 47002,
+      "warm_repetitions": 15
+    },
+    "cursor_next_page": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 16.326,
+      "coldish_payload_bytes": 46747,
+      "coldish_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 18.498,
+      "p50_ms": 15.9,
+      "p95_ms": 18.498,
+      "payload_bytes": 46747,
+      "warm_repetitions": 15
+    },
+    "detail": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 5.348,
+      "coldish_payload_bytes": 1120,
+      "coldish_result": {
+        "id": "00001a11-083a-5061-bdef-f86a3ab9cc78"
+      },
+      "last_result": {
+        "id": "00001a11-083a-5061-bdef-f86a3ab9cc78"
+      },
+      "max_ms": 4.642,
+      "p50_ms": 3.828,
+      "p95_ms": 4.642,
+      "payload_bytes": 1120,
+      "warm_repetitions": 15
+    },
+    "radius_page": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 16.976,
+      "coldish_payload_bytes": 47769,
+      "coldish_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 19.704,
+      "p50_ms": 14.462,
+      "p95_ms": 19.704,
+      "payload_bytes": 47769,
+      "warm_repetitions": 15
+    },
+    "summary_bbox": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 51.323,
+      "coldish_payload_bytes": 263,
+      "coldish_result": {
+        "total": 1051
+      },
+      "last_result": {
+        "total": 1051
+      },
+      "max_ms": 51.295,
+      "p50_ms": 30.275,
+      "p95_ms": 51.295,
+      "payload_bytes": 263,
+      "warm_repetitions": 15
+    },
+    "summary_unfiltered": {
+      "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+      "coldish_ms": 120.274,
+      "coldish_payload_bytes": 274,
+      "coldish_result": {
+        "total": 19181
+      },
+      "last_result": {
+        "total": 19181
+      },
+      "max_ms": 129.682,
+      "p50_ms": 120.395,
+      "p95_ms": 129.682,
+      "payload_bytes": 274,
+      "warm_repetitions": 15
+    }
+  },
+  "benchmark_version": "m13a1-local-station-discovery-v2",
+  "database": {
+    "database_size_bytes": 104776207,
+    "discovery_bbox_explain_analyze_buffers": {
+      "execution_time_ms": 1.348,
+      "nodes": [
+        {
+          "actual_rows": 100,
+          "actual_total_time_ms": 1.316,
+          "index_name": null,
+          "node_type": "Limit",
+          "shared_hit_blocks": 1121,
+          "shared_read_blocks": 0
+        },
+        {
+          "actual_rows": 100,
+          "actual_total_time_ms": 1.309,
+          "index_name": null,
+          "node_type": "Sort",
+          "shared_hit_blocks": 1121,
+          "shared_read_blocks": 0
+        },
+        {
+          "actual_rows": 225,
+          "actual_total_time_ms": 1.242,
+          "index_name": "ix_discovery_snapshot_longitude_id",
+          "node_type": "Index Scan",
+          "shared_hit_blocks": 1121,
+          "shared_read_blocks": 0
+        }
+      ]
+    },
+    "row_counts": {
+      "chargers": 21490,
+      "connectors": 42980,
+      "discovery_records": 19181,
+      "operational_stations": 19182
+    }
+  },
+  "environment": {
+    "cpu_count": 12,
+    "os": "Windows-10-10.0.26200-SP0",
+    "postgresql": "16.15",
+    "python": "3.11.9",
+    "routing": "deterministic stub; no network provider request"
+  },
+  "executed_at_utc": "2026-08-29T19:53:44.864471+00:00",
+  "import": {
+    "batch_size": 500,
+    "idempotent_report": {
+      "capability_profile_version": "p036-demo-capability-v1",
+      "checksum_sha256": "703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953",
+      "conflicted": 0,
+      "created": 0,
+      "dataset_name": "vgreen-clean-supply",
+      "dataset_version": "m13a1-local-19181",
+      "dry_run": false,
+      "profile_counts": {
+        "ac_only": 13174,
+        "dc": 3541,
+        "missing_power_fallback": 157,
+        "mixed": 2309
+      },
+      "rejected": 0,
+      "rejection_reasons": {},
+      "total": 19181,
+      "unchanged": 19181,
+      "updated": 0,
+      "valid": 19181
+    },
+    "idempotent_seconds": 2.227,
+    "interrupted_seconds": 0.53,
+    "interruption_after_committed_batches": 2,
+    "persisted_after_interrupt": 1000,
+    "resume_report": {
+      "capability_profile_version": "p036-demo-capability-v1",
+      "checksum_sha256": "703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953",
+      "conflicted": 0,
+      "created": 18181,
+      "dataset_name": "vgreen-clean-supply",
+      "dataset_version": "m13a1-local-19181",
+      "dry_run": false,
+      "profile_counts": {
+        "ac_only": 13174,
+        "dc": 3541,
+        "missing_power_fallback": 157,
+        "mixed": 2309
+      },
+      "rejected": 0,
+      "rejection_reasons": {},
+      "total": 19181,
+      "unchanged": 1000,
+      "updated": 0,
+      "valid": 19181
+    },
+    "resume_rows_per_second": 2267.97,
+    "resume_seconds": 8.457
+  },
+  "provision": {
+    "batch_size": 250,
+    "first_created_total": 19181,
+    "first_seconds": 45.603,
+    "interrupted_report": {
+      "batch_seconds": [
+        0.442414,
+        0.45454
+      ],
+      "batches": 2,
+      "conflicted": 0,
+      "created": 500,
+      "environment": "testing",
+      "max_batch_rows": {
+        "chargers": 284,
+        "connectors": 568,
+        "links": 250,
+        "pricing": 250,
+        "stations": 250
+      },
+      "phase_seconds": {
+        "commit": 0.116297,
+        "insert_chargers": 0.149247,
+        "insert_connectors": 0.181126,
+        "insert_pricing": 0.118383,
+        "insert_stations": 0.222551,
+        "lookup_existing_station": 0.013841,
+        "validate_templates": 0.009973
+      },
+      "selected": 500,
+      "snapshot_id": "4c82a862-cd6a-5929-a91b-85dcc1f90d2c",
+      "unchanged": 0
+    },
+    "interrupted_seconds": 0.951,
+    "interruption_after_committed_batches": 2,
+    "linked_after_interruption": 500,
+    "rerun_report": {
+      "batch_seconds": [
+        0.00207,
+        0.001943,
+        0.002045,
+        0.001947,
+        0.002064,
+        0.001814,
+        0.002251,
+        0.002005,
+        0.001961,
+        0.001659,
+        0.001753,
+        0.001872,
+        0.001773,
+        0.002276,
+        0.001673,
+        0.001874,
+        0.00179,
+        0.001841,
+        0.002134,
+        0.001919,
+        0.001834,
+        0.001983,
+        0.001906,
+        0.001965,
+        0.001954,
+        0.001788,
+        0.001899,
+        0.002204,
+        0.002491,
+        0.001832,
+        0.0023,
+        0.001795,
+        0.002481,
+        0.001919,
+        0.001833,
+        0.001647,
+        0.002111,
+        0.002341,
+        0.001847,
+        0.00183,
+        0.001704,
+        0.001749,
+        0.002082,
+        0.001788,
+        0.001877,
+        0.002061,
+        0.001832,
+        0.001876,
+        0.002086,
+        0.001624,
+        0.002243,
+        0.001955,
+        0.002034,
+        0.00178,
+        0.003561,
+        0.002184,
+        0.001933,
+        0.001946,
+        0.002918,
+        0.00243,
+        0.002425,
+        0.003399,
+        0.002671,
+        0.001854,
+        0.001674,
+        0.001913,
+        0.001874,
+        0.001974,
+        0.002376,
+        0.002422,
+        0.002963,
+        0.003729,
+        0.002181,
+        0.00189,
+        0.002343,
+        0.002231,
+        0.001688
+      ],
+      "batches": 77,
+      "conflicted": 0,
+      "created": 0,
+      "environment": "testing",
+      "max_batch_rows": {
+        "chargers": 0,
+        "connectors": 0,
+        "links": 0,
+        "pricing": 0,
+        "stations": 0
+      },
+      "phase_seconds": {
+        "commit": 0.138112,
+        "lookup_existing_station": 0.000121,
+        "validate_templates": 0.000104
+      },
+      "selected": 19181,
+      "snapshot_id": "4c82a862-cd6a-5929-a91b-85dcc1f90d2c",
+      "unchanged": 19181
+    },
+    "rerun_seconds": 2.226,
+    "resume_report": {
+      "batch_seconds": [
+        0.001959,
+        0.001939,
+        0.418752,
+        0.499437,
+        0.477412,
+        0.548971,
+        0.416267,
+        0.539024,
+        0.472857,
+        0.451501,
+        0.446372,
+        0.432821,
+        0.370316,
+        0.413427,
+        0.456337,
+        0.477646,
+        0.414541,
+        0.456046,
+        0.37176,
+        0.465818,
+        0.494204,
+        0.500921,
+        0.459212,
+        0.410582,
+        0.380248,
+        0.418311,
+        0.427678,
+        0.423432,
+        0.459,
+        0.35833,
+        0.41791,
+        0.452071,
+        0.422662,
+        0.571943,
+        0.591654,
+        0.635108,
+        0.621092,
+        0.578661,
+        0.571684,
+        0.628915,
+        0.526071,
+        0.578144,
+        0.621577,
+        0.619569,
+        0.653045,
+        0.600485,
+        0.541931,
+        0.575884,
+        0.658812,
+        0.62634,
+        0.654065,
+        0.735119,
+        0.609263,
+        0.603768,
+        0.708032,
+        0.676522,
+        0.700753,
+        0.684672,
+        0.655201,
+        0.807505,
+        0.676484,
+        0.65724,
+        0.692976,
+        0.683242,
+        0.666928,
+        0.736543,
+        0.670212,
+        0.726989,
+        0.767304,
+        0.734283,
+        0.689179,
+        0.726154,
+        0.745228,
+        0.759245,
+        0.737145,
+        0.737148,
+        0.268601
+      ],
+      "batches": 77,
+      "conflicted": 0,
+      "created": 18681,
+      "environment": "testing",
+      "max_batch_rows": {
+        "chargers": 295,
+        "connectors": 590,
+        "links": 250,
+        "pricing": 250,
+        "stations": 250
+      },
+      "phase_seconds": {
+        "commit": 4.456735,
+        "insert_chargers": 5.811612,
+        "insert_connectors": 7.917567,
+        "insert_pricing": 4.824474,
+        "insert_stations": 6.955587,
+        "lookup_existing_station": 11.008056,
+        "validate_templates": 0.232229
+      },
+      "selected": 19181,
+      "snapshot_id": "4c82a862-cd6a-5929-a91b-85dcc1f90d2c",
+      "unchanged": 500
+    },
+    "resume_seconds": 44.651
+  },
+  "record_count_target": 19181,
+  "source": {
+    "capability_profile_version": "p036-demo-capability-v1",
+    "importer": "src.services.station_discovery_import.import_discovery_dataset",
+    "parser": "csv.DictReader(utf-8-sig,newline='')",
+    "provisioner": "src.services.demo_discovery_provisioning.provision_demo_discovery_network",
+    "raw_source_checksum_sha256": "703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953",
+    "raw_source_filename": "clean_supply.csv",
+    "raw_source_path": "D:\\Vin\\PRJ\\P-036-location\\.cache\\vgreen\\source\\interim\\clean_supply.csv",
+    "selected_rows": 19181,
+    "selection": "full_raw_source",
+    "subset_checksum_sha256": "703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953"
+  },
+  "verified_shortlist": {
+    "cache_protocol": "first_call_coldish_then_warm_repetitions_no_os_cache_flush",
+    "coldish_ms": 64.493,
+    "coldish_payload_bytes": 56,
+    "coldish_result": {
+      "routing_destinations": [
+        24
+      ],
+      "selected_station_count": 5
+    },
+    "last_result": {
+      "routing_destinations": [
+        24
+      ],
+      "selected_station_count": 5
+    },
+    "max_ms": 50.429,
+    "p50_ms": 31.968,
+    "p95_ms": 50.429,
+    "payload_bytes": 56,
+    "provider_mode": "deterministic_stub_no_live_routing",
+    "unavailable_contract": {
+      "distance_km": null,
+      "duration_minutes": null,
+      "reason_code": "routing_provider_unavailable",
+      "source": "unavailable"
+    },
+    "warm_repetitions": 15
+  }
+}

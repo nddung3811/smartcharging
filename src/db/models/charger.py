@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.core.connectors import ConnectorType
 from src.db.base import Base
 
 if TYPE_CHECKING:
@@ -37,16 +38,6 @@ class ChargerStatus(str, enum.Enum):
     OFFLINE = "offline"
     FAULTED = "faulted"
     MAINTENANCE = "maintenance"
-
-
-class ConnectorType(str, enum.Enum):
-    """Các loại đầu nối được hệ thống hỗ trợ."""
-
-    TYPE_2 = "type_2"
-    CCS2 = "ccs2"
-    CHADEMO = "chademo"
-    GB_T = "gb_t"
-    OTHER = "other"
 
 
 class ConnectorStatus(str, enum.Enum):

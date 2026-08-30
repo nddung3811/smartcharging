@@ -1,5 +1,13 @@
 import { apiRequest } from "./client";
 
+function queryString(values) {
+  const query = new URLSearchParams();
+  Object.entries(values || {}).forEach(([key, value]) => {
+    if (value !== null && value !== undefined && value !== "") query.set(key, String(value));
+  });
+  return query.toString();
+}
+
 export const api = {
   register: (body) => apiRequest("/auth/register", { method: "POST", body, token: null }),
   me: () => apiRequest("/auth/me"),
@@ -8,8 +16,17 @@ export const api = {
   vehicleModels: () => apiRequest("/vehicle-models"),
   createVehicle: (body) => apiRequest("/vehicles", { method: "POST", body }),
   updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
+  chargingRequests: (params = {}) =>
+    apiRequest(`/charging-requests?${queryString(params)}`),
+  createChargingRequest: (body, idempotencyKey) =>
+    apiRequest("/charging-requests", { method: "POST", body, idempotencyKey }),
+  recommendChargingRequest: (id) =>
+    apiRequest(`/verified-decisions/requests/${id}/recommend`, { method: "POST" }),
   verifiedStrategyComparison: (id) =>
     apiRequest(`/verified-decisions/requests/${id}/strategy-comparison`),
+  optimizationRuns: (params = {}) =>
+    apiRequest(`/optimization-runs?${queryString(params)}`),
+  optimizationRun: (id) => apiRequest(`/optimization-runs/${id}`),
   acceptVerifiedOffer: (id, conversationId = null) =>
     apiRequest(`/verified-decisions/offers/${id}/accept`, {
       method: "POST",
@@ -23,7 +40,14 @@ export const api = {
   markAllNotificationsRead: () => apiRequest("/notifications/read-all", { method: "POST" }),
   chargerTypes: () => apiRequest("/charger-types"),
   stations: (activeOnly = true) => apiRequest(`/stations?active_only=${activeOnly}`),
+  station: (id, options = {}) => apiRequest(`/stations/${id}`, options),
   nearbyStations: (lat, lon, radius = 20) => apiRequest(`/stations/nearby?latitude=${lat}&longitude=${lon}&radius_km=${radius}`),
+  stationDiscovery: (params, options = {}) =>
+    apiRequest(`/station-discovery?${queryString(params)}`, options),
+  stationDiscoveryDetail: (id, options = {}) =>
+    apiRequest(`/station-discovery/${id}`, options),
+  stationDiscoverySummary: (params = {}, options = {}) =>
+    apiRequest(`/station-discovery/summary?${queryString(params)}`, options),
   createStation: (body) => apiRequest("/stations", { method: "POST", body, idempotencyKey: body.idempotency_key }),
   updateStation: (id, body) => apiRequest(`/stations/${id}`, { method: "PATCH", body }),
   deleteStation: (id) => apiRequest(`/stations/${id}`, { method: "DELETE" }),

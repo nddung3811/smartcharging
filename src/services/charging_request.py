@@ -4,10 +4,12 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.vehicle_capabilities import serialize_connector_capabilities
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSessionStatus
 from src.db.models.station import ChargingStation, StationStatus
+from src.integrations.connectors import build_verified_capability_snapshot
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.charging_schedule import ChargingScheduleRepository
 from src.repositories.charging_session import ChargingSessionRepository
@@ -111,6 +113,13 @@ class ChargingRequestService:
             values.update(
                 user_id=user_id,
                 required_energy_kwh=required_energy,
+                connector_capabilities=serialize_connector_capabilities(
+                    build_verified_capability_snapshot(
+                        vehicle.vehicle_model.connector_types,
+                        max_ac_power_kw=vehicle.vehicle_model.max_ac_power_kw,
+                        max_dc_power_kw=vehicle.vehicle_model.max_dc_power_kw,
+                    )
+                ),
                 departure_time=departure_time,
                 idempotency_key=idempotency_key,
             )

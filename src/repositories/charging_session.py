@@ -188,6 +188,7 @@ class ChargingSessionRepository(BaseRepository[ChargingSession]):
             .join(ChargingSchedule, ChargingSchedule.id == ChargingSession.schedule_id)
             .where(
                 ChargingSession.status == ChargingSessionStatus.STARTING,
+                ChargingSession.plugged_at.is_not(None),
                 ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
                 ChargingSchedule.planned_start_time <= moment,
             )

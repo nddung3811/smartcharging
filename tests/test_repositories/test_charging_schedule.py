@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.db.models.charging_schedule import ChargingScheduleStatus
 from src.repositories.charging_schedule import ChargingScheduleRepository
 
 
@@ -35,6 +36,25 @@ async def test_repository_rejects_schedule_without_verified_m3_provenance() -> N
                 "optimization_reason": {"slot_count": 1},
             }
         )
+
+
+@pytest.mark.asyncio
+async def test_expired_hold_query_uses_check_in_not_session_existence() -> None:
+    session = AsyncMock()
+    result = MagicMock()
+    result.all.return_value = []
+    session.scalars.return_value = result
+    moment = datetime(2026, 8, 29, tzinfo=UTC)
+
+    rows = await ChargingScheduleRepository(session).list_expired_holds(moment)
+
+    assert rows == []
+    statement = session.scalars.await_args.args[0]
+    sql = str(statement)
+    assert "charging_schedules.status" in sql
+    assert "charging_schedules.hold_until <=" in sql
+    assert "charging_sessions.plugged_at IS NOT NULL" in sql
+    assert ChargingScheduleStatus.CONFIRMED.value in statement.compile().params.values()
 
 
 @pytest.mark.asyncio

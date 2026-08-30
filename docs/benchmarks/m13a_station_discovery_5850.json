@@ -1,0 +1,264 @@
+{
+  "api_contract": {
+    "bbox_page": {
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 19.632,
+      "p50_ms": 16.141,
+      "p95_ms": 19.632,
+      "payload_bytes": 44898,
+      "repetitions": 15
+    },
+    "concurrent_bbox": {
+      "all_payloads_bytes": [
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898,
+        44898
+      ],
+      "concurrency": 12,
+      "wall_ms": 240.034
+    },
+    "connector_capability_filter": {
+      "last_result": {
+        "has_more": false,
+        "items": 58
+      },
+      "max_ms": 13.785,
+      "p50_ms": 12.215,
+      "p95_ms": 13.785,
+      "payload_bytes": 26752,
+      "repetitions": 15
+    },
+    "contract_assertions": {
+      "bbox": "106.1047130,20.7900030,106.6047130,21.2900030",
+      "hard_limit": 250,
+      "initial_items": 100,
+      "initial_map_is_not_full_dataset": true,
+      "list_has_no_nested_equipment": true,
+      "snapshot_id": "d6d82fb5-f964-5bc6-ace9-6eb6b36040bf"
+    },
+    "cursor_first_page": {
+      "last_result": {
+        "items": 100,
+        "next_cursor": "eyJyZWNvcmRfaWQiOiI5NzhiMjM3Yi0zM2QxLTVlY2EtYjk1OS0zN2ZkZDkyZjVmOGEiLCJzY29wZSI6ImE2ZjE5OWY1OTAyNGI1MTAiLCJzbmFwc2hvdF9pZCI6ImQ2ZDgyZmI1LWY5NjQtNWJjNi1hY2U5LTZlYjZiMzYwNDBiZiJ9"
+      },
+      "max_ms": 30.408,
+      "p50_ms": 15.363,
+      "p95_ms": 30.408,
+      "payload_bytes": 44898,
+      "repetitions": 15
+    },
+    "cursor_next_page": {
+      "last_result": {
+        "has_more": false,
+        "items": 73
+      },
+      "max_ms": 14.547,
+      "p50_ms": 12.864,
+      "p95_ms": 14.547,
+      "payload_bytes": 33215,
+      "repetitions": 15
+    },
+    "detail": {
+      "last_result": {
+        "id": "0006e6e6-77f0-5c26-9042-042ee29d60b3"
+      },
+      "max_ms": 7.094,
+      "p50_ms": 4.723,
+      "p95_ms": 7.094,
+      "payload_bytes": 1097,
+      "repetitions": 15
+    },
+    "radius_page": {
+      "last_result": {
+        "has_more": true,
+        "items": 100
+      },
+      "max_ms": 22.916,
+      "p50_ms": 18.136,
+      "p95_ms": 22.916,
+      "payload_bytes": 45312,
+      "repetitions": 15
+    },
+    "summary": {
+      "last_result": {
+        "total": 173
+      },
+      "max_ms": 28.009,
+      "p50_ms": 22.762,
+      "p95_ms": 28.009,
+      "payload_bytes": 218,
+      "repetitions": 15
+    }
+  },
+  "benchmark_version": "m13a-local-station-discovery-v1",
+  "database": {
+    "database_size_bytes": 40401943,
+    "discovery_bbox_explain_analyze_buffers": {
+      "execution_time_ms": 1.076,
+      "nodes": [
+        {
+          "actual_rows": 100,
+          "actual_total_time_ms": 0.952,
+          "index_name": null,
+          "node_type": "Limit",
+          "shared_hit_blocks": 522,
+          "shared_read_blocks": 0
+        },
+        {
+          "actual_rows": 100,
+          "actual_total_time_ms": 0.946,
+          "index_name": null,
+          "node_type": "Sort",
+          "shared_hit_blocks": 522,
+          "shared_read_blocks": 0
+        },
+        {
+          "actual_rows": 173,
+          "actual_total_time_ms": 0.865,
+          "index_name": null,
+          "node_type": "Bitmap Heap Scan",
+          "shared_hit_blocks": 522,
+          "shared_read_blocks": 0
+        },
+        {
+          "actual_rows": 902,
+          "actual_total_time_ms": 0.228,
+          "index_name": "ix_discovery_snapshot_longitude_id",
+          "node_type": "Bitmap Index Scan",
+          "shared_hit_blocks": 15,
+          "shared_read_blocks": 0
+        }
+      ]
+    },
+    "row_counts": {
+      "chargers": 8159,
+      "connectors": 16318,
+      "discovery_records": 5850,
+      "operational_stations": 5851
+    }
+  },
+  "environment": {
+    "cpu_count": 12,
+    "os": "Windows-10-10.0.26200-SP0",
+    "postgresql": "16.15",
+    "python": "3.11.9",
+    "routing": "deterministic stub; no network provider request"
+  },
+  "executed_at_utc": "2026-08-29T15:05:32.140808+00:00",
+  "import": {
+    "batch_size": 500,
+    "idempotent_report": {
+      "capability_profile_version": "p036-demo-capability-v1",
+      "checksum_sha256": "D0CDA81CE30A983739D25292250D8378FDC9B81792B890C8FB5F965BEA9248CF",
+      "conflicted": 0,
+      "created": 0,
+      "dataset_name": "vgreen-clean-supply",
+      "dataset_version": "m13a-local-5850",
+      "dry_run": false,
+      "profile_counts": {
+        "dc": 3541,
+        "mixed": 2309
+      },
+      "rejected": 0,
+      "rejection_reasons": {},
+      "total": 5850,
+      "unchanged": 5850,
+      "updated": 0,
+      "valid": 5850
+    },
+    "idempotent_seconds": 0.908,
+    "interrupted_seconds": 0.666,
+    "interruption_after_committed_batches": 2,
+    "persisted_after_interrupt": 1000,
+    "resume_report": {
+      "capability_profile_version": "p036-demo-capability-v1",
+      "checksum_sha256": "D0CDA81CE30A983739D25292250D8378FDC9B81792B890C8FB5F965BEA9248CF",
+      "conflicted": 0,
+      "created": 4850,
+      "dataset_name": "vgreen-clean-supply",
+      "dataset_version": "m13a-local-5850",
+      "dry_run": false,
+      "profile_counts": {
+        "dc": 3541,
+        "mixed": 2309
+      },
+      "rejected": 0,
+      "rejection_reasons": {},
+      "total": 5850,
+      "unchanged": 1000,
+      "updated": 0,
+      "valid": 5850
+    },
+    "resume_rows_per_second": 2004.06,
+    "resume_seconds": 2.919
+  },
+  "provision": {
+    "batch_size": 250,
+    "first_report": {
+      "batches": 24,
+      "conflicted": 0,
+      "created": 5850,
+      "environment": "testing",
+      "selected": 5850,
+      "snapshot_id": "d6d82fb5-f964-5bc6-ace9-6eb6b36040bf",
+      "unchanged": 0
+    },
+    "first_seconds": 226.849,
+    "rerun_report": {
+      "batches": 24,
+      "conflicted": 0,
+      "created": 0,
+      "environment": "testing",
+      "selected": 5850,
+      "snapshot_id": "d6d82fb5-f964-5bc6-ace9-6eb6b36040bf",
+      "unchanged": 5850
+    },
+    "rerun_seconds": 0.618
+  },
+  "record_count_target": 5850,
+  "source": {
+    "capability_profile_version": "p036-demo-capability-v1",
+    "importer": "src.services.station_discovery_import.import_discovery_dataset",
+    "parser": "csv.DictReader(utf-8-sig,newline='')",
+    "provisioner": "src.services.demo_discovery_provisioning.provision_demo_discovery_network",
+    "raw_source_checksum_sha256": "703BAD238075C3620E3E368065B0721CF85ED1907F6CCCC77166211B420CE953",
+    "raw_source_filename": "clean_supply.csv",
+    "raw_source_path": "D:\\Vin\\PRJ\\P-036-location\\.cache\\vgreen\\source\\interim\\clean_supply.csv",
+    "runtime_registry_checksum_sha256": "EEF0788CCDD01432FE91AA7E29893C55CA989BABEF61ECE14E5E48ED33052992",
+    "selected_rows": 5850,
+    "selection": "runtime_registry_station_id_membership",
+    "subset_checksum_sha256": "D0CDA81CE30A983739D25292250D8378FDC9B81792B890C8FB5F965BEA9248CF"
+  },
+  "verified_shortlist": {
+    "last_result": {
+      "routing_destinations": [
+        24
+      ],
+      "selected_station_count": 5
+    },
+    "max_ms": 159.298,
+    "p50_ms": 36.162,
+    "p95_ms": 159.298,
+    "payload_bytes": 56,
+    "provider_mode": "deterministic_stub_no_live_routing",
+    "repetitions": 15,
+    "unavailable_contract": {
+      "distance_km": null,
+      "duration_minutes": null,
+      "reason_code": "routing_provider_unavailable",
+      "source": "unavailable"
+    }
+  }
+}

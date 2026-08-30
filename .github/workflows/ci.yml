@@ -25,6 +25,7 @@ jobs:
       DEEPSEEK_API_KEY: test-key
       MAPBOX_API_KEY: pk.test-token
       JWT_SECRET_KEY: test-only-secret-that-is-long-enough
+      P036_TEST_MIGRATED_DATABASE: "1"
 
     services:
       postgres:

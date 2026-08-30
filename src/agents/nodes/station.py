@@ -478,16 +478,47 @@ async def get_directions_node(state: AgentState, config: Optional[RunnableConfig
                 [(Decimal(str(station["latitude"])), Decimal(str(station["longitude"])))],
             )
         )[0]
+        resolved_id = str(station["id"])
+        if route.distance_km is None or route.duration_minutes is None:
+            message = (
+                f"Mình đã mở trạm {station['name']} ({station['code']}) trên bản đồ, "
+                "nhưng dịch vụ định tuyến hiện không khả dụng nên chưa thể cung cấp "
+                "quãng đường hoặc thời gian di chuyển đáng tin cậy."
+            )
+            unavailable_update: dict[str, Any] = {
+                "messages": [AIMessage(content=message)],
+                "tool_result": {
+                    **result,
+                    "route": {
+                        "distance_km": None,
+                        "duration_minutes": None,
+                        "source": route.source,
+                        "reason_code": route.reason_code,
+                    },
+                },
+                "map_station_ids": [resolved_id],
+                "map_station_focus_id": resolved_id,
+                "map_presentation": "stations",
+                "selected_station_id": uuid.UUID(resolved_id),
+                "missing_fields": [],
+                "pending_station_candidates": [],
+                "pending_location_confirmation": None,
+                "next_action": "end",
+            }
+            if location_update is not None:
+                unavailable_update.update(location_update)
+                unavailable_update.update(
+                    missing_fields=[], validation_message=None, next_action="end"
+                )
+            return unavailable_update
         distance = route.distance_km.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
         duration = route.duration_minutes.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-        source_note = "" if route.source == "mapbox_driving" else " (ước tính theo đường thẳng)"
         message = (
             f"Từ vị trí hiện tại đến {station['name']} ({station['code']}) khoảng "
-            f"{distance} km và {duration} phút di chuyển{source_note}. "
+            f"{distance} km và {duration} phút di chuyển. "
             f"Địa chỉ trạm: {station.get('address') or 'chưa cập nhật'}. "
             "Mình đã mở trạm và tuyến đường trên bản đồ."
         )
-        resolved_id = str(station["id"])
         update: dict[str, Any] = {
             "messages": [AIMessage(content=message)],
             "tool_result": {

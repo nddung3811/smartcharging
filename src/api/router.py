@@ -10,6 +10,8 @@ from src.api.routes.charging_schedules import router as charging_schedules_route
 from src.api.routes.charging_sessions import router as charging_sessions_router
 from src.api.routes.conversations import router as conversations_router
 from src.api.routes.notifications import router as notifications_router
+from src.api.routes.optimization_runs import router as optimization_runs_router
+from src.api.routes.station_discovery import router as station_discovery_router
 from src.api.routes.stations import router as stations_router
 from src.api.routes.system import router as system_router
 from src.api.routes.telemetry import router as telemetry_router
@@ -25,7 +27,9 @@ api_v1_router.include_router(users_router)
 api_v1_router.include_router(vehicles_router)
 api_v1_router.include_router(catalogs_router)
 api_v1_router.include_router(stations_router)
+api_v1_router.include_router(station_discovery_router)
 api_v1_router.include_router(verified_decisions_router)
+api_v1_router.include_router(optimization_runs_router)
 api_v1_router.include_router(chargers_router)
 api_v1_router.include_router(charging_requests_router)
 api_v1_router.include_router(charging_schedules_router)

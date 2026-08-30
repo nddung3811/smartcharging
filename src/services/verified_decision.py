@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
+from src.core.connectors import ConnectorContractError
 from src.db.models.charger import Charger, ChargerConnector
 from src.db.models.charging_request import ChargingRequest, ChargingRequestStatus
 from src.db.models.charging_schedule import (
@@ -25,8 +27,9 @@ from src.db.models.schedule_slot import ScheduleSlot
 from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
-from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
+from src.db.models.verified_decision import OptimizationRun, VerifiedActionProposal, VerifiedOffer
 from src.integrations.economics import VerifiedEconomicsAdapter
+from src.integrations.request_capabilities import verified_request_capabilities
 from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
     SingleSnapshotStateProvider,
@@ -46,7 +49,7 @@ from src.services.base import (
     transaction,
     utc_now,
 )
-from src.verified_charging.domain.charging import ConnectorType
+from src.services.optimization_run import OptimizationRunService
 from src.verified_charging.economics.models import EconomicComparisonContext
 from src.verified_charging.economics.ranking import rank_verified_offers_by_cost
 from src.verified_charging.network_offers.contracts import (
@@ -118,6 +121,37 @@ class VerifiedDecisionService:
     ) -> tuple[str, str, list[VerifiedOffer]]:
         request = await self._request_for_actor(request_id, actor)
         self._validate_request(request)
+        started_at = time.perf_counter()
+        run = await OptimizationRunService.start_durable(
+            user_id=request.user_id,
+            request_id=request.id,
+            trigger_reason="verified_recommendation",
+            input_snapshot=self._optimization_input_snapshot(request, required_station_id),
+        )
+        try:
+            return await self._recommend_with_audit(
+                request,
+                required_station_id=required_station_id,
+                run=run,
+                started_at=started_at,
+            )
+        except Exception as exc:
+            await OptimizationRunService.finish_durable(
+                run.id,
+                status=self._optimization_failure_status(exc),
+                duration_ms=self._duration_ms(started_at),
+                error_code=self._optimization_error_code(exc),
+            )
+            raise
+
+    async def _recommend_with_audit(
+        self,
+        request: ChargingRequest,
+        *,
+        required_station_id: uuid.UUID | None,
+        run: OptimizationRun,
+        started_at: float,
+    ) -> tuple[str, str, list[VerifiedOffer]]:
         bundle = await self._snapshot(request)
         verified_energy = request.required_energy_kwh
         turn, result = self._run_recommendation(
@@ -236,6 +270,7 @@ class VerifiedDecisionService:
             values = dict(
                 user_id=request.user_id,
                 request_id=request.id,
+                optimization_run_id=run.id,
                 station_id=uuid.UUID(offer.station_id),
                 station_name=station.name,
                 station_address=station.address,
@@ -256,6 +291,7 @@ class VerifiedDecisionService:
                     "snapshot_minute": bundle.state.current_minute,
                     "offer": _json_value(offer),
                     "connector_max_power_kw": str(connector.max_power_kw),
+                    "connector_type": connector.connector_type.value,
                     "requested_energy_kwh": str(request.required_energy_kwh),
                     "verified_energy_kwh": str(verified_energy),
                     "requested_target_soc": str(request.target_soc),
@@ -284,7 +320,74 @@ class VerifiedDecisionService:
                 f"Hệ thống đã xác minh các phương án sạc một phần, dự kiến đạt khoảng "
                 f"{expected_final_soc}% đúng deadline."
             )
+        await OptimizationRunService(self.session).finish_in_transaction(
+            run.id,
+            status="succeeded",
+            duration_ms=self._duration_ms(started_at),
+            network_snapshot_version=bundle.state.source_sequence_or_version,
+            solver_metadata={
+                "engine": "verified_m3",
+                "snapshot_minute": bundle.state.current_minute,
+                "candidate_count": len(bundle.state.station_ids),
+            },
+            result_summary=self._optimization_result_summary(bundle, persisted),
+        )
         return (turn.reply.verdict.value, message, persisted)
+
+    @staticmethod
+    def _duration_ms(started_at: float) -> int:
+        return max(0, int((time.perf_counter() - started_at) * 1000))
+
+    @staticmethod
+    def _optimization_failure_status(error: Exception) -> str:
+        if isinstance(error, ProvenInfeasibleError):
+            return "infeasible"
+        if isinstance(error, VerificationUnresolvedError):
+            return "unresolved"
+        return "failed"
+
+    @staticmethod
+    def _optimization_error_code(error: Exception) -> str:
+        detail_code = getattr(error, "detail_code", None)
+        return str(detail_code or error.__class__.__name__).upper()[:80]
+
+    @staticmethod
+    def _optimization_input_snapshot(
+        request: ChargingRequest, required_station_id: uuid.UUID | None
+    ) -> dict[str, Any]:
+        return {
+            "request_id": str(request.id),
+            "vehicle_id": str(request.vehicle_id),
+            "current_soc": str(request.current_soc),
+            "target_soc": str(request.target_soc),
+            "required_energy_kwh": str(request.required_energy_kwh),
+            "earliest_start_time": request.earliest_start_time.isoformat(),
+            "departure_time": request.departure_time.isoformat(),
+            "connector_capabilities": request.connector_capabilities,
+            "max_search_radius_km": str(request.max_search_radius_km),
+            "required_station_id": str(required_station_id) if required_station_id else None,
+        }
+
+    @staticmethod
+    def _optimization_result_summary(
+        bundle: SnapshotBundle, offers: list[VerifiedOffer]
+    ) -> dict[str, Any]:
+        waiting_minutes = [
+            max(0, int((offer.charging_start_at - offer.arrival_at).total_seconds() / 60))
+            for offer in offers
+        ]
+        fees = [offer.user_energy_fee for offer in offers if offer.user_energy_fee is not None]
+        return {
+            "candidate_count": len(bundle.state.station_ids),
+            "verified_offer_count": len(offers),
+            "expected_waiting_minutes": min(waiting_minutes) if waiting_minutes else None,
+            "travel_minutes": min((offer.travel_minutes for offer in offers), default=None),
+            "estimated_cost_vnd": str(min(fees)) if fees else None,
+            "load_before_kw": None,
+            "load_after_kw": None,
+            "baseline_saving_vnd": None,
+            "infeasibility_reason": None,
+        }
 
     def _run_recommendation(
         self,
@@ -298,7 +401,14 @@ class VerifiedDecisionService:
         captured: dict[str, NetworkRecommendationResult] = {}
 
         def recommender(snapshot, network_request, top_k):
-            result = recommend_initial_network(snapshot, network_request, top_k)
+            result = recommend_initial_network(
+                snapshot,
+                dataclasses.replace(
+                    network_request,
+                    connector_capabilities=verified_request_capabilities(request),
+                ),
+                top_k,
+            )
             captured["result"] = result
             return result
 
@@ -596,7 +706,14 @@ class VerifiedDecisionService:
             captured: dict[str, NetworkRecommendationResult] = {}
 
             def recommender(snapshot, network_request, top_k):
-                result = recommend_initial_network(snapshot, network_request, top_k)
+                result = recommend_initial_network(
+                    snapshot,
+                    dataclasses.replace(
+                        network_request,
+                        connector_capabilities=verified_request_capabilities(request),
+                    ),
+                    top_k,
+                )
                 captured["result"] = result
                 return result
 
@@ -703,6 +820,7 @@ class VerifiedDecisionService:
         if latest is not None and latest.status in {ChargingScheduleStatus.PROPOSED, ChargingScheduleStatus.CONFIRMED}:
             await self.schedules.update_status(latest, ChargingScheduleStatus.SUPERSEDED)
         route = bundle.routes[str(offer.station_id)]
+        arrival_due_at = offer.arrival_at
         schedule = await self.schedules.create(
             {
                 "request_id": request.id,
@@ -715,6 +833,9 @@ class VerifiedDecisionService:
                 "version": await self.schedules.get_next_version(request.id),
                 "planned_start_time": _from_minute(min(item.start_minute for item in slices)),
                 "planned_end_time": _from_minute(max(item.end_minute for item in slices)),
+                "arrival_due_at": arrival_due_at,
+                "hold_until": arrival_due_at
+                + timedelta(minutes=settings.reservation_hold_minutes),
                 "expected_energy_kwh": (
                     offer.verified_energy_kwh or request.required_energy_kwh
                 ),
@@ -794,14 +915,19 @@ class VerifiedDecisionService:
             raise BusinessRuleError("Charging deadline must be in the future")
         if request.required_energy_kwh is None:
             raise BusinessRuleError("Charging request has no computed energy demand")
-        if _connector_type(request) is None:
-            raise BusinessRuleError("Verified engine currently supports CCS2 and CHAdeMO vehicles")
+        try:
+            verified_request_capabilities(request)
+        except ConnectorContractError as exc:
+            raise BusinessRuleError(
+                str(exc),
+                detail_code=exc.reason_code,
+            ) from exc
 
     async def _snapshot(self, request: ChargingRequest) -> SnapshotBundle:
         try:
             return await PostgreSQLVerifiedStateAdapter(self.session).load_for_request(request)
         except VerifiedStateAdapterError as exc:
-            raise BusinessRuleError(str(exc)) from exc
+            raise BusinessRuleError(str(exc), detail_code=exc.detail_code) from exc
 
     async def _lock_network_state(self) -> None:
         """Serialize verified commits before taking their authoritative snapshot."""
@@ -870,13 +996,13 @@ class VerifiedDecisionService:
         request: ChargingRequest,
         required_energy_kwh: Decimal | None = None,
     ) -> tuple[tuple[str, Any], ...]:
-        connector = _connector_type(request)
-        if connector is None or request.required_energy_kwh is None:
+        capability = verified_request_capabilities(request)[0]
+        if request.required_energy_kwh is None:
             raise BusinessRuleError("Request is not supported by the verified engine")
         return (
-            ("connector_type", connector.value),
+            ("connector_type", capability.connector_type.value),
             ("energy_deadline_minute", int(request.departure_time.timestamp() // 60)),
-            ("max_power_kw", float(request.vehicle.max_charging_power_kw)),
+            ("max_power_kw", capability.max_power_kw),
             ("origin_id", self._origin_id(request)),
             (
                 "required_energy_kwh",
@@ -908,15 +1034,6 @@ class VerifiedDecisionService:
                 solve_limit_seconds or settings.verified_solve_limit_seconds
             ),
         )
-
-
-def _connector_type(request: ChargingRequest) -> ConnectorType | None:
-    value = request.vehicle.connector_type.value
-    if value == "ccs2":
-        return ConnectorType.CCS2
-    if value == "chademo":
-        return ConnectorType.CHADEMO
-    return None
 
 
 def _from_minute(value: int) -> datetime:

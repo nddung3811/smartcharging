@@ -4,18 +4,26 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus, ConnectorType
+from src.core.config import settings
+from src.db.models.charger import Charger, ChargerConnector, ChargerStatus, ConnectorStatus
 from src.db.models.charging_request import ChargingRequestStatus
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
-from src.db.models.pricing import DEFAULT_IDLE_FEE_TIERS, PricingPolicy
+from src.db.models.pricing import PricingPolicy
 from src.db.models.station import ChargingStation, StationStatus
 from src.repositories.catalog import ChargerTypeRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.station import StationRepository
 from src.schemas.station import StationProvisionCreate, StationUpdate
 from src.services.base import BusinessRuleError, ConflictError, ResourceNotFoundError, transaction, utc_now
-from src.services.routing import RoutingService, haversine_km
+from src.services.routing import RoutingService
+from src.services.station_provisioning import (
+    canonical_station_code,
+    equipment_rows,
+    pricing_policy_values,
+    resolve_station_charger_mix,
+    station_values,
+)
 
 
 class StationService:
@@ -28,73 +36,27 @@ class StationService:
         async with transaction(self.session):
             if payload.idempotency_key:
                 replay = await self.session.scalar(
-                    select(ChargingStation).where(
-                        ChargingStation.provisioning_key == payload.idempotency_key
-                    )
+                    select(ChargingStation).where(ChargingStation.provisioning_key == payload.idempotency_key)
                 )
                 if replay:
                     loaded = await self.stations.get_design(replay.id)
                     return loaded or replay
-            code = payload.code.strip().upper()
+            code = canonical_station_code(payload.code)
             if await self.stations.get_by_code(code):
                 raise ConflictError("Station code already exists")
-            mixes = [item for item in payload.charger_mix if item.quantity > 0]
-            if not mixes:
-                raise BusinessRuleError(
-                    "At least one charger is required",
-                    detail_code="station_charger_required",
-                )
-            station_values = payload.model_dump(
-                exclude={"charger_mix", "idempotency_key"}
-            )
-            station_values.update(code=code, provisioning_key=payload.idempotency_key)
-            station = await self.stations.create(station_values)
-            sequence = 1
-            for mix in mixes:
+            templates = {}
+            for mix in payload.charger_mix:
+                if mix.quantity <= 0:
+                    continue
                 charger_type = await self.charger_types.get_published(mix.charger_type_id)
-                if charger_type is None:
-                    raise ResourceNotFoundError("Published charger type not found")
-                for _ in range(mix.quantity):
-                    charger = Charger(
-                        station_id=station.id,
-                        charger_type_id=charger_type.id,
-                        code=f"{code}-{charger_type.code}-{sequence:03d}",
-                        name=f"{charger_type.display_name} #{sequence}",
-                        status=ChargerStatus.AVAILABLE,
-                        connector_type=ConnectorType(charger_type.connector_type),
-                        # Catalog power is per connector. The parent charger
-                        # stores the aggregate ceiling used by allocation and
-                        # telemetry across all of its independent ports.
-                        max_power_kw=(
-                            charger_type.connector_max_power_kw
-                            * charger_type.connector_count
-                        ),
-                        current_power_kw=Decimal("0"),
-                        is_enabled=True,
-                    )
-                    self.session.add(charger)
-                    await self.session.flush()
-                    for connector_no in range(1, charger_type.connector_count + 1):
-                        self.session.add(
-                            ChargerConnector(
-                                charger_id=charger.id,
-                                connector_number=connector_no,
-                                connector_type=ConnectorType(charger_type.connector_type),
-                                max_power_kw=charger_type.connector_max_power_kw,
-                                status=ConnectorStatus.AVAILABLE,
-                            )
-                        )
-                    sequence += 1
-            self.session.add(
-                PricingPolicy(
-                    station_id=station.id,
-                    name="VinFast standard charging",
-                    version=1,
-                    energy_rate_vnd_per_kwh=Decimal("3858"),
-                    idle_fee_tiers=DEFAULT_IDLE_FEE_TIERS,
-                    effective_from=utc_now(),
-                )
-            )
+                if charger_type is not None:
+                    templates[mix.charger_type_id] = charger_type
+            resolved_mixes = resolve_station_charger_mix(payload.charger_mix, templates)
+            station = await self.stations.create(station_values(payload))
+            rows = equipment_rows(station.id, code, resolved_mixes)
+            self.session.add_all(Charger(**values) for values in rows.chargers)
+            self.session.add_all(ChargerConnector(**values) for values in rows.connectors)
+            self.session.add(PricingPolicy(**pricing_policy_values(station.id, utc_now())))
             await self.session.flush()
             loaded = await self.stations.get_design(station.id)
             if loaded is None:
@@ -150,9 +112,7 @@ class StationService:
                 .limit(1)
             )
             if physically_connected is not None:
-                raise ConflictError(
-                    "Station still has a connected vehicle; unplug or force-release it first"
-                )
+                raise ConflictError("Station still has a connected vehicle; unplug or force-release it first")
 
             schedules = list(
                 (
@@ -185,9 +145,7 @@ class StationService:
                     simulator_session.status = ChargingSessionStatus.UNPLUGGED
                     simulator_session.ended_at = deleted_at
                     simulator_session.unplugged_at = deleted_at
-                    simulator_session.unplug_event_id = (
-                        f"station-delete:{station.id}:{simulator_session.id}"
-                    )
+                    simulator_session.unplug_event_id = f"station-delete:{station.id}:{simulator_session.id}"
                 request = await requests.get_by_id(schedule.request_id)
                 if request and request.status not in {
                     ChargingRequestStatus.COMPLETED,
@@ -208,18 +166,20 @@ class StationService:
             await self.session.flush()
 
     async def nearby(
-        self, latitude: Decimal, longitude: Decimal, radius_km: Decimal
+        self,
+        latitude: Decimal,
+        longitude: Decimal,
+        radius_km: Decimal,
+        *,
+        limit: int | None = None,
     ) -> list[tuple[ChargingStation, Decimal, object]]:
-        stations = await self.stations.list_all_designs(active_only=True)
-        candidates = []
-        for station in stations:
-            distance = haversine_km(latitude, longitude, station.latitude, station.longitude)
-            if distance <= radius_km:
-                candidates.append((station, distance))
+        candidates = await self.stations.spatial_preselect(
+            latitude=latitude,
+            longitude=longitude,
+            radius_km=radius_km,
+            limit=limit or settings.routing_candidate_limit,
+        )
         routes = await RoutingService().matrix(
             (latitude, longitude), [(item[0].latitude, item[0].longitude) for item in candidates]
         )
-        return [
-            (station, distance, route)
-            for (station, distance), route in zip(candidates, routes, strict=True)
-        ]
+        return [(station, distance, route) for (station, distance), route in zip(candidates, routes, strict=True)]
