@@ -12,6 +12,9 @@ from src.db.models.station import ChargingStation, StationStatus
 from src.schemas.health import ReadinessReason
 from src.services.readiness import inspect_business_readiness
 
+# The m00 prefix makes this module collect before stateful migration integration tests. Those
+# tests intentionally commit provisioned stations into the shared CI database.
+
 
 def test_corrective_migration_only_deactivates_connectorless_legacy_site(
     monkeypatch: pytest.MonkeyPatch,
