@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api/domain";
+import { deduplicateNotifications } from "@/lib/notifications";
 
 export function NotificationCenter({ onUnreadChange, onOpenChat }) {
   const router = useRouter();
@@ -15,7 +16,7 @@ export function NotificationCenter({ onUnreadChange, onOpenChat }) {
 
   const refresh = useCallback(async () => {
     try {
-      const items = await api.notifications();
+      const items = deduplicateNotifications(await api.notifications());
       onUnreadChange(items.filter((item) => !item.is_read).length);
       const fresh = !toast && items.find(
         (item) => !item.popup_shown_at && !knownIds.current.has(item.id),

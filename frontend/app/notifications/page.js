@@ -4,10 +4,11 @@ import { useCallback,useEffect,useState } from "react";
 import { api } from "@/lib/api/domain";
 import { formatDateTime } from "@/lib/format";
 import { LoadingBlock } from "@/components/AsyncState";
+import { deduplicateNotifications } from "@/lib/notifications";
 
 export default function NotificationsPage(){
   const [items,setItems]=useState(null),[error,setError]=useState("");
-  const load=useCallback(()=>api.notifications().then(setItems).catch(e=>setError(e.message)),[]);
+  const load=useCallback(()=>api.notifications().then(deduplicateNotifications).then(setItems).catch(e=>setError(e.message)),[]);
   useEffect(()=>{load();},[load]);
   async function read(id){await api.markNotificationRead(id);window.dispatchEvent(new Event("smartcharging:notifications-refresh"));await load();}
   async function open(n){if(!n.is_read)await api.markNotificationRead(n.id);const conversationId=n.payload?.conversation_id;if(n.notification_type==="approval_required"&&conversationId){window.dispatchEvent(new CustomEvent("smartcharging:open-chat",{detail:{conversationId}}));window.dispatchEvent(new Event("smartcharging:notifications-refresh"));return;}await load();}

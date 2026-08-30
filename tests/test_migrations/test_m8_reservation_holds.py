@@ -12,7 +12,6 @@ from sqlalchemy import select
 from migrations.versions import f03600000010_add_schedule_hold_and_release as migration
 from scripts.seed_demo_network import DEMO_STATION_CODE, seed_demo_network
 from src.core.asyncio_compat import configure_windows_selector_event_loop
-from src.core.config import settings
 from src.core.connectors import ConnectorType
 from src.core.database import AsyncSessionLocal
 from src.db.models.catalog import CatalogStatus, VehicleModel
@@ -78,7 +77,13 @@ async def test_hold_expiring_notification_is_persistent_and_deduplicated() -> No
 @pytest.mark.asyncio
 async def test_schedule_reminder_is_rendered_from_facts() -> None:
     now = datetime(2026, 8, 29, 8, tzinfo=UTC)
-    schedule = SimpleNamespace(id=uuid.uuid4(), station_id=uuid.uuid4())
+    schedule = SimpleNamespace(
+        id=uuid.uuid4(),
+        station_id=uuid.uuid4(),
+        arrival_due_at=now + timedelta(minutes=12),
+        hold_until=now + timedelta(minutes=22),
+        route_duration_minutes=Decimal("18"),
+    )
     user_id = uuid.uuid4()
     db = MagicMock()
     result = MagicMock()
@@ -96,7 +101,8 @@ async def test_schedule_reminder_is_rendered_from_facts() -> None:
 
     call = service.notifications.create_from_facts.await_args
     assert call.kwargs["bundle"].event == "schedule_start_reminder"
-    assert call.kwargs["bundle"].facts["remaining_minutes"] == settings.schedule_reminder_minutes
+    assert call.kwargs["bundle"].facts["remaining_minutes"] == 12
+    assert call.kwargs["bundle"].facts["travel_minutes"] == 18
     assert call.kwargs["bundle"].evidence["station_id"] == str(schedule.station_id)
 
 

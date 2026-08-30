@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 
 from sqlalchemy import exists, select
@@ -7,8 +8,9 @@ from src.core.config import settings
 from src.db.models.approval_request import ApprovalRequest, ApprovalStatus
 from src.db.models.charging_request import ChargingRequest
 from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleStatus
-from src.db.models.charging_session import ChargingSession
+from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.notification import NotificationType
+from src.db.models.vehicle import Vehicle
 from src.repositories.charging_session import ChargingSessionRepository
 from src.schemas.notification import NotificationCreate
 from src.services.base import utc_now
@@ -29,6 +31,7 @@ class ProactiveNotificationService:
             await self._notify_idle_fee_started()
             + await self._notify_upcoming_schedules()
             + await self._notify_expiring_holds()
+            + await self._notify_full_charge_soon()
             + await self._remind_pending_system_approvals()
         )
 
@@ -75,10 +78,25 @@ class ProactiveNotificationService:
                 ChargingSchedule.status == ChargingScheduleStatus.CONFIRMED,
                 ChargingSchedule.arrival_due_at > now,
                 ChargingSchedule.arrival_due_at <= window_end,
+                ~exists(
+                    select(ChargingSession.id).where(
+                        ChargingSession.schedule_id == ChargingSchedule.id,
+                        ChargingSession.plugged_at.is_not(None),
+                    )
+                ),
             )
         )
         created = 0
         for schedule, user_id in result.all():
+            remaining_minutes = max(
+                1,
+                math.ceil((schedule.arrival_due_at - now).total_seconds() / 60),
+            )
+            travel_minutes = (
+                float(schedule.route_duration_minutes)
+                if schedule.route_duration_minutes is not None
+                else None
+            )
             notification = await self.notifications.create_from_facts(
                 user_id=user_id,
                 bundle=NotificationFactBundle(
@@ -88,17 +106,82 @@ class ProactiveNotificationService:
                     notification_type=NotificationType.SCHEDULE_CHANGED,
                     title="Lịch sạc sắp bắt đầu",
                     fallback_content=(
-                        f"Lịch sạc sẽ bắt đầu trong tối đa "
-                        f"{settings.schedule_reminder_minutes} phút. "
-                        "Hãy bảo đảm xe đã sẵn sàng tại đúng trạm."
+                        f"Bạn còn khoảng {remaining_minutes} phút để đến trạm. "
+                        f"Hệ thống sẽ giữ chỗ đến {schedule.hold_until.isoformat()}; "
+                        "hãy check-in trước mốc này."
                     ),
                     facts={
-                        "remaining_minutes": settings.schedule_reminder_minutes,
+                        "remaining_minutes": remaining_minutes,
+                        "travel_minutes": travel_minutes,
+                        "arrival_due_at": schedule.arrival_due_at.isoformat(),
+                        "hold_until": schedule.hold_until.isoformat(),
                     },
                     evidence={
                         "schedule_id": str(schedule.id),
                         "station_id": str(schedule.station_id),
                     },
+                ),
+            )
+            created += int(notification is not None)
+        return created
+
+    async def _notify_full_charge_soon(self) -> int:
+        """Warn once when a charging session is estimated to reach 100% soon."""
+
+        now = utc_now()
+        result = await self.db.execute(
+            select(
+                ChargingSession,
+                Vehicle.user_id,
+                Vehicle.battery_capacity_kwh,
+                Vehicle.charging_efficiency,
+            )
+            .join(Vehicle, Vehicle.id == ChargingSession.vehicle_id)
+            .where(
+                ChargingSession.status == ChargingSessionStatus.CHARGING,
+                ChargingSession.current_soc.is_not(None),
+                ChargingSession.current_soc < 100,
+                ChargingSession.current_power_kw > 0,
+            )
+        )
+        created = 0
+        for charging_session, user_id, capacity_kwh, efficiency in result.all():
+            remaining_grid_kwh = (
+                capacity_kwh
+                * (100 - charging_session.current_soc)
+                / 100
+                / efficiency
+            )
+            remaining_minutes = max(
+                1,
+                math.ceil(
+                    float(
+                        remaining_grid_kwh
+                        / charging_session.current_power_kw
+                        * 60
+                    )
+                ),
+            )
+            if remaining_minutes > settings.full_charge_reminder_minutes:
+                continue
+            estimated_full_at = now + timedelta(minutes=remaining_minutes)
+            notification = await self.notifications.create_from_facts(
+                user_id=user_id,
+                bundle=NotificationFactBundle(
+                    event="battery_full_soon",
+                    entity_key="session_id",
+                    entity_id=str(charging_session.id),
+                    notification_type=NotificationType.CHARGING_COMPLETED,
+                    title="Xe sắp sạc đầy",
+                    fallback_content=(
+                        f"Xe dự kiến đầy 100% sau khoảng {remaining_minutes} phút, "
+                        f"vào lúc {estimated_full_at.isoformat()}."
+                    ),
+                    facts={
+                        "remaining_minutes": remaining_minutes,
+                        "estimated_full_at": estimated_full_at.isoformat(),
+                    },
+                    evidence={"session_id": str(charging_session.id)},
                 ),
             )
             created += int(notification is not None)

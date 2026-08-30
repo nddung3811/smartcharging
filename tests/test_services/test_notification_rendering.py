@@ -55,6 +55,9 @@ async def test_fact_notification_uses_existing_event_recipient_deduplication() -
     assert payload.user_id == user_id
     assert payload.payload == {
         "event": "reservation_hold_expiring",
+        "schedule_id": "schedule-1",
+        "entity_key": "schedule_id",
+        "entity_id": "schedule-1",
         "facts": _bundle().facts,
         "evidence": _bundle().evidence,
         "rendered_by": "deterministic",

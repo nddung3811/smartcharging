@@ -294,6 +294,7 @@ class ChargingSessionService:
                 ChargingScheduleStatus.CONFIRMED,
             }:
                 await self.schedules.update_status(schedule, ChargingScheduleStatus.ACTIVE)
+            await self._notify_charging_started(charging_session, vehicle.user_id)
             return charging_session
 
     async def create_from_schedule(
@@ -518,7 +519,31 @@ class ChargingSessionService:
                 )
         await self.schedules.update_status(schedule, ChargingScheduleStatus.ACTIVE)
         await self._refresh_charger_power(charger.id, moment)
+        await self._notify_charging_started(charging_session, vehicle.user_id)
         return True
+
+    async def _notify_charging_started(
+        self, charging_session: ChargingSession, user_id: uuid.UUID
+    ) -> None:
+        await NotificationService(self.session).create_from_facts(
+            user_id=user_id,
+            bundle=NotificationFactBundle(
+                event="charging_started",
+                entity_key="session_id",
+                entity_id=str(charging_session.id),
+                notification_type=NotificationType.CHARGING_STARTED,
+                title="Xe đã bắt đầu sạc",
+                fallback_content=(
+                    f"Phiên sạc đã bắt đầu với mức pin {charging_session.current_soc}% "
+                    f"và công suất {charging_session.current_power_kw} kW."
+                ),
+                facts={
+                    "current_soc": str(charging_session.current_soc),
+                    "current_power_kw": str(charging_session.current_power_kw),
+                },
+                evidence={"session_id": str(charging_session.id)},
+            ),
+        )
 
     async def tick(
         self, session_id: uuid.UUID, payload: SessionTickRequest, actor: User | None = None
