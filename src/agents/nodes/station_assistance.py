@@ -1,7 +1,7 @@
 """Compound station discovery, compatibility, and reachability capability."""
 
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID
 
 from langchain_core.messages import AIMessage
@@ -10,10 +10,24 @@ from langchain_core.runnables import RunnableConfig
 from src.agents.dialogue import clarification_update, dialogue_frame
 from src.agents.formatting import display_number, vehicle_label
 from src.agents.nodes._shared import _manual_location_update, _runtime, _tool_error, _unexpected_error
+from src.agents.policy import planned_arguments
 from src.agents.state import AgentState
 from src.agents.tools import find_nearby_charging_stations, list_user_vehicles
-from src.agents.policy import planned_arguments
 from src.agents.vehicle_range import estimate_vehicle_range
+from src.services.station_forecast import StationForecastService
+
+# Số trạm gần nhất được chấm dự báo. Mỗi lần chấm là một truy vấn cộng một lần
+# chạy mô hình; chấm cả danh sách làm câu trả lời chậm hẳn mà lợi ích thêm rất
+# nhỏ, vì tài xế hiếm khi cân nhắc quá vài trạm đầu.
+_FORECAST_CANDIDATES = 4
+
+# Ngưỡng coi là "nhiều khả năng còn chỗ" khi tới nơi, khớp với nhãn hiển thị
+# trong src/forecasting/predict.py.
+_LIKELY_FREE = 0.7
+
+# Dùng khi tuyến đường chưa cho biết thời gian đi: đủ xa để dự báo có ích, đủ
+# gần để hợp lý với một chuyến trong thành phố.
+_DEFAULT_LEAD_MINUTES = 30
 
 
 def _compatible_connectors(station: dict[str, Any], connector_type: str) -> list[dict[str, Any]]:
@@ -27,7 +41,63 @@ def _compatible_connectors(station: dict[str, Any], connector_type: str) -> list
     ]
 
 
-async def station_assistance_node(state: AgentState, config: Optional[RunnableConfig] = None) -> dict[str, Any]:
+async def _arrival_outlook(db: Any, stations: list[dict[str, Any]]) -> dict[str, Any]:
+    """Chấm khả năng còn chỗ khi tới nơi cho vài trạm gần nhất.
+
+    Mốc dự báo lấy đúng thời gian lái xe của tuyến đường, nên trả lời được câu
+    hỏi thật của tài xế: lúc TÔI tới thì trạm thế nào, chứ không phải lúc này.
+
+    Thiếu mô hình hoặc lỗi dự báo thì bỏ qua trạm đó. Trợ lý vẫn trả lời được
+    bằng khoảng cách và tầm hoạt động như trước — dự báo là phần tăng thêm,
+    không phải điều kiện để tính năng chạy.
+    """
+
+    service = StationForecastService(db)
+    outlook: dict[str, Any] = {}
+    for station in stations[:_FORECAST_CANDIDATES]:
+        duration = station.get("route_duration_minutes")
+        minutes = _DEFAULT_LEAD_MINUTES if duration is None else int(round(float(duration)))
+        try:
+            result, _ = await service.forecast(
+                UUID(str(station["id"])), max(0, min(minutes, 180))
+            )
+        except Exception:
+            continue
+        outlook[str(station["id"])] = result
+    return outlook
+
+
+def _choose_station(
+    compatible: list[dict[str, Any]], outlook: dict[str, Any]
+) -> dict[str, Any]:
+    """Chọn trạm gần nhất mà khi tới nơi vẫn nhiều khả năng còn chỗ.
+
+    Khoảng cách vẫn là tiêu chí đầu — danh sách đã sắp theo đó — nhưng bỏ qua
+    những trạm đầu danh sách gần như chắc chắn kín cổng vào lúc tài xế tới.
+    Không trạm nào đạt ngưỡng thì giữ nguyên trạm gần nhất và nói thẳng khả
+    năng phải chờ, thay vì lặng lẽ đẩy tài xế tới chỗ hết chỗ.
+    """
+
+    for station in compatible[:_FORECAST_CANDIDATES]:
+        result = outlook.get(str(station["id"]))
+        if result is not None and result.probability_free >= _LIKELY_FREE:
+            return station
+    return compatible[0]
+
+
+def _outlook_sentence(result: Any) -> str:
+    """Một câu về khả năng còn chỗ khi tới nơi, kèm mức độ chắc chắn."""
+
+    if result is None:
+        return ""
+    return (
+        f" Dự báo lúc tới nơi (sau khoảng {result.lead_minutes} phút): "
+        f"{result.label.lower()}, khoảng {int(round(result.probability_free * 100))}% "
+        f"còn cổng trống, ước tính {result.predicted_busy:.1f}/{result.capacity} cổng bận."
+    )
+
+
+async def station_assistance_node(state: AgentState, config: RunnableConfig | None = None) -> dict[str, Any]:
     """Find a compatible station and conservatively estimate reachability."""
 
     try:
@@ -161,7 +231,11 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
                 "map_station_ids": [],
                 "next_action": "end",
             }
-        station = compatible[0]
+        # Gần nhất chưa chắc là tốt nhất: một trạm sát bên nhưng kín cổng lúc
+        # tới nơi thì tệ hơn một trạm xa hơn vài phút mà cắm được ngay.
+        outlook = await _arrival_outlook(db, compatible)
+        station = _choose_station(compatible, outlook)
+        chosen_outlook = outlook.get(str(station["id"]))
         distance = Decimal(str(station.get("route_distance_km") or station["straight_line_distance_km"]))
         estimate = estimate_vehicle_range(vehicle, current_soc)
         estimated_range_km = Decimal(str(estimate["estimated_range_km"]))
@@ -193,6 +267,7 @@ async def station_assistance_node(state: AgentState, config: Optional[RunnableCo
                             else ""
                         )
                         + f". {reachability}. {battery_summary}"
+                        + _outlook_sentence(chosen_outlook)
                     )
                 )
             ],
