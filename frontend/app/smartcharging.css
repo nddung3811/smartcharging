@@ -897,8 +897,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
   .float-card-icon img { width: 26px; height: 26px; }
   .float-card-copy { display: grid; min-width: 0; gap: 3px; }
   .energy-orbit .float-card small { color: var(--text-primary); font-size: 7px; font-weight: 700; letter-spacing: .035em; white-space: nowrap; }
-  .energy-orbit .float-card strong { color: var(--text-primary); font-size: 11px; white-space: nowrap; }
-  .energy-orbit .float-card strong::first-letter { color: var(--brand-green); }
+  .energy-orbit .float-card strong { color: var(--brand-green); font-size: 11px; white-space: nowrap; }
   .energy-orbit .float-top { top: 144px; right: auto; left: 8px; }
   .energy-orbit .float-bottom { top: 180px; right: 8px; bottom: auto; left: auto; padding-left: 10px; }
   .energy-orbit .pulse { display: none; }
