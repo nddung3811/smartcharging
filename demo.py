@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from math import isfinite
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -26,12 +27,22 @@ class Station:
     power_kw: float
     connector: str
     available: bool = True
+    unit_price_vnd: int = 0
 
     def __post_init__(self) -> None:
         if not isfinite(self.travel_minutes) or self.travel_minutes < 0:
             raise ValueError("Travel time must be nonnegative and finite")
         if not isfinite(self.power_kw) or self.power_kw <= 0:
             raise ValueError("Station power must be positive and finite")
+        if self.unit_price_vnd < 0:
+            raise ValueError("Unit price must be nonnegative")
+
+
+@dataclass(frozen=True)
+class Offer:
+    station_name: str
+    total_minutes: float
+    estimated_cost_vnd: float
 
 
 def verified_minutes(request: Request, station: Station) -> float | None:
@@ -41,14 +52,28 @@ def verified_minutes(request: Request, station: Station) -> float | None:
     return minutes if minutes <= request.minutes_until_deadline else None
 
 
-def find_offer(request: Request, stations: tuple[Station, ...]) -> str | None:
-    feasible = (
-        (minutes, station.name)
+def rank_offers(
+    request: Request,
+    stations: tuple[Station, ...],
+    *,
+    priority: Literal["fastest", "cheapest"] = "fastest",
+) -> list[Offer]:
+    feasible = [
+        Offer(station.name, minutes, request.energy_kwh * station.unit_price_vnd)
         for station in stations
         if (minutes := verified_minutes(request, station)) is not None
-    )
-    best = min(feasible, default=None)
-    return best[1] if best is not None else None
+    ]
+    if priority == "cheapest":
+        return sorted(
+            feasible,
+            key=lambda offer: (offer.estimated_cost_vnd, offer.total_minutes, offer.station_name),
+        )
+    return sorted(feasible, key=lambda offer: (offer.total_minutes, offer.station_name))
+
+
+def find_offer(request: Request, stations: tuple[Station, ...]) -> str | None:
+    offers = rank_offers(request, stations)
+    return offers[0].station_name if offers else None
 
 
 def confirm_offer(

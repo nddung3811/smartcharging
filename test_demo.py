@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from demo import Request, Station, confirm_offer, find_offer
+from demo import Request, Station, confirm_offer, find_offer, rank_offers
 
 
 class ChargingDemoTest(unittest.TestCase):
@@ -29,6 +29,17 @@ class ChargingDemoTest(unittest.TestCase):
         )
         self.assertIsNone(find_offer(self.request, stations))
         self.assertEqual(find_offer(self.request, (*stations, self.station)), "A")
+
+    def test_rank_only_feasible_offers_by_time_or_cost(self):
+        fast = replace(self.station, unit_price_vnd=4000)
+        cheap = Station("B", 20, 40, "CCS2", unit_price_vnd=2500)
+        too_slow = Station("C", 50, 50, "CCS2", unit_price_vnd=1500)
+        stations = (cheap, too_slow, fast)
+        by_time = rank_offers(self.request, stations)
+        self.assertEqual([offer.station_name for offer in by_time], ["A", "B"])
+        by_cost = rank_offers(self.request, stations, priority="cheapest")
+        self.assertEqual([offer.station_name for offer in by_cost], ["B", "A"])
+        self.assertEqual(by_cost[0].estimated_cost_vnd, 60_000)
 
     def test_confirmation_requires_acceptance_and_current_availability(self):
         self.assertFalse(confirm_offer(self.request, "A", (self.station,), accepted=False))
