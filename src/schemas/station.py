@@ -85,3 +85,28 @@ class NearbyStationResponse(StationResponse):
     route_duration_minutes: Decimal | None = None
     route_source: str | None = None
     route_reason_code: str | None = None
+
+
+class StationForecastResponse(BaseModel):
+    """Dự báo mức chiếm dụng trạm tại thời điểm tài xế tới nơi.
+
+    Trả kèm khoảng tin cậy và nguồn gốc mô hình: con số dự báo đơn lẻ dễ bị
+    hiểu nhầm là chắc chắn, mà đây là ước lượng thống kê.
+    """
+
+    station_id: uuid.UUID
+    capacity: int
+    busy_now: int
+    free_now: int
+    lead_minutes: int
+
+    predicted_busy: float
+    predicted_free: float
+    busy_low: float
+    busy_high: float
+    probability_free: float
+
+    label: str
+    level: str
+    trend_available: bool
+    data_provenance: str

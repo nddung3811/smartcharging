@@ -47,6 +47,7 @@ export const api = {
   markAllNotificationsRead: () => apiRequest("/notifications/read-all", { method: "POST" }),
   chargerTypes: () => apiRequest("/charger-types"),
   stations: (activeOnly = true) => apiRequest(`/stations?active_only=${activeOnly}`),
+  stationForecast: (id, leadMinutes) => apiRequest(`/stations/${id}/forecast?lead_minutes=${Math.round(leadMinutes)}`),
   station: (id, options = {}) => apiRequest(`/stations/${id}`, options),
   nearbyStations: (lat, lon, radius = 20) => apiRequest(`/stations/nearby?latitude=${lat}&longitude=${lon}&radius_km=${radius}`),
   stationDiscovery: (params, options = {}) =>

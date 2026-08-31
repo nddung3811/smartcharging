@@ -34,3 +34,9 @@ httpx>=0.28.0
 # Verified P-036 station/network optimization engine
 cvxpy==1.6.5
 highspy==1.9.0
+
+# Dự báo mức chiếm dụng trạm — src/forecasting/
+# Ghim scikit-learn: bundle mô hình được pickle bằng joblib nên phải nạp lại
+# bằng đúng phiên bản đã lưu, lệch phiên bản có thể vỡ hoặc cảnh báo.
+scikit-learn==1.9.0
+joblib>=1.4,<2.0
