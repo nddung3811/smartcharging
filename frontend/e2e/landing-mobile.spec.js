@@ -11,6 +11,9 @@ for (const width of [320, 360, 375, 390, 430]) {
     await expect(page.locator('a[href="#capabilities"]')).toBeHidden();
     await expect(page.locator("#capabilities")).toBeVisible();
     await expect(page.locator(".trust-row > span")).toHaveCount(3);
+    const benefitDescriptions = page.locator(".benefit-description");
+    await expect(benefitDescriptions).toHaveCount(3);
+    expect(await benefitDescriptions.evaluateAll((items) => items.every((item) => item.getClientRects().length > 0))).toBe(true);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflow).toBe(false);
@@ -18,6 +21,12 @@ for (const width of [320, 360, 375, 390, 430]) {
       labels.filter((label) => label.getClientRects().length !== 1).length,
     );
     expect(wrappedBenefits).toBe(0);
+    const benefitLayout = await page.locator(".trust-row").evaluate((card) => ({
+      overflowX: getComputedStyle(card).overflowX,
+      fits: card.scrollWidth <= card.clientWidth,
+      flow: getComputedStyle(card).gridAutoFlow,
+    }));
+    expect(benefitLayout).toEqual({ overflowX: "hidden", fits: true, flow: "row" });
 
     const unloadedAssets = await page.locator(".landing img").evaluateAll((images) =>
       images.filter((image) => !image.complete || image.naturalWidth === 0).length,
@@ -45,6 +54,8 @@ test("Landing keeps the desktop composition", async ({ page }) => {
   await expect(page.locator('a[href="#capabilities"]')).toBeVisible();
   await expect(page.locator(".energy-orbit")).toBeVisible();
   await expect(page.locator(".capabilities article")).toHaveCount(3);
+  expect(await page.locator(".benefit-description").evaluateAll((items) => items.every((item) => getComputedStyle(item).display === "none"))).toBe(true);
+  expect(await page.locator(".benefit-desktop-label").evaluateAll((items) => items.every((item) => item.getClientRects().length > 0))).toBe(true);
   await expect(page.getByRole("link", { name: /Đăng nhập/ })).toHaveAttribute("href", "/login");
   await expect(page.getByRole("link", { name: /Bắt đầu sử dụng/ })).toHaveAttribute("href", "/register");
 

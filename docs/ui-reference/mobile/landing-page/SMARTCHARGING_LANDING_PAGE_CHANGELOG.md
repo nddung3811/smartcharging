@@ -120,3 +120,32 @@
 
 ### Known Issues
 - Không có lỗi đã biết trong phạm vi điều hướng CTA Landing Page.
+
+## v0.5 — 2026-08-31
+
+### Changes
+- Thay horizontal scroll benefit bằng một card full-width gồm ba hàng luôn hiển thị đầy đủ trên mobile.
+- Bổ sung title, description, icon tile và divider theo update `benefits-layout-v2`; không thêm interaction hoặc chevron.
+- Dùng ba SVG update qua CSS mask để giữ đúng màu brand và khả năng tái sử dụng.
+- Giữ nguyên nội dung benefit desktop, các section Landing khác, routing và auth flow.
+
+### Files Changed
+- `frontend/app/page.js`
+- `frontend/app/smartcharging.css`
+- `frontend/e2e/landing-mobile.spec.js`
+- `frontend/public/mobile-landing/benefits-v2/`
+
+### Validation
+- Build: PASS
+- Lint: PASS
+- Unit tests: PASS — 38/38
+- Landing regression: PASS — 7/7
+- Desktop composition: PASS — 1280px
+- 320px: PASS
+- 360px: PASS
+- 375px: PASS
+- 390px: PASS
+- 430px: PASS
+
+### Known Issues
+- Không có lỗi đã biết trong phạm vi Benefit Section v2.

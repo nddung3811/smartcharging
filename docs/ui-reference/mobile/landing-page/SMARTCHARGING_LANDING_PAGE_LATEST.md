@@ -1,13 +1,13 @@
 # SmartCharging Mobile Landing Page — Current State
 
 ## Current Version
-v0.4
+v0.5
 
 ## Current Design
 - Header: logo sấm sét SmartCharging dùng component chung với Login và nút đăng nhập 44px; không có menu hoặc status bar giả.
 - Hero: headline hai dòng với brand green, subtitle ngắn và nền hero wave nhẹ.
 - CTA: “Đăng nhập” dẫn đến `/login`; CTA mobile full-width “Bắt đầu sử dụng” dẫn đến flow đăng ký cư dân `/register`, dùng action green đạt tương phản.
-- Benefits: ba card dùng icon asset, wording chuẩn và horizontal snap để không wrap chữ.
+- Benefits: một card full-width gồm ba hàng với icon tile, title và description; không interaction, không chevron và không cuộn ngang.
 - Nearby Station Visual: radar map compact với 12 trạm, 8 cổng sẵn sàng và 72% pin.
 - Feature Cards: ba card icon mint, title/description rõ hierarchy và không có chevron giả.
 - Desktop: giữ bố cục hai cột và CTA “Khám phá hệ thống” hiện có.

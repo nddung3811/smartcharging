@@ -23,19 +23,16 @@ export default function LandingPage() {
           </div>
           <div className="trust-row" aria-label="Lợi ích chính">
             <span>
-              <Image className="benefit-icon" src="/mobile-landing/icon-optimize.svg" width={28} height={28} alt="" />
-              <span className="benefit-mobile-label">Tối ưu phương án sạc</span>
-              <span className="benefit-desktop-label">✓ Tối ưu chi phí</span>
+              <span className="benefit-icon-tile" aria-hidden="true"><span className="benefit-icon benefit-icon-optimize" /></span>
+              <span className="benefit-copy"><strong className="benefit-mobile-label">Tối ưu phương án sạc</strong><small className="benefit-description">Đề xuất trạm sạc phù hợp nhất cho bạn.</small><span className="benefit-desktop-label">✓ Tối ưu chi phí</span></span>
             </span>
             <span>
-              <Image className="benefit-icon" src="/mobile-landing/icon-realtime.svg" width={28} height={28} alt="" />
-              <span className="benefit-mobile-label">Theo dõi tức thời</span>
-              <span className="benefit-desktop-label">✓ Theo dõi thời gian thực</span>
+              <span className="benefit-icon-tile" aria-hidden="true"><span className="benefit-icon benefit-icon-realtime" /></span>
+              <span className="benefit-copy"><strong className="benefit-mobile-label">Theo dõi tức thời</strong><small className="benefit-description">Cập nhật trạng thái sạc theo thời gian thực.</small><span className="benefit-desktop-label">✓ Theo dõi thời gian thực</span></span>
             </span>
             <span>
-              <Image className="benefit-icon" src="/mobile-landing/icon-control.svg" width={28} height={28} alt="" />
-              <span className="benefit-mobile-label">Chủ động quyết định</span>
-              <span className="benefit-desktop-label">✓ Human-in-the-loop</span>
+              <span className="benefit-icon-tile" aria-hidden="true"><span className="benefit-icon benefit-icon-control" /></span>
+              <span className="benefit-copy"><strong className="benefit-mobile-label">Chủ động quyết định</strong><small className="benefit-description">Kiểm soát hành trình và chi phí sạc của bạn.</small><span className="benefit-desktop-label">✓ Human-in-the-loop</span></span>
             </span>
           </div>
         </div>
