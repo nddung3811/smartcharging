@@ -77,3 +77,16 @@ export const api = {
   updateUser: (id, body) => apiRequest(`/users/${id}`, { method: "PATCH", body }),
   auditLogs: (query = "") => apiRequest(`/audit-logs${query ? `?${query}` : ""}`),
 };
+
+/**
+ * Gửi đoạn ghi âm lên server và nhận lại nội dung người dùng vừa nói.
+ *
+ * Dùng FormData nên apiRequest tự bỏ qua Content-Type để trình duyệt tự đặt
+ * kèm boundary — đặt tay sẽ làm hỏng phần multipart.
+ */
+export async function transcribeSpeech(blob, filename = "speech.webm") {
+  const form = new FormData();
+  form.append("audio", blob, filename);
+  const data = await apiRequest("/chat/transcribe", { method: "POST", body: form });
+  return (data?.text || "").trim();
+}
