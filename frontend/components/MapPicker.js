@@ -8,7 +8,12 @@ import { viewportBounds } from "@/lib/station-discovery";
 // Neutral Vietnam overview until the browser returns a real position.
 const DEFAULT_CENTER = [108.2772, 14.0583];
 const CURRENT_LOCATION_RADIUS_KM = 2;
-const MAP_LOAD_TIMEOUT_MS = 5_000;
+// Chỉ là lưới an toàn cho trường hợp Mapbox không phản hồi. Sự kiện "load" và
+// "error" của bản đồ mới là tín hiệu thật, và cả hai đều huỷ hẹn giờ này.
+// Năm giây quá gắt: máy đang tải nặng hoặc mạng chậm vẫn dựng được bản đồ
+// nhưng lâu hơn thế, và người dùng nhận một thông báo lỗi sai trong khi bản đồ
+// vẫn hiện ra ngay sau đó.
+const MAP_LOAD_TIMEOUT_MS = 20_000;
 const VIETNAM_ISLAND_LABELS = [
   { name: "Hoàng Sa", coordinates: [111.606111, 16.535556] },
   { name: "Trường Sa", coordinates: [111.931944, 8.641667] },

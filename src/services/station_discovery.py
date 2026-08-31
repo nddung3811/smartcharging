@@ -73,7 +73,7 @@ class StationDiscoveryService:
         snapshot = await self.repository.latest_snapshot()
         if snapshot is None:
             raise ResourceNotFoundError(
-                "No completed station discovery snapshot is available",
+                "Chưa nạp dữ liệu mạng lưới trạm. Hãy chạy lệnh nạp dữ liệu discovery.",
                 detail_code="station_discovery_snapshot_not_found",
             )
         after_id = _decode_cursor(cursor, snapshot.id, query.scope) if cursor else None
@@ -147,7 +147,7 @@ class StationDiscoveryService:
         snapshot = await self.repository.latest_snapshot()
         if snapshot is None:
             raise ResourceNotFoundError(
-                "No completed station discovery snapshot is available",
+                "Chưa nạp dữ liệu mạng lưới trạm. Hãy chạy lệnh nạp dữ liệu discovery.",
                 detail_code="station_discovery_snapshot_not_found",
             )
         counts = await self.repository.summary(snapshot.id, query.filters)

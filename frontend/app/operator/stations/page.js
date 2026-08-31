@@ -52,15 +52,33 @@ export default function StationsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.chargerTypes(), api.stationDiscoverySummary()])
-      .then(([typeData, summaryData]) => {
-        if (cancelled) return;
-        setTypes(typeData);
-        setSummary(summaryData);
+    // Hai lời gọi độc lập nhau nên tải riêng. Gộp bằng Promise.all thì bản đồ
+    // thống kê chưa nạp sẽ kéo theo cả danh mục trụ, khiến trang không dựng
+    // được dù danh mục trụ vẫn lấy về bình thường.
+    api
+      .chargerTypes()
+      .then((typeData) => {
+        if (!cancelled) setTypes(typeData);
       })
       .catch((loadError) => {
-        if (!cancelled) setError(loadError.message);
+        // Không có danh mục trụ thì không thiết kế trạm được: đây mới là lỗi
+        // chặn. Vẫn phải thoát khỏi trạng thái đang tải để người dùng thấy.
+        if (cancelled) return;
+        setError(loadError.message);
+        setTypes([]);
       });
+
+    api
+      .stationDiscoverySummary()
+      .then((summaryData) => {
+        if (!cancelled) setSummary(summaryData);
+      })
+      .catch(() => {
+        // Thống kê mạng lưới chỉ là thông tin phụ. Chưa nạp dữ liệu discovery
+        // thì để trống phần đó, phần tạo và sửa trạm vẫn dùng được.
+        if (!cancelled) setSummary(null);
+      });
+
     return () => {
       cancelled = true;
     };
@@ -176,6 +194,18 @@ export default function StationsPage() {
     }
   }
 
+  // Lỗi phải được kiểm trước trạng thái đang tải. Nếu không, một lần tải hỏng
+  // sẽ giữ trang ở "đang tải" vĩnh viễn và thông báo lỗi không bao giờ hiện ra.
+  if (error && !types) {
+    return (
+      <>
+        <div className="alert alert-error">{error}</div>
+        <button className="button button-secondary" type="button" onClick={() => window.location.reload()}>
+          Thử lại
+        </button>
+      </>
+    );
+  }
   if (!types) return <LoadingBlock />;
 
   const selectedIsOperational = Boolean(selected && !selected.discovery_id);
