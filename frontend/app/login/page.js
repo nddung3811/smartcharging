@@ -49,10 +49,11 @@ export default function LoginPage() {
         </div>
         <form className="auth-form login-form" onSubmit={handleSubmit}>
           <div className="login-form-heading">
-            <span className="login-welcome"><Image src="/mobile-login/icon-user-badge.svg" width={24} height={24} alt="" aria-hidden="true" />Chào mừng trở lại</span>
+            <span className="login-welcome register-kicker"><Image src="/mobile-register/icon-user.svg" width={24} height={24} alt="" aria-hidden="true" />CHÀO MỪNG TRỞ LẠI</span>
             <span className="overline login-desktop-overline">ĐĂNG NHẬP</span>
             <h2><span className="login-title-desktop">Kết nối tài khoản</span><span className="login-title-mobile">Đăng nhập</span></h2>
-            <p>Sử dụng tài khoản Smart City EV của bạn<span className="login-mobile-copy"> để tiếp tục</span>.</p>
+            <p className="login-description-desktop">Sử dụng tài khoản Smart City EV của bạn.</p>
+            <p className="login-description-mobile">Tiếp tục hành trình sạc thông minh của bạn.</p>
           </div>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <label className="login-field">Email<span className="login-input-wrap"><Image className="login-field-icon" src="/mobile-login/icon-email.svg" width={24} height={24} alt="" aria-hidden="true" /><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="resident@example.com" required /></span></label>

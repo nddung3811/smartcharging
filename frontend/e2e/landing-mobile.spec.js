@@ -66,7 +66,7 @@ test("Landing separates returning and new resident navigation", async ({ page })
 
   await page.getByRole("link", { name: /Bắt đầu sử dụng/ }).click();
   await expect(page).toHaveURL(/\/register$/);
-  await expect(page.getByRole("heading", { name: "Tạo tài khoản cư dân" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tạo tài khoản" })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
 });

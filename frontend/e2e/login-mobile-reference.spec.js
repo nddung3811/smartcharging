@@ -15,8 +15,12 @@ for (const width of mobileWidths) {
 
     await expect(backButton).toBeVisible();
     await expect(page.locator(".login-mobile-brand")).toContainText("SmartCharging");
-    await expect(page.getByText("Chào mừng trở lại", { exact: true })).toBeVisible();
+    await expect(page.getByText("CHÀO MỪNG TRỞ LẠI", { exact: true })).toBeVisible();
+    await expect(page.locator(".login-welcome")).toHaveClass(/register-kicker/);
+    await expect(page.locator(".login-welcome img")).toHaveAttribute("src", /mobile-register.*icon-user\.svg/);
     await expect(page.getByRole("heading", { name: "Đăng nhập" })).toBeVisible();
+    await expect(page.getByText("Tiếp tục hành trình sạc thông minh của bạn.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Sử dụng tài khoản Smart City EV của bạn.", { exact: true })).toBeHidden();
     await expect(email).toBeVisible();
     await expect(password).toBeVisible();
     await expect(submit).toBeVisible();
@@ -65,6 +69,8 @@ test("Login desktop presentation remains two-column", async ({ page }) => {
   await expect(page.locator(".login-mobile-header")).toBeHidden();
   await expect(page.locator(".auth-copy")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Kết nối tài khoản" })).toBeVisible();
+  await expect(page.getByText("Sử dụng tài khoản Smart City EV của bạn.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tiếp tục hành trình sạc thông minh của bạn.", { exact: true })).toBeHidden();
   await expect(page.getByLabel("Email")).toHaveAttribute("placeholder", "resident@example.com");
   await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveAttribute("placeholder", "••••••••");
   await expect(page.locator(".login-welcome")).toBeHidden();

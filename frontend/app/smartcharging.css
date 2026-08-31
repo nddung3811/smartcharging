@@ -974,14 +974,17 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .login-mobile-header,
 .login-welcome,
 .login-title-mobile,
-.login-mobile-copy,
+.login-description-mobile,
 .login-divider,
 .login-field-icon,
 .login-visibility-icon,
 .login-mobile-only,
+.register-mobile-copy,
+.register-security-note,
 .login-security-note img { display: none; }
 
 .login-input-wrap { display: block; position: relative; }
+.register-form input::placeholder { color: transparent; }
 
 @media (max-width: 760px) {
   .login-page {
@@ -1080,7 +1083,8 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
   .login-desktop-overline,
   .login-title-desktop { display: none; }
   .login-title-mobile,
-  .login-mobile-copy { display: inline; }
+  .login-description-mobile { display: inline; }
+  .login-description-desktop { display: none; }
 
   .login-form h2 {
     margin: 0 0 10px;
@@ -1099,6 +1103,11 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
     font-size: 16px;
     line-height: 1.5;
   }
+
+  .register-mobile-copy { display: block; }
+  .register-kicker { letter-spacing: .08em; }
+  .register-form input::placeholder { color: #98a2b3; }
+  .login-form .register-security-note { display: grid; }
 
   .login-form .alert { margin: 0; line-height: 1.45; }
 

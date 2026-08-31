@@ -1,5 +1,28 @@
 # SmartCharging Mobile Login — Changelog
 
+## v0.4 — 2026-08-31
+
+### Changes
+- Đổi mô tả Mobile Login thành “Tiếp tục hành trình sạc thông minh của bạn.”
+- Giữ nguyên mô tả, layout và presentation Login trên desktop.
+
+### Files Changed
+- `frontend/app/login/page.js`
+- `frontend/app/smartcharging.css`
+- `frontend/e2e/login-mobile-reference.spec.js`
+
+### Validation
+- Build: PASS
+- Lint: PASS
+- 320px: PASS
+- 360px: PASS
+- 375px: PASS
+- 390px: PASS
+- 430px: PASS
+
+### Known Issues
+- Không có lỗi đã biết trong phạm vi thay đổi nội dung Mobile Login.
+
 ## v0.3 — 2026-08-31
 
 ### Changes
