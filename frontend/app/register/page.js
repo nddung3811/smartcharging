@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { LogoMark } from "@/components/Icons";
+import { BrandLogo } from "@/components/BrandLogo";
 import { PasswordField } from "@/components/PasswordField";
 
 export default function RegisterPage() {
@@ -43,7 +43,7 @@ export default function RegisterPage() {
 
   return (
     <main className="auth-page">
-      <Link href="/" className="brand auth-brand"><LogoMark /><span>SmartCharging</span></Link>
+      <Link href="/" className="brand auth-brand"><BrandLogo className="auth-brand-logo" /><span>SmartCharging</span></Link>
       <section className="auth-panel">
         <div className="auth-copy">
           <span className="eyebrow"><i /> SMARTCHARGING</span>

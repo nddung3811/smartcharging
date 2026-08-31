@@ -21,7 +21,3 @@ export function NavIcon({ name }) {
   };
   return <svg className="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.dashboard}</svg>;
 }
-
-export function LogoMark() {
-  return <span className="brand-mark" aria-hidden="true"><span>S</span></span>;
-}

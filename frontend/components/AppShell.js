@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import { NotificationCenter } from "@/components/NotificationCenter";
-import { LogoMark, NavIcon } from "@/components/Icons";
+import { BrandLogo } from "@/components/BrandLogo";
+import { NavIcon } from "@/components/Icons";
 import { VehicleSwitcher } from "@/components/VehicleSwitcher";
 import { locationFromPosition, preferLocation } from "@/lib/location";
 import { userRoleLabel } from "@/lib/format";
@@ -39,6 +40,9 @@ export function AppShell({ children, operator = false, admin = false }) {
   const [chatConversationId, setChatConversationId] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef(null);
+  const accountTriggerRef = useRef(null);
   const operatorView = operator === true || (
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
@@ -47,6 +51,24 @@ export function AppShell({ children, operator = false, admin = false }) {
   useEffect(() => {
     setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
   }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+    const closeOnOutsidePress = (event) => {
+      if (!accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setAccountMenuOpen(false);
+      accountTriggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (loading) return;
@@ -147,7 +169,7 @@ export function AppShell({ children, operator = false, admin = false }) {
       <aside className="sidebar">
         <div className="sidebar-head">
           <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
-            <LogoMark /><span>SmartCharging</span>
+            <BrandLogo className="app-brand-logo" /><span>SmartCharging</span>
           </Link>
           <button
             type="button"
@@ -160,7 +182,7 @@ export function AppShell({ children, operator = false, admin = false }) {
               return next;
             })}
           >
-            {sidebarCollapsed ? <LogoMark /> : <NavIcon name="panelCollapse" />}
+            {sidebarCollapsed ? <BrandLogo className="app-brand-logo" /> : <NavIcon name="panelCollapse" />}
           </button>
         </div>
         <div className="side-label">{operatorView ? "VẬN HÀNH HỆ THỐNG" : "DÀNH CHO CƯ DÂN"}</div>
@@ -180,8 +202,43 @@ export function AppShell({ children, operator = false, admin = false }) {
 
       <div className="app-main">
         <header className="mobile-header">
-          <Link href={operatorView ? "/operator" : "/dashboard"} className="brand"><LogoMark /><span>SmartCharging</span></Link>
-          <span className="mobile-avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
+          <Link href={operatorView ? "/operator" : "/dashboard"} className="brand"><BrandLogo className="app-brand-logo" /><span>SmartCharging</span></Link>
+          <div className="mobile-account" ref={accountMenuRef}>
+            <button
+              ref={accountTriggerRef}
+              type="button"
+              className="mobile-avatar mobile-account-trigger"
+              aria-label={accountMenuOpen ? "Đóng menu tài khoản" : "Mở menu tài khoản"}
+              aria-expanded={accountMenuOpen}
+              aria-controls="mobile-account-menu"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+            >
+              {(user.full_name || user.email)[0].toUpperCase()}
+            </button>
+            {accountMenuOpen && (
+              <div id="mobile-account-menu" className="mobile-account-menu" aria-label="Tài khoản">
+                <div className="mobile-account-summary">
+                  <span className="avatar">{(user.full_name || user.email)[0].toUpperCase()}</span>
+                  <span><strong>{user.full_name || "Người dùng"}</strong><small>{userRoleLabel(user.role)}</small></span>
+                </div>
+                <nav aria-label="Tùy chọn tài khoản">
+                  <Link href="/profile" onClick={() => setAccountMenuOpen(false)}><NavIcon name="user" /><span>Hồ sơ</span></Link>
+                  {operatorView && (
+                    <Link href="/dashboard" onClick={() => setAccountMenuOpen(false)}><NavIcon name="map" /><span>Chuyển sang giao diện cư dân</span></Link>
+                  )}
+                  {!operatorView && ["operator", "admin"].includes(user.role) && (
+                    <Link href="/operator" onClick={() => setAccountMenuOpen(false)}><NavIcon name="dashboard" /><span>Mở trung tâm điều hành</span></Link>
+                  )}
+                </nav>
+                <button type="button" className="mobile-account-signout" onClick={() => {
+                  setAccountMenuOpen(false);
+                  signOut();
+                }}>
+                  <NavIcon name="logout" /><span>Đăng xuất</span>
+                </button>
+              </div>
+            )}
+          </div>
         </header>
         <main>{children}</main>
       </div>
