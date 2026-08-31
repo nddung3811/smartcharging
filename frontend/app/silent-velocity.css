@@ -1,0 +1,131 @@
+/* =============================================================
+   Silent Velocity — Hero landing
+   -------------------------------------------------------------
+   Chỉ nạp utility của Tailwind. `preflight` đã tắt trong
+   tailwind.config.js: bật lên sẽ reset toàn cục và làm vỡ
+   globals.css / smartcharging.css của 18 trang còn lại.
+   ============================================================= */
+
+@tailwind utilities;
+
+/* Font UI theo spec */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap");
+
+/* Font display cho dòng chữ khổng lồ */
+@import url("https://db.onlinewebfonts.com/c/d1ba7b0e870de70d90c21471d186f5c9?family=Signate+Grotesk+Black");
+
+/* Phạm vi font giới hạn trong landing page: body toàn app vẫn giữ nguyên
+   khai báo cũ để các trang khác không đổi diện mạo. */
+.sv-root,
+.sv-root button,
+.sv-root a {
+  font-family: "Inter", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.hero-heading {
+  font-family: "Signate Grotesk Black", sans-serif;
+  font-weight: 900;
+  /* "SMART CHARGE" rộng 8,73 lần cỡ chữ — đo trên trang đã render xong
+     (1257px ở font 144px, 559px ở font 64px, cùng ra 8,73).
+     Chỗ chật nhất là breakpoint 640px, nơi padding nhảy từ 16px lên 32px
+     mỗi bên: chỉ còn 576px cho chữ, tức font tối đa 11vw. Lấy 9,5vw để dư
+     khoảng 8% phòng khi font render lệch giữa các trình duyệt.
+     Cận dưới 2rem cho màn 320px, cận trên 15rem cho màn siêu rộng. */
+  font-size: clamp(2rem, 9.5vw, 15rem);
+  line-height: 0.9;
+  /* Ép một dòng: xuống dòng thì chữ thứ hai chìm sau ảnh xe. */
+  white-space: nowrap;
+  color: #1a1a1a;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+/* Nút CTA dùng chung */
+.hero-btn {
+  padding: 0.5rem 1rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  border-radius: 9999px;
+  transition: all 200ms;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .hero-btn {
+    padding: 0.625rem 1.25rem;
+    font-size: 12px;
+  }
+}
+
+.hero-btn-outline {
+  border: 1px solid #262626;
+  color: #262626;
+  background: transparent;
+}
+
+.hero-btn-outline:hover {
+  background: #262626;
+  color: #fff;
+}
+
+.hero-btn-filled {
+  background: #171717;
+  color: #fff;
+  border: 1px solid #171717;
+}
+
+.hero-btn-filled:hover {
+  background: #404040;
+  border-color: #404040;
+}
+
+
+/* Trang chỉ có đúng một màn hình, không cuộn */
+.sv-page {
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Hoán đổi giữa mô tả và danh sách năng lực: chỉ mờ dần, không đẩy bố cục */
+.sv-swap {
+  animation: sv-fade-in 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sv-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sv-caps {
+  display: grid;
+  gap: 9px;
+}
+
+/* Khối này nằm trong hero cao 100vh và không được đẩy tràn khung.
+   Trên màn hình thấp, cho phép cuộn riêng bên trong thay vì phình ra. */
+.sv-caps {
+  max-height: 34vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-swap {
+    animation: none;
+  }
+}

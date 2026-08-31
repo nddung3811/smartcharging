@@ -16,14 +16,15 @@
   --shadow: 0 14px 36px rgba(27, 45, 34, .10);
 }
 
-body { background: #f4f6f4; color: var(--ink); font-family: "DM Sans", system-ui, sans-serif; }
+body { background: #f4f6f4; color: var(--ink); font-family: "Inter", system-ui, sans-serif; }
 button, a { transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease; }
-.brand { color: #183528; font-family: "DM Sans", sans-serif; font-weight: 700; letter-spacing: -.02em; }
+.brand { color: #183528; font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -.02em; }
 .brand > span:last-child { color: #183528 !important; }
 .brand-mark { width: 34px; height: 34px; border: 0; border-radius: 10px; background: #1f7a4d; color: white; box-shadow: none; font-size: 14px; }
 .nav-svg { width: 21px; height: 21px; display: block; }
 
-.button { min-height: 42px; padding: 0 17px; gap: 8px; border-radius: 10px; font-weight: 600; font-size: 13px; box-shadow: none; }
+/* Nút bo tròn hết (pill) — đồng bộ ngôn ngữ với landing (Silent Velocity). */
+.button { min-height: 42px; padding: 0 20px; gap: 8px; border-radius: 999px; font-weight: 600; font-size: 13px; box-shadow: none; }
 .button-primary { background: #1f7a4d; border-color: #1f7a4d; color: white; }
 .button-primary:hover { background: #17623d; transform: none; }
 .button-secondary { background: white; border-color: #d5ddd8; color: #283a30; }
@@ -35,7 +36,7 @@ input, select, textarea, .auth-form input { background: white; color: #17211b; b
 input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color: #4f8d6b; box-shadow: 0 0 0 3px rgba(31, 122, 77, .10); }
 .card { background: white; border: 1px solid #e0e6e2; border-radius: 14px; box-shadow: 0 3px 12px rgba(34, 50, 40, .035); }
 .overline, .page-kicker { color: #1f7a4d; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.page-header h1, .resident-map-header h1 { color: #17211b; font-family: "DM Sans", sans-serif; font-weight: 700; letter-spacing: -.035em; }
+.page-header h1, .resident-map-header h1 { color: #17211b; font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -.035em; }
 .page-header p, .resident-map-header p { color: #68766e; }
 .alert-error { color: #982f2f; background: #fff5f5; border-color: #efcaca; }
 .alert-success { color: #17623d; background: #effaf4; border-color: #bde2cd; }
@@ -117,9 +118,9 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .mapbox-station-marker.selected .station-marker-image { animation: station-bounce 1.05s ease-in-out infinite; }
 .mapbox-station-marker.selected { z-index: 3; }
 .mapbox-current-location-marker { z-index: 4 !important; }
-.mapboxgl-popup-content { border-color: #dbe3de; background: white; color: #26372e; font-family: "DM Sans", sans-serif; box-shadow: var(--shadow); }
+.mapboxgl-popup-content { border-color: #dbe3de; background: white; color: #26372e; font-family: "Inter", sans-serif; box-shadow: var(--shadow); }
 .mapboxgl-popup-tip { border-top-color: white !important; }
-.map-island-label { pointer-events: none; color: #244e75; font: 700 13px/1.1 "DM Sans", sans-serif; letter-spacing: .04em; text-shadow: 0 1px 2px white, 0 0 5px white; white-space: nowrap; }
+.map-island-label { pointer-events: none; color: #244e75; font: 700 13px/1.1 "Inter", sans-serif; letter-spacing: .04em; text-shadow: 0 1px 2px white, 0 0 5px white; white-space: nowrap; }
 .mapboxgl-ctrl-group { border-color: #d7dfda; background: white; }
 .mapboxgl-ctrl-group button { background-color: white; }
 .mapboxgl-ctrl-icon { filter: none; }
@@ -455,7 +456,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .landing { background: #f6f8f6; color: #17211b; }
 .landing-nav { border-color: #dfe5e1; }
 .hero { min-height: 630px; }
-.hero h1, .auth-copy h1 { font-family: "DM Sans", sans-serif; color: #17211b; letter-spacing: -.055em; }
+.hero h1, .auth-copy h1 { font-family: "Inter", sans-serif; color: #17211b; letter-spacing: -.055em; }
 .hero h1 em { color: #1f7a4d; -webkit-text-stroke: 0; }
 .hero-copy > p, .capabilities p, .auth-copy > p { color: #68766e; }
 .energy-orbit { height: 450px; }
