@@ -150,7 +150,7 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .live-dot, .live-indicator { width: 8px; height: 8px; border-radius: 50%; background: #2d9b68; }
 .live-dot.busy { background: #8b958f; }
 .proposal-panel { border-color: #a9cbb8; background: #f4faf6; }
-.map-overlay-stack { position: absolute; z-index: 7; top: 64px; right: 14px; width: min(390px, calc(100% - 28px)); max-height: calc(100% - 82px); display: grid; gap: 10px; overflow-y: auto; pointer-events: none; }
+.map-overlay-stack { position: absolute; z-index: 7; top: 76px; right: 14px; width: min(390px, calc(100% - 28px)); max-height: calc(100% - 94px); display: grid; gap: 10px; overflow-y: auto; pointer-events: none; }
 .map-corner-popup, .map-nearby-toggle { pointer-events: auto; box-shadow: 0 15px 40px rgba(24,45,32,.20); }
 .map-corner-popup { max-height: 310px; overflow-y: auto; }
 .recommendation-sheet { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }
@@ -349,6 +349,10 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .vehicle-plate-field input { min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 0; background: transparent; color: white; box-shadow: none; font-size: 13px; }
 .vehicle-plate-field input:focus { border: 0; box-shadow: none; }
 .vehicle-plate-field input::placeholder { color: rgba(255,255,255,.82); }
+.vehicle-plate-tip { position: absolute; top: calc(100% + 5px); left: 0; padding: 3px 7px; border-radius: 6px; background: rgba(18,31,23,.82); color: rgba(255,255,255,.9); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.vehicle-plate-tip.error { background: rgba(139,40,40,.9); color: white; }
+.station-keyword-filter { display: grid; grid-template-columns: auto minmax(220px, 360px); align-items: center; gap: 12px; margin: 12px 0; color: var(--muted); font-size: 13px; font-weight: 700; }
+.station-keyword-filter input { height: 42px; }
 .vehicle-showcase-specs { position: absolute; z-index: 2; right: 8px; bottom: 8px; display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
 .vehicle-showcase-specs small { padding: 8px 10px; border: 1px solid rgba(255,255,255,.3); border-radius: 10px; background: rgba(16,29,21,.55); backdrop-filter: blur(8px); }
 .vehicle-carousel-arrow { position: absolute; z-index: 8; top: calc(50% - 32px); width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #d8e0db; border-radius: 50%; background: white; color: #17623d; font-size: 30px; line-height: 1; box-shadow: 0 7px 20px rgba(28,45,35,.14); }
@@ -472,6 +476,10 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } }
 
+.schedule-hold-extension { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding: 14px; border: 1px solid #dce5df; border-radius: 12px; background: #f7faf8; }
+.schedule-hold-extension p { margin: 0; color: #5f6f65; font-size: 12px; line-height: 1.55; }
+.schedule-hold-extension .button { flex: 0 0 auto; }
+
 @media (max-width: 860px) {
   .request-form-toggle { top: 64px; left: 12px; padding: 10px 12px; }
   .request-form-backdrop { align-items: end; padding: 0; }
@@ -535,6 +543,8 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
   .vehicle-showcase-specs { right: 10px; bottom: 10px; left: 10px; }
   .vehicle-showcase-specs small { padding: 6px 8px; }
   .charging-history-card { grid-template-columns: 1fr 1fr 22px; }
+  .schedule-hold-extension { align-items: stretch; flex-direction: column; }
+  .schedule-hold-extension .button { width: 100%; }
   .charging-history-date, .charging-history-total { grid-row: 2; }
   .charging-history-card > .nav-svg { grid-column: 3; grid-row: 1 / 3; }
 }

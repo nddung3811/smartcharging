@@ -21,9 +21,11 @@ from src.schemas.station_discovery import (
     StationDiscoveryDetail,
     StationDiscoveryListItem,
     StationDiscoveryPage,
+    StationDiscoveryRoute,
     StationDiscoverySummary,
 )
 from src.services.base import BusinessRuleError, ResourceNotFoundError
+from src.services.routing import RoutingService
 
 DISCOVERY_DEFAULT_LIMIT = 100
 DISCOVERY_HARD_LIMIT = 250
@@ -97,6 +99,32 @@ class StationDiscoveryService:
                 detail_code="station_discovery_record_not_found",
             )
         return StationDiscoveryDetail.model_validate(record)
+
+    async def route(
+        self,
+        record_id: uuid.UUID,
+        *,
+        latitude: Decimal,
+        longitude: Decimal,
+    ) -> StationDiscoveryRoute:
+        record = await self.repository.get(record_id)
+        if record is None:
+            raise ResourceNotFoundError(
+                "Station discovery record not found",
+                detail_code="station_discovery_record_not_found",
+            )
+        metric = (
+            await RoutingService().matrix(
+                (latitude, longitude),
+                [(record.latitude, record.longitude)],
+            )
+        )[0]
+        return StationDiscoveryRoute(
+            route_distance_km=metric.distance_km,
+            route_duration_minutes=metric.duration_minutes,
+            route_source=metric.source,
+            route_reason_code=metric.reason_code,
+        )
 
     async def summary(
         self,

@@ -8,6 +8,7 @@ import { VehicleCarousel } from "@/components/VehicleCarousel";
 import { api } from "@/lib/api/domain";
 import { formatNumber } from "@/lib/format";
 import { vehicleImage } from "@/lib/vehicle-image";
+import { isValidLicensePlate } from "@/lib/license-plate";
 
 const emptyForm = { vehicle_model_id: "", license_plate: "" };
 
@@ -22,6 +23,7 @@ export default function VehiclesPage() {
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [plateError, setPlateError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -44,12 +46,14 @@ export default function VehiclesPage() {
     setEditing("");
     setForm({ ...emptyForm, vehicle_model_id: models[0].id });
     setShow(true);
+    setPlateError("");
   }, [models, searchParams]);
 
   function startAdding() {
     setEditing("");
     setForm({ ...emptyForm, vehicle_model_id: models[0]?.id || "" });
     setShow(true);
+    setPlateError("");
   }
 
   function edit(vehicle) {
@@ -66,14 +70,19 @@ export default function VehiclesPage() {
     setShow(false);
     setEditing("");
     setForm(emptyForm);
+    setPlateError("");
   }
 
   async function submit(event) {
     event.preventDefault();
+    if (!isValidLicensePlate(form.license_plate)) {
+      setPlateError("Biển số cần đúng định dạng, ví dụ 30A-123.45.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const personal = { license_plate: form.license_plate || null };
+      const personal = { license_plate: form.license_plate.trim().toUpperCase() };
       if (editing) {
         await api.updateVehicle(editing, { ...personal, is_active: form.is_active });
       } else {
@@ -91,7 +100,13 @@ export default function VehiclesPage() {
       cancel();
       await load();
     } catch (submitError) {
-      setError(submitError.message);
+      const plateValidationError = Array.isArray(submitError.details)
+        && submitError.details.some((item) => item.loc?.includes("license_plate"));
+      if (plateValidationError) {
+        setPlateError("Biển số cần đúng định dạng, ví dụ 30A-123.45.");
+      } else {
+        setError(submitError.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -130,11 +145,20 @@ export default function VehiclesPage() {
             licensePlate={form.license_plate}
             onLicensePlateChange={(licensePlate) => {
               setForm((current) => ({ ...current, license_plate: licensePlate }));
+              setPlateError("");
+            }}
+            licensePlateError={plateError}
+            onLicensePlateBlur={() => {
+              if (!isValidLicensePlate(form.license_plate)) {
+                setPlateError("Biển số cần đúng định dạng, ví dụ 30A-123.45.");
+                return false;
+              }
+              return true;
             }}
           />
           <div className="form-actions">
             <button type="button" className="button button-quiet" onClick={cancel}>Hủy</button>
-            <button className="button button-primary" disabled={busy || !form.vehicle_model_id}>
+            <button className="button button-primary" disabled={busy || !form.vehicle_model_id || !form.license_plate.trim()}>
               {busy ? "Đang lưu…" : "Lưu xe"}
             </button>
           </div>

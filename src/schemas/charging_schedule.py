@@ -65,3 +65,29 @@ class ChargingScheduleResponse(ChargingScheduleBase, ORMModel):
                 seconds=settings.proposal_ttl_seconds
             )
         return self
+
+
+class HoldExtensionRequest(BaseModel):
+    minutes: int = Field(ge=1, le=30)
+
+
+class HoldExtensionAcceptance(HoldExtensionRequest):
+    idempotency_key: str = Field(min_length=1, max_length=100)
+    accepted_fee_vnd: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    accept_fee: bool
+
+    @model_validator(mode="after")
+    def require_explicit_acceptance(self) -> "HoldExtensionAcceptance":
+        if not self.accept_fee:
+            raise ValueError("accept_fee must be true")
+        return self
+
+
+class HoldExtensionQuote(BaseModel):
+    schedule_id: uuid.UUID
+    minutes: int
+    rate_vnd_per_minute: Decimal
+    fee_vnd: Decimal
+    currency: str = "VND"
+    current_hold_until: datetime
+    extended_hold_until: datetime

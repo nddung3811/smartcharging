@@ -15,6 +15,12 @@ from src.agents.tools.schedule import (
     recommend_verified_charging_request,
 )
 from src.agents.tools.session import get_active_charging_session
+from src.agents.tools.insights import (
+    compare_verified_strategies,
+    estimate_charging_quote,
+    explain_verified_offer,
+    summarize_charging_spend,
+)
 from src.agents.tools.station import (
     find_nearby_charging_stations,
     get_realtime_station_information,
@@ -32,6 +38,10 @@ ALL_TOOLS = [
     get_charging_schedule,
     cancel_charging_request,
     get_active_charging_session,
+    estimate_charging_quote,
+    explain_verified_offer,
+    compare_verified_strategies,
+    summarize_charging_spend,
     find_nearby_charging_stations,
     get_realtime_station_information,
     create_approval_request,
@@ -46,6 +56,10 @@ __all__ = [
     "create_approval_request",
     "create_charging_request",
     "get_active_charging_session",
+    "estimate_charging_quote",
+    "explain_verified_offer",
+    "compare_verified_strategies",
+    "summarize_charging_spend",
     "find_nearby_charging_stations",
     "get_realtime_station_information",
     "get_charging_request",

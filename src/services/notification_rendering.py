@@ -24,6 +24,9 @@ class NotificationFactBundle:
     def payload(self) -> dict[str, Any]:
         return {
             "event": self.event,
+            self.entity_key: self.entity_id,
+            "entity_key": self.entity_key,
+            "entity_id": self.entity_id,
             "facts": self.facts,
             "evidence": self.evidence,
         }

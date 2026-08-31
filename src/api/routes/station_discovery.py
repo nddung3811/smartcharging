@@ -7,6 +7,7 @@ from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
 from src.schemas.station_discovery import (
     StationDiscoveryDetail,
     StationDiscoveryPage,
+    StationDiscoveryRoute,
     StationDiscoverySummary,
 )
 from src.services.station_discovery import (
@@ -61,6 +62,22 @@ async def station_discovery_summary(
         connector_type=connector_type,
         capability_kind=capability_kind,
         source_status=source_status,
+    )
+
+
+@router.get("/{station_id}/route", response_model=StationDiscoveryRoute)
+async def station_discovery_route(
+    station_id: uuid.UUID,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+    latitude: Decimal = Query(ge=-90, le=90),
+    longitude: Decimal = Query(ge=-180, le=180),
+) -> StationDiscoveryRoute:
+    del current_user
+    return await StationDiscoveryService(db).route(
+        station_id,
+        latitude=latitude,
+        longitude=longitude,
     )
 
 

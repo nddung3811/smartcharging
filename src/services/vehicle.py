@@ -20,7 +20,7 @@ class VehicleService:
 
     async def create(self, user_id: uuid.UUID, payload: VehicleCreate) -> Vehicle:
         async with transaction(self.session):
-            if payload.license_plate and await self.vehicles.license_plate_exists_for_user(
+            if await self.vehicles.license_plate_exists_for_user(
                 user_id, payload.license_plate
             ):
                 raise ConflictError("License plate already exists for this user")

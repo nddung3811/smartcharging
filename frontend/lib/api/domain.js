@@ -34,6 +34,12 @@ export const api = {
       body: { conversation_id: conversationId },
     }),
   mySchedules: () => apiRequest("/charging-schedules/mine"),
+  quoteScheduleHoldExtension: (id, minutes) =>
+    apiRequest(`/charging-schedules/${id}/hold-extension/quote`, {
+      method: "POST", body: { minutes },
+    }),
+  extendScheduleHold: (id, body) =>
+    apiRequest(`/charging-schedules/${id}/hold-extension`, { method: "POST", body }),
   conversations: () => apiRequest("/conversations"),
   notifications: () => apiRequest("/notifications"),
   markNotificationRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "POST" }),
@@ -47,6 +53,8 @@ export const api = {
     apiRequest(`/station-discovery?${queryString(params)}`, options),
   stationDiscoveryDetail: (id, options = {}) =>
     apiRequest(`/station-discovery/${id}`, options),
+  stationDiscoveryRoute: (id, lat, lon, options = {}) =>
+    apiRequest(`/station-discovery/${id}/route?latitude=${lat}&longitude=${lon}`, options),
   stationDiscoverySummary: (params = {}, options = {}) =>
     apiRequest(`/station-discovery/summary?${queryString(params)}`, options),
   createStation: (body) => apiRequest("/stations", { method: "POST", body, idempotencyKey: body.idempotency_key }),

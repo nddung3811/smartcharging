@@ -20,6 +20,7 @@ export function useStationDiscovery() {
   const [hasMore, setHasMore] = useState(() => cachedViewport?.hasMore || false);
   const coordinatorRef = useRef(null);
   const detailControllerRef = useRef(null);
+  const routeControllerRef = useRef(null);
   const detailGenerationRef = useRef(0);
 
   useEffect(() => {
@@ -49,6 +50,7 @@ export function useStationDiscovery() {
     return () => {
       coordinatorRef.current?.dispose();
       detailControllerRef.current?.abort();
+      routeControllerRef.current?.abort();
     };
   }, []);
 
@@ -89,13 +91,43 @@ export function useStationDiscovery() {
           await api.stationDiscoveryDetail(station.discovery_id || station.id, { signal: controller.signal }),
         );
       if (generation !== detailGenerationRef.current || controller.signal.aborted) return null;
-      setDetails((current) => ({ ...current, [String(detail.id)]: detail }));
+      setDetails((current) => ({
+        ...current,
+        [String(detail.id)]: { ...(current[String(detail.id)] || {}), ...detail },
+      }));
       return detail;
     } catch (detailError) {
       if (detailError?.name === "AbortError") return null;
       throw detailError;
     } finally {
       if (detailControllerRef.current === controller) detailControllerRef.current = null;
+    }
+  }, []);
+
+  const loadRoute = useCallback(async (station, location) => {
+    const discoveryId = station?.discovery_id;
+    if (!discoveryId || location?.latitude == null || location?.longitude == null) return null;
+    routeControllerRef.current?.abort();
+    const controller = new AbortController();
+    routeControllerRef.current = controller;
+    try {
+      const route = await api.stationDiscoveryRoute(
+        discoveryId,
+        location.latitude,
+        location.longitude,
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return null;
+      setDetails((current) => ({
+        ...current,
+        [String(station.id)]: { ...(current[String(station.id)] || {}), ...route },
+      }));
+      return route;
+    } catch (routeError) {
+      if (routeError?.name === "AbortError") return null;
+      throw routeError;
+    } finally {
+      if (routeControllerRef.current === controller) routeControllerRef.current = null;
     }
   }, []);
 
@@ -130,6 +162,7 @@ export function useStationDiscovery() {
     hasMore,
     requestViewport,
     loadDetail,
+    loadRoute,
     loadOperationalStations,
     mergeStations,
     removeStation,

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { NavIcon } from "@/components/Icons";
 import { formatNumber } from "@/lib/format";
 import { vehicleImage } from "@/lib/vehicle-image";
+import { formatLicensePlateInput, licensePlateHint } from "@/lib/license-plate";
 
 export function VehicleCarousel({
   items = [],
@@ -14,6 +15,8 @@ export function VehicleCarousel({
   licensePlate = "",
   onLicensePlateChange,
   showLicensePlate = false,
+  licensePlateError = "",
+  onLicensePlateBlur,
 }) {
   const initial = Math.max(0, items.findIndex((item) => item.id === value));
   const [index, setIndex] = useState(initial);
@@ -24,7 +27,6 @@ export function VehicleCarousel({
     const next = items.findIndex((item) => item.id === value);
     if (next >= 0) {
       setIndex(next);
-      setEditingPlate(false);
     }
   }, [items, value]);
 
@@ -109,8 +111,10 @@ export function VehicleCarousel({
                       <NavIcon name="plate" />
                       <input
                         value={licensePlate}
-                        onChange={(event) => onLicensePlateChange?.(event.target.value)}
-                        onBlur={() => setEditingPlate(false)}
+                        onChange={(event) => onLicensePlateChange?.(formatLicensePlateInput(event.target.value))}
+                        onBlur={() => {
+                          if (onLicensePlateBlur?.() !== false) setEditingPlate(false);
+                        }}
                         onKeyDown={(event) => {
                           if (["Enter", "Escape"].includes(event.key)) {
                             event.preventDefault();
@@ -118,10 +122,16 @@ export function VehicleCarousel({
                           }
                         }}
                         placeholder="Nhập biển số xe"
-                        maxLength="30"
+                        maxLength="10"
+                        required
                         autoComplete="off"
                         autoFocus
                       />
+                      {(licensePlateError || licensePlateHint(licensePlate)) && (
+                        <small className={licensePlateError ? "vehicle-plate-tip error" : "vehicle-plate-tip"}>
+                          {licensePlateError || licensePlateHint(licensePlate)}
+                        </small>
+                      )}
                     </label>
                   ) : (
                     <button

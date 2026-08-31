@@ -37,6 +37,18 @@ def test_agent_compiles_station_capabilities_without_intent_router() -> None:
     } <= nodes
 
 
+def test_agent_compiles_read_only_insight_capabilities() -> None:
+    nodes = set(agent.get_graph().nodes)
+    assert {
+        "estimate_charging_cost",
+        "explain_verified_offer",
+        "compare_charging_strategies",
+        "get_live_session_status",
+        "get_charging_spend_summary",
+        "get_vehicle_range_estimate",
+    } <= nodes
+
+
 def test_agent_compiles_in_place_update_branch() -> None:
     nodes = set(agent.get_graph().nodes)
 

@@ -48,6 +48,7 @@ export default function StationsPage() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [nameQuery, setNameQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -178,6 +179,10 @@ export default function StationsPage() {
   if (!types) return <LoadingBlock />;
 
   const selectedIsOperational = Boolean(selected && !selected.discovery_id);
+  const stationKeyword = nameQuery.trim().toLocaleLowerCase("vi");
+  const visibleStations = stationKeyword
+    ? stations.filter((station) => station.name.toLocaleLowerCase("vi").includes(stationKeyword))
+    : stations;
 
   return (
     <>
@@ -199,10 +204,15 @@ export default function StationsPage() {
         {discoveryHasMore ? " · dữ liệu vùng đang rút gọn, phóng to để xem đủ trạm" : ""}
       </div>
 
+      <label className="station-keyword-filter">
+        <span>Tìm trạm theo tên</span>
+        <input value={nameQuery} onChange={(event) => setNameQuery(event.target.value)} placeholder="Nhập tên trạm" />
+      </label>
+
       <MapPicker
         latitude={show ? form.latitude : null}
         longitude={show ? form.longitude : null}
-        stations={stations}
+        stations={visibleStations}
         onViewportChange={requestViewport}
         isTruncated={discoveryHasMore}
         editable={show}
@@ -268,7 +278,7 @@ export default function StationsPage() {
       )}
 
       <div className="vehicle-grid station-grid">
-        {stations.map((station) => (
+        {visibleStations.map((station) => (
           <article className="card vehicle-card" key={station.id}>
             <div className="card-header">
               <div>

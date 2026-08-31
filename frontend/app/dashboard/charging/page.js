@@ -72,6 +72,25 @@ export default function ChargingPage() {
     finally { setBusy(""); }
   }
 
+  async function extendScheduleHold(schedule, minutes) {
+    setBusy(`extend:${schedule.id}`); setError("");
+    try {
+      const quote = await api.quoteScheduleHoldExtension(schedule.id, minutes);
+      const accepted = window.confirm(
+        `Giữ thêm ${quote.minutes} phút đến ${formatDateTime(quote.extended_hold_until)} với phí dự kiến ${formatNumber(quote.fee_vnd, " đ")}?`,
+      );
+      if (!accepted) return;
+      await api.extendScheduleHold(schedule.id, {
+        minutes: quote.minutes,
+        idempotency_key: crypto.randomUUID(),
+        accepted_fee_vnd: quote.fee_vnd,
+        accept_fee: true,
+      });
+      await load();
+    } catch (actionError) { setError(actionError.message); }
+    finally { setBusy(""); }
+  }
+
   if (!data) return <LoadingBlock />;
   const vehicleById = Object.fromEntries(data.vehicles.map((item) => [item.id, item]));
 
@@ -94,7 +113,7 @@ export default function ChargingPage() {
       </div>
     )}
 
-    {data.schedules.filter((schedule) => ["proposed", "confirmed"].includes(schedule.status) || schedule.release_reason === "no_show").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={Boolean(busy)} />)}
+    {data.schedules.filter((schedule) => ["proposed", "confirmed"].includes(schedule.status) || schedule.release_reason === "no_show").map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} busy={busy === `extend:${schedule.id}`} onExtendHold={extendScheduleHold} />)}
 
     <section className="charging-history-section">
       <div className="charging-history-heading">
