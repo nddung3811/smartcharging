@@ -34,6 +34,9 @@ erDiagram
     CHARGING_STATIONS ||--o{ VERIFIED_OFFERS : proposes
     CHARGERS ||--o{ VERIFIED_OFFERS : allocates
     CHARGER_CONNECTORS ||--o{ VERIFIED_OFFERS : allocates
+    OPTIMIZATION_RUNS o|--o{ VERIFIED_OFFERS : produces
+    USERS ||--o{ OPTIMIZATION_RUNS : owns
+    CHARGING_REQUESTS ||--o{ OPTIMIZATION_RUNS : audits
     VERIFIED_OFFERS ||--o| VERIFIED_ACTION_PROPOSALS : accepted_as
     USERS ||--o{ VERIFIED_ACTION_PROPOSALS : owns
     CHARGING_REQUESTS ||--o{ VERIFIED_ACTION_PROPOSALS : commits_for
@@ -48,11 +51,13 @@ erDiagram
 
     CHARGING_STATIONS ||--o{ ELECTRICITY_TARIFFS : prices_input
     CHARGING_STATIONS o|--o{ PRICING_POLICIES : prices_resident
-    CHARGING_STATIONS ||--o{ GRID_CONFIGS : configures
     CHARGING_STATIONS ||--o{ GRID_TELEMETRY : reports
     CHARGERS ||--o{ CHARGER_TELEMETRY : reports
     CHARGER_CONNECTORS o|--o{ CHARGER_TELEMETRY : measures
     CHARGING_SESSIONS o|--o{ CHARGER_TELEMETRY : samples
+
+    DATA_IMPORT_SNAPSHOTS ||--o{ STATION_DISCOVERY_RECORDS : contains
+    CHARGING_STATIONS o|--o{ STATION_DISCOVERY_RECORDS : promoted_as
 ```
 
 ## Identity, catalog và hạ tầng
@@ -83,6 +88,7 @@ erDiagram
         NUMERIC max_dc_power_kw "nullable"
         JSONB connector_types
         NUMERIC charging_efficiency
+        NUMERIC energy_consumption_kwh_per_100_km
         VARCHAR source
         INTEGER specification_version
         catalog_status status
@@ -101,6 +107,7 @@ erDiagram
         connector_type connector_type
         NUMERIC current_soc "nullable"
         NUMERIC charging_efficiency
+        NUMERIC energy_consumption_kwh_per_100_km
         BOOLEAN is_active
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
@@ -180,6 +187,63 @@ erDiagram
     CHARGING_STATIONS o|--o{ USERS : preferred_by
 ```
 
+## Discovery và provenance
+
+```mermaid
+erDiagram
+    DATA_IMPORT_SNAPSHOTS {
+        UUID id PK
+        VARCHAR dataset_name "UK with version/profile; UK with checksum/profile"
+        VARCHAR dataset_version
+        VARCHAR checksum_sha256
+        JSONB source_identity
+        VARCHAR capability_profile_version
+        VARCHAR status
+        INTEGER source_row_count
+        INTEGER valid_row_count
+        INTEGER rejected_row_count
+        JSONB report_json "nullable"
+        TIMESTAMPTZ started_at
+        TIMESTAMPTZ completed_at "nullable"
+    }
+
+    STATION_DISCOVERY_RECORDS {
+        UUID id PK
+        UUID snapshot_id FK "UK with source_record_id"
+        VARCHAR source_record_id
+        VARCHAR station_code
+        VARCHAR name
+        VARCHAR operator "nullable"
+        VARCHAR province_code "nullable"
+        NUMERIC latitude
+        NUMERIC longitude
+        VARCHAR h3_r8 "nullable"
+        VARCHAR raw_current_type "nullable"
+        NUMERIC raw_max_power_kw "nullable"
+        INTEGER raw_connector_count
+        JSONB raw_connector_types
+        VARCHAR vehicle_class "nullable"
+        VARCHAR source_status
+        JSONB raw_payload
+        VARCHAR capability_profile_version
+        VARCHAR capability_profile_kind
+        JSONB capability_connector_types
+        NUMERIC demo_site_power_kw
+        JSONB demo_equipment
+        JSONB capability_provenance
+        VARCHAR promotion_status
+        UUID operational_station_id FK "nullable"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    DATA_IMPORT_SNAPSHOTS ||--o{ STATION_DISCOVERY_RECORDS : contains
+    CHARGING_STATIONS o|--o{ STATION_DISCOVERY_RECORDS : promoted_as
+```
+
+Discovery là projection có provenance phục vụ tìm kiếm và demo promotion; chỉ
+`charging_stations` cùng topology operational mới là nguồn cho verified solve.
+
 ## Request, verified decision và schedule
 
 ```mermaid
@@ -191,11 +255,13 @@ erDiagram
         NUMERIC current_soc
         NUMERIC target_soc
         NUMERIC required_energy_kwh "nullable"
+        JSONB connector_capabilities
         TIMESTAMPTZ earliest_start_time
         TIMESTAMPTZ departure_time
         INTEGER priority
         charging_request_status status
         charging_request_source source
+        VARCHAR idempotency_key "UK with user_id"
         TEXT note "nullable"
         NUMERIC origin_latitude "nullable"
         NUMERIC origin_longitude "nullable"
@@ -212,6 +278,7 @@ erDiagram
         UUID id PK
         UUID user_id FK
         UUID request_id FK
+        UUID optimization_run_id FK "nullable"
         UUID station_id FK
         VARCHAR station_name
         VARCHAR station_address "nullable"
@@ -249,6 +316,24 @@ erDiagram
         TIMESTAMPTZ committed_at "nullable"
     }
 
+    OPTIMIZATION_RUNS {
+        UUID id PK
+        UUID user_id FK
+        UUID request_id FK
+        VARCHAR trigger_reason
+        JSONB input_snapshot
+        VARCHAR input_hash
+        TEXT network_snapshot_version "nullable"
+        VARCHAR objective_version
+        VARCHAR status
+        INTEGER duration_ms "nullable"
+        VARCHAR error_code "nullable"
+        JSONB solver_metadata
+        JSONB result_summary
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ completed_at "nullable"
+    }
+
     CHARGING_SCHEDULES {
         UUID id PK
         UUID request_id FK "UK with version; UK with idempotency_key"
@@ -261,6 +346,10 @@ erDiagram
         INTEGER version
         TIMESTAMPTZ planned_start_time
         TIMESTAMPTZ planned_end_time
+        TIMESTAMPTZ arrival_due_at
+        TIMESTAMPTZ hold_until
+        TIMESTAMPTZ released_at "nullable"
+        VARCHAR release_reason "nullable"
         NUMERIC expected_energy_kwh
         NUMERIC expected_final_soc
         NUMERIC expected_cost "nullable"
@@ -293,6 +382,9 @@ erDiagram
     CHARGING_STATIONS ||--o{ VERIFIED_OFFERS : proposes
     CHARGERS ||--o{ VERIFIED_OFFERS : allocates
     CHARGER_CONNECTORS ||--o{ VERIFIED_OFFERS : allocates
+    USERS ||--o{ OPTIMIZATION_RUNS : owns
+    CHARGING_REQUESTS ||--o{ OPTIMIZATION_RUNS : audits
+    OPTIMIZATION_RUNS o|--o{ VERIFIED_OFFERS : produces
     VERIFIED_OFFERS ||--o| VERIFIED_ACTION_PROPOSALS : accepted_as
     CHARGING_REQUESTS ||--o{ VERIFIED_ACTION_PROPOSALS : commits_for
     CHARGING_REQUESTS ||--o{ CHARGING_SCHEDULES : versioned_as
@@ -371,18 +463,6 @@ erDiagram
         TIMESTAMPTZ created_at
     }
 
-    GRID_CONFIGS {
-        UUID id PK
-        UUID station_id FK
-        VARCHAR name
-        NUMERIC site_power_limit_kw
-        NUMERIC reserved_power_kw
-        BOOLEAN is_active
-        JSONB configuration "nullable"
-        TIMESTAMPTZ created_at
-        TIMESTAMPTZ updated_at
-    }
-
     GRID_TELEMETRY {
         BIGINT id PK
         UUID station_id FK
@@ -400,7 +480,12 @@ erDiagram
         UUID charger_id FK
         UUID connector_id FK "nullable"
         UUID charging_session_id FK "nullable"
-        TIMESTAMPTZ measured_at
+        TIMESTAMPTZ occurred_at
+        TIMESTAMPTZ received_at
+        VARCHAR source "UK with source_event_id"
+        VARCHAR source_event_id
+        VARCHAR processing_status
+        VARCHAR processing_reason "nullable"
         VARCHAR status "nullable"
         NUMERIC power_kw "nullable"
         NUMERIC voltage "nullable"
@@ -408,7 +493,7 @@ erDiagram
         NUMERIC energy_kwh "nullable"
         NUMERIC soc "nullable"
         NUMERIC connector_temperature "nullable"
-        JSONB raw_payload "nullable"
+        JSONB raw_payload
     }
 
     CHARGING_REQUESTS o|--o{ CHARGING_SESSIONS : produces
@@ -419,7 +504,6 @@ erDiagram
     CHARGER_CONNECTORS ||--o{ CHARGING_SESSIONS : occupies
     CHARGING_STATIONS o|--o{ PRICING_POLICIES : prices_resident
     CHARGING_STATIONS ||--o{ ELECTRICITY_TARIFFS : prices_input
-    CHARGING_STATIONS ||--o{ GRID_CONFIGS : configures
     CHARGING_STATIONS ||--o{ GRID_TELEMETRY : reports
     CHARGERS ||--o{ CHARGER_TELEMETRY : reports
     CHARGER_CONNECTORS o|--o{ CHARGER_TELEMETRY : measures
@@ -513,13 +597,18 @@ erDiagram
 - User và charging request giới hạn `max_search_radius_km` trong khoảng `(0, 10]`.
 - Vehicle lưu snapshot thông số từ vehicle model; battery/power phải dương, efficiency trong `(0, 1]`.
 - Request yêu cầu `target_soc > current_soc`, deadline sau earliest start và energy dương nếu đã tính.
+- Request snapshot `connector_capabilities` và uniqueness idempotency theo user.
 - Charger/connector không cho current power âm hoặc vượt max power.
 - Schedule có version dương, cửa sổ thời gian hợp lệ và uniqueness theo `(request_id, version)` cùng idempotency key.
+- Schedule bắt buộc `hold_until > arrival_due_at`; `released_at` và `release_reason` phải cùng có hoặc cùng vắng.
 - Slot không overlap theo uniqueness của schedule/start và có power/energy dương.
 - Session giữ event id cắm/rút duy nhất để hỗ trợ idempotency; meter, energy và cost không âm.
 - Verified offer duy nhất theo `(request_id, offer_identity, source_version)`; status bị giới hạn ở `verified_feasible/stale/accepted/rejected`.
 - Mỗi verified offer có nhiều nhất một verified action proposal.
 - Telemetry grid enforce `total_load_kw = base_load_kw + ev_load_kw`.
+- Telemetry charger duy nhất theo `(source, source_event_id)` và tách thời điểm sự kiện khỏi thời điểm nhận.
+- Optimization run lưu immutable input hash/snapshot và trạng thái trong `running/succeeded/failed/infeasible/unresolved`.
+- Import snapshot duy nhất theo dataset version/checksum cùng capability profile; discovery record duy nhất trong snapshot.
 
 ## LangGraph checkpoint tables
 
