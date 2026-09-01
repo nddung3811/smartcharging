@@ -49,6 +49,7 @@ export function AppShell({ children, operator = false, admin = false }) {
   );
   const mapMode = !operatorView && pathname === "/dashboard";
   const homeMode = !operatorView && pathname === "/dashboard/home";
+  const chargingMode = !operatorView && pathname === "/dashboard/charging";
 
   useEffect(() => {
     setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
@@ -167,7 +168,7 @@ export function AppShell({ children, operator = false, admin = false }) {
   }
 
   return (
-    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}${homeMode ? " home-mode" : ""}`}>
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}${homeMode ? " home-mode" : ""}${chargingMode ? " charging-mode" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar-head">
           <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
