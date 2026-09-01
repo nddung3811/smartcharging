@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRealtimeTranscriptionCall } from "@/lib/api/domain";
+import { createSpeechDetector } from "@/features/chat/speechDetector";
 
-const SILENCE_DURATION_MS = 1000;
-const SPEECH_RMS_THRESHOLD = 0.015;
+// Không dùng requestAnimationFrame: trình duyệt dừng hẳn nó khi tab chạy nền
+// hoặc màn hình tắt, và lượt nói sẽ không bao giờ được chốt.
+const MONITOR_INTERVAL_MS = 50;
 
 function permissionMessage(error) {
   const name = error?.name || "";
@@ -28,7 +30,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   const streamRef = useRef(null);
   const trackRef = useRef(null);
   const audioContextRef = useRef(null);
-  const silenceFrameRef = useRef(null);
+  const silenceTimerRef = useRef(null);
   const enabledRef = useRef(false);
   const submittingRef = useRef(false);
   const generationRef = useRef(0);
@@ -51,7 +53,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   }, []);
 
   const cleanup = useCallback(() => {
-    if (silenceFrameRef.current) cancelAnimationFrame(silenceFrameRef.current);
+    if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
     audioContextRef.current?.close?.();
     peerRef.current?.close();
     streamRef.current?.getTracks?.().forEach((track) => track.stop());
@@ -59,7 +61,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
     streamRef.current = null;
     trackRef.current = null;
     audioContextRef.current = null;
-    silenceFrameRef.current = null;
+    silenceTimerRef.current = null;
     completedItemsRef.current.clear();
     setPartialTranscript("");
   }, []);
@@ -118,7 +120,15 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
     setEnabled(true);
     const generation = generationRef.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Bật sẵn ba bộ lọc của trình duyệt: trong xe đang chạy chúng cải thiện
+      // rõ rệt tỉ lệ nhận đúng, và không bật thì mặc định tuỳ từng trình duyệt.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          noiseSuppression: true,
+          echoCancellation: true,
+          autoGainControl: true,
+        },
+      });
       if (!enabledRef.current || generation !== generationRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -144,33 +154,43 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) throw new Error("Trình duyệt không hỗ trợ phân tích âm thanh.");
       const audioContext = new AudioContextClass();
+      // Nhiều trình duyệt tạo AudioContext ở trạng thái "suspended". Bỏ qua
+      // bước này thì getFloatTimeDomainData trả về toàn số 0, rms luôn bằng 0,
+      // và không lượt nói nào được nhận ra.
+      if (audioContext.state === "suspended") {
+        await audioContext.resume().catch(() => {});
+      }
       const analyser = audioContext.createAnalyser();
       analyser.fftSize = 2048;
       audioContext.createMediaStreamSource(stream).connect(analyser);
       audioContextRef.current = audioContext;
       const samples = new Float32Array(analyser.fftSize);
-      let speechActive = false;
-      let lastSpeechAt = 0;
-      const monitorSilence = () => {
+      const detector = createSpeechDetector({ now: performance.now() });
+
+      const readRms = () => {
         analyser.getFloatTimeDomainData(samples);
-        const rms = Math.sqrt(
-          samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length,
-        );
-        const now = performance.now();
-        if (track.enabled && rms >= SPEECH_RMS_THRESHOLD) {
-          speechActive = true;
-          lastSpeechAt = now;
-        } else if (
-          speechActive
-          && now - lastSpeechAt >= SILENCE_DURATION_MS
-          && events.readyState === "open"
-        ) {
-          events.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-          speechActive = false;
+        let total = 0;
+        for (let index = 0; index < samples.length; index += 1) {
+          total += samples[index] * samples[index];
         }
-        silenceFrameRef.current = requestAnimationFrame(monitorSilence);
+        return Math.sqrt(total / samples.length);
       };
-      silenceFrameRef.current = requestAnimationFrame(monitorSilence);
+
+      const monitorSilence = () => {
+        const outcome = detector.observe(readRms(), performance.now(), track.enabled);
+        if (outcome === "commit" && events.readyState === "open") {
+          events.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        }
+      };
+      silenceTimerRef.current = setInterval(monitorSilence, MONITOR_INTERVAL_MS);
+
+      // Rút tai nghe hoặc micro bị thiết bị khác chiếm: không bắt sự kiện này
+      // thì giao diện vẫn báo đang nghe trong khi không còn tiếng nào vào.
+      track.addEventListener("ended", () => {
+        if (!enabledRef.current) return;
+        setError("Micro đã bị ngắt. Hãy kiểm tra thiết bị rồi bật lại.");
+        stop();
+      });
       peer.addEventListener("connectionstatechange", () => {
         if (["failed", "disconnected"].includes(peer.connectionState) && enabledRef.current) {
           setError("Kết nối nhận dạng giọng nói đã bị gián đoạn. Hãy bật lại micro.");
