@@ -1,14 +1,17 @@
 "use client";
 
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavIcon } from "@/components/Icons";
-import { VehicleCarousel } from "@/components/VehicleCarousel";
 import { api } from "@/lib/api/domain";
 import { VISIBLE_SESSION_STATUSES } from "@/lib/charging-session";
+import { estimatedVehicleRangeKm } from "@/lib/charging-page";
+import { isVehicleTriggerVisible } from "@/lib/vehicle-switcher";
 import { vehicleImage } from "@/lib/vehicle-image";
 
 export function VehicleSwitcher({ enabled }) {
+  const pathname = usePathname();
   const [vehicles, setVehicles] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [selectedId, setSelectedId] = useState("");
@@ -42,6 +45,30 @@ export function VehicleSwitcher({ enabled }) {
     window.addEventListener("smartcharging:vehicle-soc-updated", refresh);
     return () => window.removeEventListener("smartcharging:vehicle-soc-updated", refresh);
   }, [load]);
+  useEffect(() => {
+    const openPicker = () => {
+      const stored = localStorage.getItem("smartcharging:selected-vehicle") || "";
+      if (vehicles.some((item) => item.id === stored)) setSelectedId(stored);
+      setOpen(true);
+    };
+    window.addEventListener("smartcharging:open-vehicle-picker", openPicker);
+    return () => window.removeEventListener("smartcharging:open-vehicle-picker", openPicker);
+  }, [vehicles]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const previousFocus = document.activeElement;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+      document.body.style.overflow = originalOverflow;
+      window.requestAnimationFrame(() => previousFocus?.isConnected && previousFocus.focus());
+    };
+  }, [open]);
   useEffect(() => {
     if (!enabled) return undefined;
     const timer = setInterval(() => load().catch(() => {}), 5000);
@@ -77,7 +104,7 @@ export function VehicleSwitcher({ enabled }) {
   if (!enabled || !vehicles.length) return null;
   return (
     <>
-      {selected && (
+      {selected && isVehicleTriggerVisible(pathname) && (
         <button
           type="button"
           className={`selected-vehicle-chip${session ? " is-charging" : ""}`}
@@ -105,11 +132,34 @@ export function VehicleSwitcher({ enabled }) {
           }}
         >
           <section className="vehicle-picker-dialog" role="dialog" aria-modal="true" aria-label="Chọn xe đang sử dụng">
+            <span className="vehicle-picker-handle" aria-hidden="true" />
             <header className="vehicle-picker-header">
               <h2>Chọn xe</h2>
               <button type="button" className="vehicle-picker-close" onClick={close} aria-label="Đóng"><NavIcon name="close" /></button>
             </header>
-            <VehicleCarousel items={vehicles} value={selectedId} onChange={setSelectedId} compact />
+            <div className="vehicle-picker-list" role="radiogroup" aria-label="Danh sách xe">
+              {vehicles.map((vehicle, index) => {
+                const vehicleSession = sessions.find((item) => item.vehicle_id === vehicle.id && VISIBLE_SESSION_STATUSES.has(item.status));
+                const vehicleSoc = Math.max(0, Math.min(100, Number(vehicleSession?.current_soc ?? vehicle.current_soc ?? 0)));
+                const range = estimatedVehicleRangeKm(vehicle, vehicleSoc);
+                const active = vehicle.id === selectedId;
+                return <button
+                  key={vehicle.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`vehicle-picker-row${active ? " selected" : ""}`}
+                  onClick={() => setSelectedId(vehicle.id)}
+                >
+                  <Image src={vehicleImage(vehicle)} alt="" width={112} height={64} />
+                  <span className="vehicle-picker-row-copy">
+                    <strong>{vehicle.vehicle_model?.display_name || vehicle.license_plate || "Xe điện"}{index === 0 && <small>Mặc định</small>}</strong>
+                    <span>{Math.round(vehicleSoc)}%{range == null ? "" : ` · ~${range} km`}</span>
+                  </span>
+                  <i aria-hidden="true">{active ? "✓" : ""}</i>
+                </button>;
+              })}
+            </div>
             <button type="button" className="button button-primary vehicle-picker-confirm" disabled={!selectedId} onClick={confirm}>Sử dụng xe này</button>
           </section>
         </div>
