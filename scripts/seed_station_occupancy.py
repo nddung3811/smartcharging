@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Đặt mức chiếm dụng cổng sạc cho mạng lưới demo theo nhịp thật của Việt Nam.
 
-Vì sao cần: dự báo còn chỗ đọc ``charger_connectors.status`` làm đầu vào chính.
-Khi seed để mọi cổng ``available``, mô hình nhận cùng một đầu vào cho mọi trạm
-nên trả về gần như cùng một con số — tính năng trông như đồ trang trí. Muốn
-thấy nó thực sự phân biệt được trạm nào dễ kiếm chỗ, mạng lưới demo phải có
-mức chiếm dụng khác nhau giữa các trạm và thay đổi theo giờ.
+Vì sao cần: seed mặc định để mọi cổng ``available``, nên bản đồ tài xế và các
+trang vận hành đều hiện một mạng lưới rỗng không giống thực tế — không thấy
+được trạm nào đông, giờ nào cao điểm. Mức chiếm dụng biến thiên làm demo phản
+ánh đúng nhịp sử dụng thật và cho phép thử các luồng "trạm đã kín cổng".
 
 Đây là dữ liệu demo, đặt cạnh mạng lưới trạm cũng vốn là demo. Script KHÔNG
 tạo phiên sạc giả: phiên sạc kéo theo hóa đơn, lịch sử và doanh thu, bịa ra

@@ -1,18 +1,16 @@
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession, OperatorUser
 from src.schemas.station import (
     NearbyStationResponse,
-    StationForecastResponse,
     StationProvisionCreate,
     StationResponse,
     StationUpdate,
 )
 from src.services.station import StationService
-from src.services.station_forecast import StationForecastService, model_metadata
 
 router = APIRouter(prefix="/stations", tags=["Charging Stations"])
 
@@ -66,49 +64,6 @@ async def provision_station(
 @router.get("/{station_id}", response_model=StationResponse)
 async def get_station(station_id: uuid.UUID, db: DatabaseSession, current_user: CurrentUser):
     return StationResponse.model_validate(await StationService(db).get(station_id))
-
-
-@router.get("/{station_id}/forecast", response_model=StationForecastResponse)
-async def station_forecast(
-    station_id: uuid.UUID,
-    db: DatabaseSession,
-    current_user: CurrentUser,
-    # Mặc định 30 phút; frontend truyền thẳng ETA thật từ Mapbox vào đây.
-    lead_minutes: int = Query(default=30, ge=0, le=180),
-):
-    """Dự báo trạm còn chỗ không tại thời điểm tài xế tới nơi.
-
-    Chỉ đọc trạng thái cổng hiện tại, không thay đổi gì trong hệ thống.
-    """
-
-    try:
-        result, busy = await StationForecastService(db).forecast(
-            station_id, lead_minutes
-        )
-    except (FileNotFoundError, ModuleNotFoundError, ValueError) as exc:
-        # Thiếu bundle, thiếu thư viện, hoặc bundle sai phiên bản. Trả lỗi rõ
-        # ràng thay vì 500 trần: phần còn lại của popup trạm vẫn dùng được, và
-        # người vận hành đọc log biết ngay phải làm gì.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Chưa sẵn sàng dự báo: {exc}",
-        ) from exc
-    return StationForecastResponse(
-        station_id=station_id,
-        capacity=result.capacity,
-        busy_now=busy,
-        free_now=result.capacity - busy,
-        lead_minutes=result.lead_minutes,
-        predicted_busy=round(result.predicted_busy, 2),
-        predicted_free=round(result.predicted_free, 2),
-        busy_low=round(result.busy_low, 2),
-        busy_high=round(result.busy_high, 2),
-        probability_free=round(result.probability_free, 4),
-        label=result.label,
-        level=result.level,
-        trend_available=result.trend_available,
-        data_provenance=model_metadata().get("ghi_chu", ""),
-    )
 
 
 @router.patch("/{station_id}", response_model=StationResponse)
