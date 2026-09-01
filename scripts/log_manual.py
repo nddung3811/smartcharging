@@ -19,13 +19,15 @@ Examples:
   # Quick interactive mode
   python scripts/log_manual.py
 """
-import json
-import os
-import sys
-import subprocess
+
 import argparse
-from datetime import datetime, timezone, timedelta
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from ai_log_io import append_json_line
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -82,7 +84,7 @@ def main():
     if not student:
         student = os.environ.get("USERNAME", os.environ.get("USER", "unknown"))
         print(f"[log] ⚠️  git email not set! Using fallback: {student}", file=sys.stderr)
-        print(f"[log] Run: git config user.email \"portfolio-user-3@example.invalid\"", file=sys.stderr)
+        print('[log] Run: git config user.email "portfolio-user-3@example.invalid"', file=sys.stderr)
 
     entry = {
         "ts": ts,
@@ -102,8 +104,7 @@ def main():
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "session.jsonl"
 
-    with open(log_file, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    append_json_line(log_file, entry)
 
     print(f"\n[log] ✅ Logged: [{tool}] {prompt[:80]}")
     print(f"[log] 📁 Saved to: {log_file}")

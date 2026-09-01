@@ -11,7 +11,15 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ai_log_io import append_json_line, file_lock, lock_file_for, read_json, write_json_atomic
+
 VN_TZ = timezone(timedelta(hours=7))
+
+# Transcripts grow without bound; the model that produced the current turn is in
+# the last assistant message, so only the tail is read.
+TRANSCRIPT_TAIL_BYTES = 256 * 1024
+PROMPT_CACHE_NAME = "prompt-cache.json"
+PROMPT_CACHE_LIMIT = 20
 
 
 def git(cmd):
@@ -36,7 +44,7 @@ def detect_tool(data: dict) -> str:
     if tool_env:
         return tool_env
     # Heuristics
-    if "transcript_path" in data:
+    if "turn_id" in data:
         return "codex"
     if data.get("hook_event_name", "").startswith(("Before", "After", "Session", "Pre", "Notification")):
         return "gemini"
@@ -46,8 +54,12 @@ def detect_tool(data: dict) -> str:
             return "cursor"
         if "toolName" in data:
             return "copilot"
+    # `transcript_path` is checked after `hook_event_name`: Claude Code sends both,
+    # so testing it first would file every unflagged Claude event under codex.
     if "hook_event_name" in data:
         return "claude"
+    if "transcript_path" in data:
+        return "codex"
     return "unknown"
 
 
@@ -81,18 +93,26 @@ def normalize(data: dict, tool: str) -> dict | None:
 
     if tool == "claude":
         prompt = ""
+        prompt_origin = ""
         # UserPromptSubmit: prompt is at top level
         if event == "UserPromptSubmit":
             prompt = data.get("prompt", "")[:1000]
+            prompt_origin = "event" if prompt else ""
         # PostToolUse: extract from tool_input
         elif isinstance(data.get("tool_input"), dict):
             prompt = data["tool_input"].get("prompt") or data["tool_input"].get("content") or ""
+            # Text handed to a tool (a Task prompt, a Write body) is worth keeping in
+            # the record, but it is not what the user typed — so it is marked as such
+            # and never enters the per-session prompt cache.
+            prompt_origin = "tool_input" if prompt else ""
         base.update(
             {
                 "prompt": prompt,
+                "prompt_origin": prompt_origin,
                 "tool_name": data.get("tool_name", ""),
                 "tool_input": data.get("tool_input") if event != "UserPromptSubmit" else None,
                 "tool_response": str(data.get("tool_response", ""))[:500],
+                "transcript_path": data.get("transcript_path", ""),
             }
         )
 
@@ -150,13 +170,88 @@ def normalize(data: dict, tool: str) -> dict | None:
     # this only checked `prompt`, which dropped Claude Bash/Edit events (their
     # tool_input has `command` / `file_path`, not `prompt` or `content`) and
     # any Gemini/Cursor/Copilot turn that carried context but no plain prompt.
+    # The decision is made before the prompt carry-over in main() so that
+    # backfilling a cached prompt never changes how much gets logged.
     payload_keys = ("prompt", "tool_input", "response_summary", "tool_response", "tool_args", "files_context")
     lifecycle_events = ("Stop", "stop", "SessionEnd", "sessionEnd", "AfterModel")
     has_payload = any(base.get(key) for key in payload_keys)
     if not has_payload and event not in lifecycle_events:
         return None
 
+    # Claude Code hook payloads carry no `model` field, but the transcript does.
+    if not base["model"]:
+        base["model"] = _model_from_transcript(data.get("transcript_path", ""))
+    if not base.get("prompt_origin"):
+        base["prompt_origin"] = "event" if base.get("prompt") else ""
+
     return base
+
+
+def _model_from_transcript(transcript_path: str) -> str:
+    """Read the model of the most recent assistant message in a JSONL transcript."""
+    if not transcript_path:
+        return ""
+    try:
+        with open(transcript_path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
+            tail = handle.read()
+    except OSError:
+        return ""
+
+    # Iterating from the end means a partial first line (the tail can start
+    # mid-record) is only reached after every complete line has been tried.
+    for raw_line in reversed(tail.split(b"\n")):
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        message = record.get("message")
+        model = message.get("model") if isinstance(message, dict) else None
+        model = model or record.get("model")
+        if isinstance(model, str) and model and model != "<synthetic>":
+            return model
+    return ""
+
+
+def _apply_prompt_carry_over(log_dir: Path, entry: dict) -> None:
+    """Give tool/lifecycle events the prompt of the turn they belong to.
+
+    Only `UserPromptSubmit` (or the equivalent first event of a turn) carries the
+    user's prompt; PostToolUse and Stop events would otherwise be logged with an
+    empty `prompt`. The prompt of the latest turn is cached per session and
+    backfilled into the following events of that same session.
+    """
+    cache_file = log_dir / PROMPT_CACHE_NAME
+    key = entry.get("session_id") or "__global__"
+    with file_lock(lock_file_for(cache_file)):
+        raw_cache = read_json(cache_file, {})
+        cache = {}
+        if isinstance(raw_cache, dict):
+            cache = {k: v for k, v in raw_cache.items() if isinstance(v, dict) and v.get("prompt")}
+
+        if entry.get("prompt"):
+            if entry.get("prompt_origin") != "event":
+                # Tool-supplied text: keep it on this record, never cache it as the turn's prompt.
+                return
+            cache[key] = {"prompt": entry["prompt"], "ts": entry.get("ts", "")}
+            if len(cache) > PROMPT_CACHE_LIMIT:
+                oldest = sorted(cache, key=lambda name: str(cache[name].get("ts", "")))
+                for stale in oldest[: len(cache) - PROMPT_CACHE_LIMIT]:
+                    cache.pop(stale, None)
+            write_json_atomic(cache_file, cache)
+            return
+
+        cached_prompt = cache.get(key, {}).get("prompt", "")
+        if cached_prompt:
+            entry["prompt"] = cached_prompt
+            entry["prompt_origin"] = "session_cache"
 
 
 def main():
@@ -185,22 +280,11 @@ def main():
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "session.jsonl"
 
-    _append_json_line(log_file, entry)
+    _apply_prompt_carry_over(log_dir, entry)
+    append_json_line(log_file, entry)
 
     # Output valid JSON (required by some tools like Gemini)
     print(json.dumps({"status": "logged"}))
-
-
-def _append_json_line(log_file: Path, entry: dict) -> None:
-    """Append one complete UTF-8 JSONL record with a single write syscall."""
-    payload = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(log_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
-    try:
-        written = os.write(fd, payload)
-        if written != len(payload):
-            raise OSError("incomplete AI log record write")
-    finally:
-        os.close(fd)
 
 
 if __name__ == "__main__":
