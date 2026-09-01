@@ -65,6 +65,13 @@ async def test_legacy_scheduling_mutation_routes_are_not_registered(client) -> N
     assert [response.status_code for response in responses] == [404, 404, 404]
 
 
+@pytest.mark.asyncio
+async def test_legacy_file_transcription_route_is_not_registered(client) -> None:
+    response = await client.post("/api/v1/chat/transcribe")
+
+    assert response.status_code == 404
+
+
 def test_chat_location_accepts_map_point_without_accuracy():
     payload = ChatRequest.model_validate(
         {
