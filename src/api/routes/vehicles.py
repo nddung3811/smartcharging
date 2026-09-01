@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Query, status
 
 from src.api.deps import CurrentUser, DatabaseSession
-from src.schemas.vehicle import VehicleCreate, VehicleResponse, VehicleUpdate
+from src.schemas.vehicle import VehicleCreate, VehicleResponse, VehicleSocUpdate, VehicleUpdate
 from src.services.vehicle import VehicleService
 
 router = APIRouter(prefix="/vehicles", tags=["Vehicles"])
@@ -54,6 +54,19 @@ async def update_vehicle(
     current_user: CurrentUser,
 ) -> VehicleResponse:
     vehicle = await VehicleService(db).update(
+        vehicle_id, current_user.id, payload
+    )
+    return VehicleResponse.model_validate(vehicle)
+
+
+@router.patch("/{vehicle_id}/soc", response_model=VehicleResponse)
+async def update_vehicle_soc(
+    vehicle_id: uuid.UUID,
+    payload: VehicleSocUpdate,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+) -> VehicleResponse:
+    vehicle = await VehicleService(db).update_soc(
         vehicle_id, current_user.id, payload
     )
     return VehicleResponse.model_validate(vehicle)

@@ -49,6 +49,11 @@ class Vehicle(Base):
             "energy_consumption_kwh_per_100_km > 0",
             name="energy_consumption_positive",
         ),
+        CheckConstraint(
+            "soc_source IS NULL OR soc_source IN "
+            "('manual', 'charging_session', 'telemetry', 'simulator', 'legacy')",
+            name="soc_source_valid",
+        ),
         UniqueConstraint(
             "user_id",
             "license_plate",
@@ -107,6 +112,11 @@ class Vehicle(Base):
     )
 
     current_soc: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    soc_observed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    soc_source: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     charging_efficiency: Mapped[Decimal] = mapped_column(
         Numeric(5, 4),
