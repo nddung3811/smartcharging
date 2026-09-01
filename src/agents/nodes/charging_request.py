@@ -325,15 +325,21 @@ async def validate_required_data_node(state: AgentState, config: Optional[Runnab
     current_soc = extracted.get("current_soc")
     target_soc = extracted.get("target_soc")
     if current_soc is not None and target_soc is not None and Decimal(str(target_soc)) <= Decimal(str(current_soc)):
-        extracted.pop("target_soc", None)
-        if "target_soc" not in missing:
-            missing.append("target_soc")
         if Decimal(str(current_soc)) >= Decimal("100"):
+            # A completed session records 100% as the last observation, but the
+            # vehicle may have been driven since then. Preserve the requested
+            # target and ask for a fresh current SoC so the dialogue can recover.
+            extracted.pop("current_soc", None)
+            if "current_soc" not in missing:
+                missing.append("current_soc")
             validation_message = (
-                "Xe hiện đã đầy pin 100%, nên chưa cần tạo yêu cầu sạc mới. "
-                "Bạn có thể thử lại khi mức pin giảm xuống dưới 100%."
+                "Lần cập nhật gần nhất xe ở mức 100%. Nếu xe đã di chuyển, "
+                "hãy cho mình biết mức pin hiện tại để tiếp tục lập kế hoạch sạc."
             )
         else:
+            extracted.pop("target_soc", None)
+            if "target_soc" not in missing:
+                missing.append("target_soc")
             validation_message = (
                 f"Mức pin mục tiêu phải lớn hơn mức pin hiện tại {current_soc}%. "
                 "Bạn muốn sạc lên bao nhiêu phần trăm?"

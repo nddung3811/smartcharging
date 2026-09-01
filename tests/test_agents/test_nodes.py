@@ -381,15 +381,30 @@ async def test_validation_explains_when_vehicle_is_already_fully_charged() -> No
         }
     )
 
-    assert result["missing_fields"] == ["target_soc"]
-    assert "target_soc" not in result["extracted_data"]
-    assert "đã đầy pin 100%" in result["validation_message"]
+    assert result["missing_fields"] == ["current_soc"]
+    assert "current_soc" not in result["extracted_data"]
+    assert result["extracted_data"]["target_soc"] == 100
+    assert "Lần cập nhật gần nhất" in result["validation_message"]
+    assert "mức pin hiện tại" in result["validation_message"]
     assert "Bạn muốn sạc lên bao nhiêu phần trăm?" not in result["validation_message"]
     assert result["next_action"] == "ask_missing_information"
 
     response = await nodes.ask_missing_information_node(result)
-    assert "đã đầy pin 100%" in response["messages"][0].content
+    assert "mức pin hiện tại" in response["messages"][0].content
     assert "Bạn muốn sạc lên bao nhiêu phần trăm?" not in response["messages"][0].content
+
+    continued = await nodes.validate_required_data_node(
+        {
+            "vehicle_id": uuid.uuid4(),
+            "current_location": {"latitude": 21.0, "longitude": 105.8},
+            "extracted_data": {
+                **result["extracted_data"],
+                "current_soc": 30,
+            },
+        }
+    )
+    assert continued["missing_fields"] == []
+    assert continued["next_action"] == "create_charging_request"
 
 
 @pytest.mark.asyncio
