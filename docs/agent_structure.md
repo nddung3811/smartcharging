@@ -5,7 +5,9 @@ ngữ nghĩa trung gian. LLM chỉ được tạo một `AgentDecision` có cấ
 
 - `tool_call`: đề xuất một application capability trong allowlist;
 - `clarification`: hỏi người dùng một câu làm rõ;
-- `final_answer`: kết thúc lượt hội thoại.
+- `final_answer`: kết thúc lượt hội thoại;
+- `out_of_scope`: từ chối bằng câu trả lời cố định do code sở hữu, không mang
+  nội dung do model tự viết.
 
 LLM không được đặt tên graph node, service method, identity runtime hoặc quyết
 định business invariant. Mọi tool proposal đi qua `AgentToolPolicy`; service và
@@ -21,7 +23,7 @@ flowchart TD
     ENTRY -->|trusted system event| CREATE_APPROVAL[Create approval]
 
     PLAN --> DECISION{Typed AgentDecision}
-    DECISION -->|clarification / final_answer| FINAL[Finalize]
+    DECISION -->|clarification / final_answer / out_of_scope| FINAL[Finalize]
     DECISION -->|tool_call| POLICY[Deterministic policy]
     POLICY -->|deny / malformed / repeated / over budget| SAFE[Safe stop]
     POLICY -->|allowed| TOOL{Application capability}
@@ -30,6 +32,8 @@ flowchart TD
     TOOL --> CREATE[[Create request flow]]
     TOOL --> UPDATE[[Update request flow]]
     TOOL --> CANCEL[[Cancel request flow]]
+    TOOL --> ASSIST[[Station assistance flow]]
+    TOOL --> SELECT[Select trusted offer]
     TOOL --> SENSITIVE[Build sensitive action]
 
     READ --> OBSERVE[Trusted observation]
@@ -39,11 +43,14 @@ flowchart TD
     CANCEL -->|approval required| CREATE_APPROVAL
     SENSITIVE --> CREATE_APPROVAL
     OPTIMIZE --> OBSERVE
+    ASSIST --> OBSERVE
+    SELECT --> END
     OBSERVE --> PLAN
 
     CREATE_APPROVAL --> HITL[[Approval interrupt flow]]
     HITL --> ACTION[Revalidate and execute]
-    ACTION --> FINAL
+    ACTION -->|compound turn| PLAN
+    ACTION -->|complete| END
     CREATE -->|needs input| FINAL
     UPDATE -->|needs input| FINAL
     CANCEL -->|needs input| FINAL
@@ -85,6 +92,13 @@ get_directions
 station_assistance
 cancel_charging_request
 request_sensitive_action
+select_verified_offer
+estimate_charging_cost
+explain_verified_offer
+compare_charging_strategies
+get_live_session_status
+get_charging_spend_summary
+get_vehicle_range_estimate
 ```
 
 Mutation capability vẫn là fixed subgraph. Ví dụ model chỉ được chọn
@@ -105,10 +119,10 @@ validate, create hay optimize.
 - Trong cùng một compound turn, planner có thể đổi capability mà vẫn dùng
   trusted observation vừa nhận.
 
-Semantic fields như tên trạm, “trạm này”, sạc ngay hay N trạm gần nhất được
-trích xuất bằng schema riêng của capability. Heuristic chỉ còn dành cho cú pháp
-scalar có độ chắc chắn cao như câu trả lời SoC thuần số, khoảng `10-80` và thời
-gian tương đối dạng số; chúng không làm semantic router.
+Semantic fields như tên trạm, “trạm này”, sạc ngay, SoC, deadline hay N trạm gần
+nhất được trích xuất bằng structured output theo schema của planner/capability.
+Không có regex/keyword heuristic ghi đè intent hoặc tự suy diễn các giá trị này;
+typed policy và domain validation là boundary deterministic.
 
 `selected_station_id` chỉ biểu diễn trạm đang được chọn/highlight trên UI. Nó
 không tự trở thành `preferred_station_id` của yêu cầu sạc. Chỉ khi người dùng
@@ -119,6 +133,11 @@ gọi tên/mã trạm hoặc nói rõ “trạm này”, capability mới tạo 
 - `preferred`: là sở thích xếp hạng và có thể có phương án thay thế.
 
 Nếu trạm bắt buộc không khả thi, agent báo lỗi và không tự đổi sang trạm khác.
+
+Các capability estimate/range/offer/session/spend chỉ đọc trusted domain data và
+không tạo request, offer hay schedule. `select_verified_offer` chỉ chọn một offer
+đã có trong trusted state để phát presentation `directions`; node kết thúc turn,
+không accept và không chạy lại optimization.
 
 ## Approval flow
 
