@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ApprovalCard } from "@/components/chat/ApprovalCard";
 import { useChatStream } from "@/features/chat/useChatStream";
+import { useSpeechToText } from "@/features/chat/useSpeechToText";
 import { api } from "@/lib/api/domain";
 import { formatDateTime } from "@/lib/format";
 import { NavIcon } from "@/components/Icons";
@@ -62,6 +63,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const setPreferredStationId = chat.setPreferredStationId;
   const setSelectedVehicleId = chat.setSelectedVehicleId;
   const setLocationPermissionDenied = chat.setLocationPermissionDenied;
+  const sendChatMessage = chat.send;
   useEffect(() => {
     if (!open) return;
     refresh();
@@ -146,6 +148,16 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages, chat.progress]);
 
+  const sendVoiceTranscript = useCallback(async (text) => {
+    setInput("");
+    await sendChatMessage(text);
+  }, [sendChatMessage]);
+  const speech = useSpeechToText({
+    onPartial: setInput,
+    onResult: sendVoiceTranscript,
+    paused: chat.isStreaming || !open,
+  });
+
   function submit(event) {
     event.preventDefault();
     const value = input;
@@ -218,9 +230,34 @@ export function ChatWidget({ open, conversationId, onClose }) {
         <div ref={bottomRef} />
       </div>
 
-      <form className="chat-widget-composer" onSubmit={submit}>
-        <textarea rows="1" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} placeholder="Nhập yêu cầu sạc…" disabled={chat.isStreaming} />
+      <form className={`chat-widget-composer${speech.supported ? " has-mic" : ""}`} onSubmit={submit}>
+        <textarea rows="1" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} placeholder={speech.listening ? "Đang nghe…" : "Nhập yêu cầu sạc…"} disabled={chat.isStreaming} />
+        {/* Ẩn hẳn nút khi trình duyệt không hỗ trợ, thay vì hiện một nút bấm không có tác dụng. */}
+        {speech.supported && (
+          <button
+            type="button"
+            className={`mic-button${speech.enabled ? " is-listening" : ""}${speech.connecting || speech.submitting ? " is-working" : ""}`}
+            onClick={speech.toggle}
+            disabled={speech.connecting}
+            aria-pressed={speech.enabled}
+            aria-label={speech.enabled ? "Tắt chế độ giọng nói" : "Bật chế độ giọng nói"}
+            title={speech.enabled ? "Tắt chế độ giọng nói" : "Bật chế độ giọng nói liên tục"}
+          >
+            <NavIcon name="mic" />
+          </button>
+        )}
         <button className="send-button" disabled={!input.trim() || chat.isStreaming} aria-label="Gửi tin nhắn">↑</button>
+        {/* aria-live để trình đọc màn hình theo được trạng thái ghi âm và lỗi. */}
+        {(speech.enabled || speech.connecting || speech.error) && (
+          <p className={`mic-status${speech.error ? " is-error" : ""}`} role="status" aria-live="polite">
+            {speech.error
+              || (speech.connecting
+                ? "Đang kết nối nhận dạng giọng nói realtime…"
+                : chat.isStreaming || speech.submitting
+                  ? "Voice đang tạm dừng trong khi Agent trả lời."
+                  : "Voice đang bật — hệ thống tự gửi sau 1 giây im lặng.")}
+          </p>
+        )}
       </form>
     </section>
   );

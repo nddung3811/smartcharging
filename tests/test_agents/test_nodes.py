@@ -1957,9 +1957,13 @@ async def test_error_handler_describes_unresolved_verification_as_retryable() ->
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
-        ("proven_infeasible", "Solver đã xác minh"),
-        ("stale_decision", "đã hết hiệu lực"),
-        ("revalidation_required", "không còn vượt qua bước tái kiểm tra"),
+        # Ba phán quyết phải phân biệt được nhau: đã chứng minh không thể xếp
+        # lịch (đổi ràng buộc mới mong có kết quả) khác với phương án hết hiệu
+        # lực, và khác với tái kiểm tra không đạt. Câu chữ hướng tới tài xế nên
+        # không còn dùng "Solver"/"Optimizer"; điều cần khoá là ngữ nghĩa.
+        ("proven_infeasible", "lịch sạc nào đáp ứng"),
+        ("stale_decision", "không còn hiệu lực"),
+        ("revalidation_required", "không còn phù hợp khi kiểm tra lại"),
     ],
 )
 async def test_error_handler_preserves_decision_verdict_semantics(code: str, expected: str) -> None:

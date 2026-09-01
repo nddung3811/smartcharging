@@ -85,18 +85,20 @@ async def handle_error_node(state: AgentState, config: Optional[RunnableConfig] 
             "Bộ tối ưu chưa kịp xác minh phương án sạc an toàn. " "Vui lòng thử lại sau ít phút."
         ),
         "proven_infeasible": (
-            "Solver đã xác minh rằng các ràng buộc hiện tại không thể được đáp ứng. "
-            "Bạn có thể nới deadline, giảm mức pin mục tiêu hoặc chọn trạm khác."
+            "Không có lịch sạc nào đáp ứng được đầy đủ yêu cầu của bạn. "
+            "Bạn thử lùi giờ lấy xe, hạ mức pin mục tiêu hoặc chọn trạm khác nhé."
         ),
         "stale_decision": (
-            "Phương án này đã hết hiệu lực vì trạng thái mạng có thể đã thay đổi. "
-            "Hãy yêu cầu Agent tạo recommendation mới."
+            "Phương án này không còn hiệu lực vì tình trạng các trạm đã thay đổi. "
+            "Bạn nhắn cho mình để tìm phương án mới nhé."
         ),
         "revalidation_required": (
-            "Phương án cũ không còn vượt qua bước tái kiểm tra nên chưa có lịch nào được tạo. "
-            "Hãy chọn một offer mới đã được xác minh."
+            "Phương án cũ không còn phù hợp khi kiểm tra lại nên chưa đặt được lịch. "
+            "Bạn chọn giúp mình một phương án sạc khác nhé."
         ),
-        "optimizer_constraint_violation": ("Optimizer gặp lỗi ràng buộc nội bộ. Vui lòng thử lại sau."),
+        "optimizer_constraint_violation": (
+            "Hệ thống chưa xếp được lịch sạc lúc này. Bạn thử lại sau ít phút nhé."
+        ),
         "optimization_error": "Không thể tối ưu lịch sạc lúc này.",
         "internal_error": "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",
         "node_error": "Không thể tiếp tục xử lý yêu cầu lúc này. Vui lòng thử lại.",

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
@@ -19,6 +19,11 @@ from src.schemas.conversation import (
 )
 from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
+from src.services.speech_to_text import (
+    SpeechToTextError,
+    SpeechToTextUnavailableError,
+    create_realtime_client_secret,
+)
 from src.streaming.chat import stream_chat_events
 
 router = APIRouter(tags=["System"])
@@ -196,6 +201,27 @@ async def chat(
             "map_presentation": result.get("map_presentation"),
         },
     )
+
+
+class RealtimeTranscriptionTokenResponse(BaseModel):
+    token: str
+
+
+@router.post(
+    "/chat/transcribe/realtime", response_model=RealtimeTranscriptionTokenResponse
+)
+async def create_realtime_transcription(
+    current_user: CurrentUser,
+) -> RealtimeTranscriptionTokenResponse:
+    """Mint a short-lived token whose transcription settings stay server-owned."""
+
+    try:
+        token = await create_realtime_client_secret(current_user.id)
+    except SpeechToTextUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SpeechToTextError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return RealtimeTranscriptionTokenResponse(token=token)
 
 
 @router.post(
