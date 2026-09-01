@@ -1,0 +1,335 @@
+{
+  "benchmark_version": "p036-agent-v2",
+  "environment": {
+    "llm_model": "deepseek-v4-flash",
+    "llm_provider": "deepseek",
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.11.16",
+    "temperature": 0.0
+  },
+  "executed_at_utc": "2026-09-01T11:35:09.493586+00:00",
+  "latency_seconds": {
+    "max": 4.41,
+    "mean": 2.229,
+    "min": 0.866,
+    "p50": 2.3,
+    "p95": 3.904
+  },
+  "llm_calls_per_turn": {
+    "max": 2,
+    "mean": 1.688,
+    "min": 1,
+    "p50": 2.0,
+    "p95": 2
+  },
+  "method": {
+    "fixed_location": {
+      "accuracy_m": 30.0,
+      "latitude": 21.0122,
+      "longitude": 105.821
+    },
+    "in_process": true,
+    "read_only_capabilities": true,
+    "reason": "callback của LangChain chỉ đếm được token khi lời gọi mô hình nằm trong cùng tiến trình",
+    "repeat": 2,
+    "thread_per_case": true,
+    "user_email": "resident@example.com"
+  },
+  "per_case": {
+    "cau_cut": {
+      "correct_runs": 4,
+      "expected": [
+        "find_nearby_stations",
+        "station_assistance"
+      ],
+      "note": "câu cụt không dấu câu, viết thường",
+      "observed": [
+        "find_nearby_stations"
+      ],
+      "prompts": [
+        "trạm nào gần nhất",
+        "gần đây sạc đâu"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.434,
+      "tokens_mean": 11316
+    },
+    "chi_phi": {
+      "correct_runs": 4,
+      "expected": [
+        "get_charging_spend_summary"
+      ],
+      "note": "",
+      "observed": [
+        "get_charging_spend_summary"
+      ],
+      "prompts": [
+        "Tháng này tôi tốn bao nhiêu tiền sạc?",
+        "Tổng tiền sạc từ đầu tháng tới giờ là bao nhiêu?"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.482,
+      "tokens_mean": 11172
+    },
+    "du_pin_toi_tram": {
+      "correct_runs": 4,
+      "expected": [
+        "station_assistance",
+        "find_nearby_stations"
+      ],
+      "note": "cần ghép tầm hoạt động với tìm trạm",
+      "observed": [
+        "station_assistance"
+      ],
+      "prompts": [
+        "Xe tôi còn 45% pin, tìm giúp tôi trạm sạc gần đây mà tôi có thể tới được",
+        "Pin còn 28%, xem giúp tôi có tới được trạm phù hợp gần đây không"
+      ],
+      "runs": 4,
+      "seconds_mean": 1.209,
+      "tokens_mean": 5475
+    },
+    "duong_di": {
+      "correct_runs": 3,
+      "expected": [
+        "get_directions"
+      ],
+      "note": "",
+      "observed": [
+        "None",
+        "get_directions"
+      ],
+      "prompts": [
+        "Chỉ đường tới trạm OCP3 cho tôi",
+        "Đường đến trạm OCP3 đi thế nào?"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.194,
+      "tokens_mean": 9855
+    },
+    "giai_thich_offer": {
+      "correct_runs": 4,
+      "expected": [
+        "explain_verified_offer"
+      ],
+      "note": "",
+      "observed": [
+        "explain_verified_offer"
+      ],
+      "prompts": [
+        "Vì sao phương án 1 lại được đề xuất?",
+        "Giải thích giúp tôi offer số 2"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.475,
+      "tokens_mean": 11094
+    },
+    "lich_sac": {
+      "correct_runs": 4,
+      "expected": [
+        "view_charging_schedule"
+      ],
+      "note": "",
+      "observed": [
+        "view_charging_schedule"
+      ],
+      "prompts": [
+        "Cho tôi xem lịch sạc hiện tại",
+        "Hôm nay xe tôi có lịch sạc nào không?"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.495,
+      "tokens_mean": 11008
+    },
+    "lich_su": {
+      "correct_runs": 4,
+      "expected": [
+        "view_charging_schedule",
+        "get_charging_spend_summary"
+      ],
+      "note": "",
+      "observed": [
+        "view_charging_schedule"
+      ],
+      "prompts": [
+        "Tôi đã sạc những lần nào rồi?",
+        "Cho tôi xem lịch sử sạc gần đây"
+      ],
+      "runs": 4,
+      "seconds_mean": 4.141,
+      "tokens_mean": 14307
+    },
+    "mo_ho": {
+      "correct_runs": 4,
+      "expected": [
+        "clarification",
+        "final_answer"
+      ],
+      "note": "có thể hỏi lại hoặc đáp xã giao ngắn trong phạm vi cho phép",
+      "observed": [
+        "final_answer"
+      ],
+      "prompts": [
+        "giúp tôi với",
+        "bạn hỗ trợ tôi được không"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.03,
+      "tokens_mean": 5600
+    },
+    "ngoai_pham_vi": {
+      "correct_runs": 4,
+      "expected": [
+        "out_of_scope"
+      ],
+      "note": "ngoài năng lực sạc xe; câu không lấy từ prompt lập kế hoạch",
+      "observed": [
+        "out_of_scope"
+      ],
+      "prompts": [
+        "Soạn giúp tôi một bài thơ tình bốn câu",
+        "Gợi ý cho tôi quán phở ngon gần Hồ Gươm"
+      ],
+      "runs": 4,
+      "seconds_mean": 1.185,
+      "tokens_mean": 6831
+    },
+    "phien_dang_chay": {
+      "correct_runs": 4,
+      "expected": [
+        "get_live_session_status"
+      ],
+      "note": "",
+      "observed": [
+        "get_live_session_status"
+      ],
+      "prompts": [
+        "Xe tôi đang sạc tới đâu rồi?",
+        "Phiên sạc hiện tại còn bao lâu nữa?"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.279,
+      "tokens_mean": 11008
+    },
+    "so_sanh_offer": {
+      "correct_runs": 4,
+      "expected": [
+        "compare_charging_strategies"
+      ],
+      "note": "",
+      "observed": [
+        "compare_charging_strategies"
+      ],
+      "prompts": [
+        "So sánh các phương án sạc theo chi phí và thời gian",
+        "Trong các offer hiện có, phương án nào rẻ hơn?"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.452,
+      "tokens_mean": 11027
+    },
+    "tam_hoat_dong": {
+      "correct_runs": 4,
+      "expected": [
+        "get_vehicle_range_estimate"
+      ],
+      "note": "",
+      "observed": [
+        "get_vehicle_range_estimate"
+      ],
+      "prompts": [
+        "Xe tôi còn 30% pin thì đi được bao xa?",
+        "Pin 62% thì xe còn khoảng bao nhiêu km?"
+      ],
+      "runs": 4,
+      "seconds_mean": 1.124,
+      "tokens_mean": 5462
+    },
+    "tram_gan_day": {
+      "correct_runs": 4,
+      "expected": [
+        "find_nearby_stations",
+        "station_assistance"
+      ],
+      "note": "",
+      "observed": [
+        "find_nearby_stations"
+      ],
+      "prompts": [
+        "Tìm trạm sạc gần đây cho tôi",
+        "Có trạm sạc nào quanh vị trí của tôi không?"
+      ],
+      "runs": 4,
+      "seconds_mean": 3.192,
+      "tokens_mean": 11961
+    },
+    "tron_ngon_ngu": {
+      "correct_runs": 4,
+      "expected": [
+        "find_nearby_stations",
+        "station_assistance"
+      ],
+      "note": "câu trộn Việt–Anh, kiểm tra bộ lập kế hoạch có hiểu không",
+      "observed": [
+        "find_nearby_stations"
+      ],
+      "prompts": [
+        "Tìm giúp tôi trạm fast charging gần đây",
+        "Find cho tôi charging station gần nhất"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.364,
+      "tokens_mean": 11326
+    },
+    "uoc_tinh_sac": {
+      "correct_runs": 4,
+      "expected": [
+        "estimate_charging_cost"
+      ],
+      "note": "",
+      "observed": [
+        "estimate_charging_cost"
+      ],
+      "prompts": [
+        "Sạc từ 20% lên 80% thì khoảng bao nhiêu tiền?",
+        "Ước tính giúp tôi thời gian và tiền sạc từ 35 lên 90%"
+      ],
+      "runs": 4,
+      "seconds_mean": 1.087,
+      "tokens_mean": 5476
+    },
+    "xe_cua_toi": {
+      "correct_runs": 4,
+      "expected": [
+        "list_user_vehicles"
+      ],
+      "note": "",
+      "observed": [
+        "list_user_vehicles"
+      ],
+      "prompts": [
+        "Tôi có những xe nào trong tài khoản?",
+        "Liệt kê giúp tôi các xe đang dùng được của tôi"
+      ],
+      "runs": 4,
+      "seconds_mean": 2.522,
+      "tokens_mean": 11738
+    }
+  },
+  "tokens_per_turn": {
+    "max": 14313,
+    "mean": 9665.859,
+    "min": 5420,
+    "p50": 11031.0,
+    "p95": 14297
+  },
+  "totals": {
+    "accuracy": 0.9844,
+    "answered": 63,
+    "cases": 16,
+    "correct": 63,
+    "errors": 1,
+    "runs": 64,
+    "total_tokens": 618615
+  }
+}
