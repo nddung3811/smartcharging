@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -252,6 +253,70 @@ def _validate_planned_departure(decision: AgentDecision, current_time) -> None:
         raise PlannerOutputError("planner produced a departure_time that is not in the future")
 
 
+def _fold_vietnamese(value: str) -> str:
+    """Return a lowercase ASCII form suitable for bounded intent guards."""
+
+    normalized = unicodedata.normalize("NFD", value.casefold().replace("đ", "d"))
+    return " ".join(
+        "".join(character for character in normalized if unicodedata.category(character) != "Mn").split()
+    )
+
+
+def _explicit_offer_ordinal(value: str) -> int | None:
+    """Extract only an explicit offer choice, never a number embedded in time."""
+
+    text = _fold_vietnamese(value)
+    if re.search(r"\b(?:vi sao|tai sao|giai thich|so sanh)\b", text):
+        return None
+    standalone = re.fullmatch(r"(?:so\s*)?(10|[1-9])", text)
+    if standalone:
+        return int(standalone.group(1))
+
+    numeric_patterns = (
+        r"^(?:phuong an|lua chon|offer|tram)\s*(?:so|thu)?\s*(10|[1-9])$",
+        r"\b(?:chon|mo|xem|lay|di|sac)\s+(?:(?:phuong an|lua chon|offer|tram)\s+)?(?:(?:so|thu)\s*)?(10|[1-9])\b",
+    )
+    for pattern in numeric_patterns:
+        match = re.search(pattern, text)
+        trailing = text[match.end():].lstrip() if match else ""
+        if match and not re.match(r"^(?:h\d|:|gio|phut)\b", trailing):
+            return int(match.group(1))
+
+    word_ordinals = {
+        "dau tien": 1,
+        "thu nhat": 1,
+        "thu hai": 2,
+        "thu ba": 3,
+        "thu tu": 4,
+        "thu nam": 5,
+        "thu sau": 6,
+        "thu bay": 7,
+        "thu tam": 8,
+        "thu chin": 9,
+        "thu muoi": 10,
+    }
+    for phrase, ordinal in word_ordinals.items():
+        compact = re.fullmatch(rf"(?:phuong an|lua chon|offer|tram)\s+{phrase}", text)
+        action = re.search(
+            rf"\b(?:chon|mo|xem|lay|di|sac)\s+(?:phuong an|lua chon|offer|tram)\s+{phrase}\b",
+            text,
+        )
+        if compact or action:
+            return ordinal
+    return None
+
+
+def _validate_explicit_offer_selection(state: AgentState, decision: AgentDecision) -> None:
+    """Reject model-inferred offer choices not explicit in the latest user turn."""
+
+    if decision.kind != "tool_call" or decision.tool_name != "select_verified_offer":
+        return
+    proposed = decision.arguments.offer_ordinal
+    explicit = _explicit_offer_ordinal(_latest_user_content(state))
+    if proposed is None or explicit != proposed:
+        raise PlannerOutputError("select_verified_offer requires an explicit matching offer ordinal")
+
+
 def _format_evening_departure_suggestion(departure) -> str:
     """Render the stale clock time as the corresponding evening time."""
 
@@ -372,6 +437,7 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
             candidate = await _structured(working_state, config, prompt, AgentDecision)
             candidate = _normalize_waiting_workflow_decision(working_state, candidate)
             _validate_vietnamese_response(candidate)
+            _validate_explicit_offer_selection(working_state, candidate)
             try:
                 _validate_planned_departure(candidate, current_time)
             except PlannerOutputError:
@@ -391,6 +457,13 @@ async def agent_planner_node(state: AgentState, config: Optional[RunnableConfig]
                 type(exc).__name__,
                 details,
             )
+            if isinstance(exc, PlannerOutputError):
+                prompt += (
+                    "\n\nA select_verified_offer call is valid only when the latest user message "
+                    "explicitly selects the same offer ordinal. Clock times and dates are not "
+                    "offer ordinals. Preserve the recommendation list and choose the capability "
+                    "that matches the user's actual request."
+                )
             prompt += (
                 "\n\nOutput trước không hợp lệ. Hãy thử lại đúng schema và các "
                 "ràng buộc output; không thêm field ngoài schema. Nếu departure_time "

@@ -89,6 +89,7 @@ def test_offer_selection_preserves_verified_offer_context() -> None:
     offers = [{"id": str(uuid.uuid4()), "station_id": str(station_id)}]
     decision = _tool_decision("select_verified_offer", offer_ordinal=1)
     state = {
+        "messages": [HumanMessage(content="phương án 1")],
         "agent_decision": decision.model_dump(mode="json", exclude_none=True),
         "agent_is_new_turn": True,
         "agent_tool_steps": 0,
@@ -102,6 +103,79 @@ def test_offer_selection_preserves_verified_offer_context() -> None:
     assert update["planned_tool_arguments"] == {"offer_ordinal": 1}
     assert "verified_offers" not in update
     assert policy_route({**state, **update}) == "select_verified_offer"  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        "tôi muốn lấy xe vào 15h30 chiều",
+        "tôi chọn 9 giờ 30 làm giờ lấy xe",
+        "tại sao phương án 1 được đề xuất?",
+    ],
+)
+async def test_planner_does_not_infer_offer_selection_from_unrelated_numbers(message: str) -> None:
+    offers = [
+        {"id": str(uuid.uuid4()), "station_id": str(uuid.uuid4())},
+        {"id": str(uuid.uuid4()), "station_id": str(uuid.uuid4())},
+    ]
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "select_verified_offer",
+                "arguments": {"offer_ordinal": 1},
+            },
+            {
+                "kind": "final_answer",
+                "message": "Mình đã cập nhật thời điểm lấy xe và vẫn giữ hai phương án để bạn lựa chọn.",
+            },
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content=message)],
+            "trigger_source": "user",
+            "active_capability": "optimize_charging_request",
+            "next_action": "end",
+            "verified_offers": offers,
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert len(llm.calls) == 2
+    assert update["agent_decision"]["kind"] == "final_answer"
+    assert update["agent_decision"].get("tool_name") is None
+
+
+@pytest.mark.asyncio
+async def test_planner_accepts_an_explicit_matching_offer_selection() -> None:
+    llm = _ScriptedPlanner(
+        [
+            {
+                "kind": "tool_call",
+                "tool_name": "select_verified_offer",
+                "arguments": {"offer_ordinal": 2},
+            }
+        ]
+    )
+
+    update = await agent_planner_node(
+        {
+            "messages": [HumanMessage(content="tôi chọn phương án thứ 2")],
+            "trigger_source": "user",
+            "verified_offers": [
+                {"id": str(uuid.uuid4()), "station_id": str(uuid.uuid4())},
+                {"id": str(uuid.uuid4()), "station_id": str(uuid.uuid4())},
+            ],
+        },  # type: ignore[arg-type]
+        {"configurable": {"llm": llm}},
+    )
+
+    assert len(llm.calls) == 1
+    assert update["agent_decision"]["tool_name"] == "select_verified_offer"
+    assert update["agent_decision"]["arguments"] == {"offer_ordinal": 2}
 
 
 def test_new_same_capability_resets_old_request_and_stale_map_context() -> None:
