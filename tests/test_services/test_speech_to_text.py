@@ -5,7 +5,7 @@ import pytest
 from pydantic import SecretStr
 
 from src.core.config import settings
-from src.services.speech_to_text import create_realtime_client_secret
+from src.services.speech_to_text import SpeechToTextError, create_realtime_client_secret
 
 
 @pytest.mark.asyncio
@@ -70,4 +70,26 @@ async def test_create_realtime_client_secret_reports_gateway_timeout(monkeypatch
     monkeypatch.setattr(settings, "openai_api_key", SecretStr("test-key"))
 
     with pytest.raises(Exception, match="tạm thời quá tải"):
+        await create_realtime_client_secret(uuid.uuid4())
+
+
+@pytest.mark.asyncio
+async def test_create_realtime_client_secret_rejects_non_object_json(monkeypatch):
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            return httpx.Response(201, json=[])
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(settings, "openai_api_key", SecretStr("test-key"))
+
+    with pytest.raises(SpeechToTextError, match="Phản hồi khởi tạo.*không hợp lệ"):
         await create_realtime_client_secret(uuid.uuid4())

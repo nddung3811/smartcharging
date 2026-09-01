@@ -31,6 +31,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   const silenceFrameRef = useRef(null);
   const enabledRef = useRef(false);
   const submittingRef = useRef(false);
+  const generationRef = useRef(0);
   const completedItemsRef = useRef(new Set());
   const onPartialRef = useRef(onPartial);
   const onResultRef = useRef(onResult);
@@ -64,6 +65,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   }, []);
 
   const stop = useCallback(() => {
+    generationRef.current += 1;
     enabledRef.current = false;
     setEnabled(false);
     setConnecting(false);
@@ -114,8 +116,13 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
     setConnecting(true);
     enabledRef.current = true;
     setEnabled(true);
+    const generation = generationRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!enabledRef.current || generation !== generationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const peer = new RTCPeerConnection();
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error("Không tìm thấy luồng âm thanh từ micro.");
@@ -174,8 +181,11 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       const answerSdp = await createRealtimeTranscriptionCall(offer.sdp);
+      if (!enabledRef.current || generation !== generationRef.current) return;
       await peer.setRemoteDescription({ type: "answer", sdp: answerSdp });
-      setTrackActive(!paused);
+      if (enabledRef.current && generation === generationRef.current) {
+        setTrackActive(!paused);
+      }
     } catch (startError) {
       const message = permissionMessage(startError);
       stop();

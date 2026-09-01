@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
@@ -20,12 +20,9 @@ from src.schemas.conversation import (
 from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
 from src.services.speech_to_text import (
-    ALLOWED_CONTENT_TYPES,
-    SPEECH_TO_TEXT_MAX_BYTES,
     SpeechToTextError,
     SpeechToTextUnavailableError,
     create_realtime_client_secret,
-    transcribe,
 )
 from src.streaming.chat import stream_chat_events
 
@@ -206,10 +203,6 @@ async def chat(
     )
 
 
-class TranscriptionResponse(BaseModel):
-    text: str
-
-
 class RealtimeTranscriptionTokenResponse(BaseModel):
     token: str
 
@@ -229,48 +222,6 @@ async def create_realtime_transcription(
     except SpeechToTextError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return RealtimeTranscriptionTokenResponse(token=token)
-
-
-@router.post("/chat/transcribe", response_model=TranscriptionResponse)
-async def transcribe_speech(
-    current_user: CurrentUser,
-    audio: UploadFile = File(..., description="Đoạn ghi âm ngắn của người dùng"),
-) -> TranscriptionResponse:
-    """Chuyển giọng nói thành chữ để điền vào ô nhập của khung chat.
-
-    Hiểu được câu trộn tiếng Việt với tiếng Anh. Chỉ trả về văn bản; người dùng
-    tự đọc lại rồi mới gửi, nên một câu nghe nhầm không thể tự kích hoạt thao
-    tác nào trong hệ thống.
-    """
-
-    content_type = (audio.content_type or "").split(";")[0].strip().lower()
-    if content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Định dạng âm thanh không được hỗ trợ",
-        )
-
-    # Đọc có giới hạn: đọc trọn file rồi mới kiểm tra kích thước nghĩa là một
-    # file khổng lồ đã kịp nằm hết trong bộ nhớ.
-    limit = SPEECH_TO_TEXT_MAX_BYTES
-    payload = await audio.read(limit + 1)
-    if len(payload) > limit:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Đoạn ghi âm quá dài, hãy nói ngắn gọn hơn",
-        )
-
-    try:
-        text = await transcribe(payload, audio.filename or "audio.webm", content_type)
-    except SpeechToTextUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
-    except SpeechToTextError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
-        ) from exc
-    return TranscriptionResponse(text=text)
 
 
 @router.post(
