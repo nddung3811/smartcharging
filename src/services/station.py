@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -11,6 +11,7 @@ from src.db.models.charging_schedule import ChargingSchedule, ChargingScheduleSt
 from src.db.models.charging_session import ChargingSession, ChargingSessionStatus
 from src.db.models.pricing import PricingPolicy
 from src.db.models.station import ChargingStation, StationStatus
+from src.db.models.station_discovery import StationDiscoveryRecord
 from src.repositories.catalog import ChargerTypeRepository
 from src.repositories.charging_request import ChargingRequestRepository
 from src.repositories.station import StationRepository
@@ -163,6 +164,11 @@ class StationService:
                     connector.current_power_kw = Decimal("0")
             station.status = StationStatus.INACTIVE
             station.deleted_at = deleted_at
+            await self.session.execute(
+                delete(StationDiscoveryRecord).where(
+                    StationDiscoveryRecord.operational_station_id == station_id
+                )
+            )
             await self.session.flush()
 
     async def nearby(

@@ -13,7 +13,8 @@ flowchart LR
     Web[Next.js 15]
     API[FastAPI]
     DB[(PostgreSQL 17)]
-    OpenAI[OpenAI chat model]
+    LLM[DeepSeek/OpenAI-compatible chat model]
+    Realtime[OpenAI Realtime transcription]
     Mapbox[Mapbox GL + Matrix API]
 
     Resident --> Web
@@ -23,7 +24,9 @@ flowchart LR
     Web -->|JWT, REST, SSE| API
     Web -->|tiles and styles| Mapbox
     API --> DB
-    API --> OpenAI
+    API --> LLM
+    API -->|ephemeral transcription token| Realtime
+    Web -->|WebRTC audio/transcript| Realtime
     API -->|road matrix| Mapbox
 ```
 
@@ -70,7 +73,8 @@ flowchart TB
     end
 
     subgraph External[External services]
-        LLM[OpenAI ChatOpenAI]
+        LLM[Configured OpenAI-compatible LLM]
+        Realtime[OpenAI Realtime transcription]
         MB[Mapbox Matrix API]
     end
 
@@ -104,7 +108,14 @@ flowchart TB
     Worker --> HITL
     Services --> DomainDB
     MapUI --> MB
+    ChatUI -->|WebRTC audio| Realtime
+    Routes -->|ephemeral client secret| Realtime
 ```
+
+Provider hội thoại mặc định là DeepSeek qua giao diện OpenAI-compatible; có thể
+chọn OpenAI bằng `LLM_PROVIDER`. Voice transcription là integration độc lập:
+backend chỉ cấp ephemeral token đã bind cấu hình, còn browser gửi audio trực tiếp
+tới OpenAI Realtime API và tự commit audio turn sau khoảng im lặng.
 
 ## Luồng đề xuất verified
 
@@ -124,10 +135,12 @@ sequenceDiagram
 
     R->>FE: Xe, SoC, target, deadline, vị trí/trạm ưu tiên
     FE->>API: JWT + message/location
-    API->>DB: Kiểm tra ownership, lưu conversation/request
+    API->>DB: Kiểm tra ownership, lưu user message
     API->>AG: Invoke theo conversation_id
-    AG->>AG: Classify, extract, resolve vehicle, validate
+    AG->>AG: Typed planner → policy → fixed extract/resolve/validate flow
+    AG->>DB: Service tạo charging request sau validation
     AG->>VS: recommend_verified_charging_request
+    VS->>DB: Mở durable optimization audit run
     VS->>AD: Tạo authoritative snapshot
     AD->>DB: Đọc trạm/cổng, lịch confirmed và phiên active
     AD->>MB: Road matrix cho trạm active, compatible
@@ -150,7 +163,7 @@ sequenceDiagram
     end
 
     VS->>VS: Xếp hạng economic trên tập verified
-    VS->>DB: Lưu source version, solver payload, evidence, expiry
+    VS->>DB: Lưu run result, source version, solver payload, evidence, expiry
     VS-->>AG: Verdict + tối đa 3 non-binding offers
     AG-->>FE: Câu tiếng Việt + metadata bản đồ
     FE-->>R: Trạm, lịch, SoC/chi phí và giải thích
@@ -240,9 +253,11 @@ stateDiagram-v2
     Charging --> Stopped: approved stop
     Charging --> Failed: charger fault
     Paused --> Stopped
+    Starting --> Released: quá hạn hold/chưa check-in
     ChargeFinished --> Unplugged: unplug
     Stopped --> Unplugged: unplug
     Failed --> Unplugged: cleanup/unplug
+    Released --> [*]
     Unplugged --> [*]
 ```
 
@@ -250,6 +265,23 @@ stateDiagram-v2
 - Đạt target SoC tạo notification; phiên chỉ chuyển `charge_finished` khi đạt 100%.
 - Telemetry charger fault đánh dấu session `failed`, giải phóng trạng thái vật lý phù hợp và cố tạo verified reroute offer mới.
 - Nếu reroute không thể được chứng minh tại thời điểm lỗi, fault vẫn được commit; hệ thống không công bố offer chưa verified.
+- `completed` chỉ còn để đọc legacy row; flow mới kết thúc theo `charge_finished → unplugged`.
+
+## Discovery, provenance và optimization audit
+
+```mermaid
+flowchart LR
+    Dataset[Versioned station dataset] --> Import[Intentional import command]
+    Import --> Snapshot[(data_import_snapshots)]
+    Snapshot --> Discovery[(station_discovery_records)]
+    Discovery -->|optional promotion| Station[(charging_stations)]
+    Request[charging_request] --> Run[(optimization_runs)]
+    Run --> Offer[(verified_offers)]
+```
+
+Discovery record là projection có provenance để tìm kiếm/hiển thị, không phải
+operational truth cho verified solve. Mỗi lần recommendation tạo một durable
+`optimization_runs` audit record; offer giữ nullable FK tới run đã sinh ra nó.
 
 ## Ranh giới tin cậy
 
@@ -284,7 +316,7 @@ Source repository hiện tự động kiểm thử và mirror sau CI thành côn
 
 - Frontend/API proxy: `frontend/app/`, `frontend/app/api/v1/[...path]/route.js`
 - API composition: `src/api/main.py`, `src/api/router.py`
-- LangGraph: `src/agents/graph.py`, `src/agents/nodes.py`
+- LangGraph: `src/agents/graph.py`, `src/agents/nodes/`, `src/agents/flows/`
 - Verified integration: `src/services/verified_decision.py`, `src/integrations/state.py`
 - M3 network engine: `src/verified_charging/network_offers/`
 - M4 verified decision agent: `src/verified_decision_agent/`

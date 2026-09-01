@@ -63,6 +63,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const setPreferredStationId = chat.setPreferredStationId;
   const setSelectedVehicleId = chat.setSelectedVehicleId;
   const setLocationPermissionDenied = chat.setLocationPermissionDenied;
+  const sendChatMessage = chat.send;
   useEffect(() => {
     if (!open) return;
     refresh();
@@ -147,16 +148,18 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages, chat.progress]);
 
-  // Nối bản ghi vào ô nhập thay vì gửi thẳng: nhận dạng giọng nói luôn có sai
-  // sót, để tài xế đọc lại và sửa trước khi gửi thì an toàn hơn nhiều.
-  const appendTranscript = useCallback((text) => {
-    setInput((current) => (current ? `${current.trimEnd()} ${text}` : text));
-  }, []);
-  const speech = useSpeechToText({ onResult: appendTranscript });
+  const sendVoiceTranscript = useCallback(async (text) => {
+    setInput("");
+    await sendChatMessage(text);
+  }, [sendChatMessage]);
+  const speech = useSpeechToText({
+    onPartial: setInput,
+    onResult: sendVoiceTranscript,
+    paused: chat.isStreaming || !open,
+  });
 
   function submit(event) {
     event.preventDefault();
-    if (speech.listening) speech.stop();
     const value = input;
     setInput("");
     chat.send(value);
@@ -233,24 +236,26 @@ export function ChatWidget({ open, conversationId, onClose }) {
         {speech.supported && (
           <button
             type="button"
-            className={`mic-button${speech.listening ? " is-listening" : ""}${speech.transcribing ? " is-working" : ""}`}
+            className={`mic-button${speech.enabled ? " is-listening" : ""}${speech.connecting || speech.submitting ? " is-working" : ""}`}
             onClick={speech.toggle}
-            disabled={chat.isStreaming || speech.transcribing}
-            aria-pressed={speech.listening}
-            aria-label={speech.listening ? "Dừng ghi âm" : "Nói yêu cầu sạc"}
-            title={speech.listening ? "Dừng ghi âm" : "Nói yêu cầu sạc (nói tiếng Việt hoặc tiếng Anh đều được)"}
+            disabled={speech.connecting}
+            aria-pressed={speech.enabled}
+            aria-label={speech.enabled ? "Tắt chế độ giọng nói" : "Bật chế độ giọng nói"}
+            title={speech.enabled ? "Tắt chế độ giọng nói" : "Bật chế độ giọng nói liên tục"}
           >
             <NavIcon name="mic" />
           </button>
         )}
         <button className="send-button" disabled={!input.trim() || chat.isStreaming} aria-label="Gửi tin nhắn">↑</button>
         {/* aria-live để trình đọc màn hình theo được trạng thái ghi âm và lỗi. */}
-        {(speech.listening || speech.transcribing || speech.error) && (
+        {(speech.enabled || speech.connecting || speech.error) && (
           <p className={`mic-status${speech.error ? " is-error" : ""}`} role="status" aria-live="polite">
             {speech.error
-              || (speech.listening
-                ? "Đang nghe… nói tiếng Việt hoặc tiếng Anh đều được."
-                : "Đang chuyển giọng nói thành chữ…")}
+              || (speech.connecting
+                ? "Đang kết nối nhận dạng giọng nói realtime…"
+                : chat.isStreaming || speech.submitting
+                  ? "Voice đang tạm dừng trong khi Agent trả lời."
+                  : "Voice đang bật — hệ thống tự gửi sau 1 giây im lặng.")}
           </p>
         )}
       </form>
