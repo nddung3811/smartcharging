@@ -1,0 +1,26 @@
+{
+  "colors": {
+    "brandGreen": "#0AA368",
+    "brandGreenDark": "#087A4F",
+    "mint50": "#F7FCF9",
+    "mint100": "#EAF8F2",
+    "textPrimary": "#0A1630",
+    "textSecondary": "#667085",
+    "border": "#E3EAE6",
+    "warning": "#F59E0B",
+    "danger": "#D92D20",
+    "dangerSoft": "#FFF1F0",
+    "surface": "#FFFFFF"
+  },
+  "layout": {
+    "pagePadding": 16,
+    "sectionGap": 20,
+    "cardRadius": 18,
+    "cardPadding": 16,
+    "bottomNavSafePadding": 92
+  },
+  "tabs": {
+    "height": 42,
+    "radius": 14
+  }
+}
