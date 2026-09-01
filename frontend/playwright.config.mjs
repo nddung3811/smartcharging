@@ -1,5 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const launchOptions = {
+  args: ["--enable-unsafe-swiftshader"],
+  ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH
+    ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
+    : {}),
+};
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -17,7 +24,7 @@ export default defineConfig({
       name: "desktop-chromium",
       use: {
         ...devices["Desktop Chrome"],
-        launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+        launchOptions,
       },
     },
     {
@@ -25,7 +32,7 @@ export default defineConfig({
       use: {
         ...devices["iPhone 13"],
         browserName: "chromium",
-        launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+        launchOptions,
       },
     },
   ],

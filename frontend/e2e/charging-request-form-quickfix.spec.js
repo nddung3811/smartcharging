@@ -89,3 +89,23 @@ test("planning trigger stays below the current-location control", async ({ page 
   expect(locateBox).not.toBeNull();
   expect(triggerBox.y).toBeGreaterThanOrEqual(locateBox.y + locateBox.height + 8);
 });
+
+test("chat assistant opens the shared planning form without duplicating business logic", async ({ page }) => {
+  await installFixtures(page);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/dashboard/charging");
+
+  await page.getByRole("link", { name: "Trợ lý" }).click();
+  const chat = page.getByRole("region", { name: "Trợ lý sạc SmartCharging" });
+  const trigger = chat.getByRole("button", { name: /Lập kế hoạch sạc/ });
+  await expect(trigger).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await trigger.click();
+
+  const dialog = page.getByRole("dialog", { name: "Lập kế hoạch sạc" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Xe")).toHaveValue("vehicle-created");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});

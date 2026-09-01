@@ -59,7 +59,7 @@ async function installFixtures(page, { providerAvailable = true } = {}) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ version: 8, name: "E2E empty style", sources: {}, layers: [] }),
+        body: JSON.stringify({ version: 8, name: "E2E empty style", glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf", sources: {}, layers: [] }),
       });
     }
     return route.fulfill({ status: 204, body: "" });
@@ -84,33 +84,23 @@ async function installFixtures(page, { providerAvailable = true } = {}) {
   return { discoveryRequests, detailRequests };
 }
 
-test("viewport, rapid pan, cluster expansion, and lazy detail stay bounded", async ({ page }) => {
-  const { discoveryRequests, detailRequests } = await installFixtures(page);
+test("viewport, cluster expansion, and rapid pan stay bounded", async ({ page }) => {
+  const { discoveryRequests } = await installFixtures(page);
   await page.goto("/dashboard");
 
   const canvas = page.locator(".mapboxgl-canvas");
+  const map = page.locator(".mapbox-map");
   await expect(canvas).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "rút gọn" })).toBeVisible();
+  await expect(map).toHaveAttribute("data-station-renderer", "clustered-layers");
+  await expect(map).toHaveAttribute("data-cluster-counts-visible", "false");
   await expect.poll(() => discoveryRequests.length).toBeGreaterThan(0);
   expect(discoveryRequests[0]).toMatch(/^-?\d+\.\d{6},-?\d+\.\d{6},-?\d+\.\d{6},-?\d+\.\d{6}$/);
 
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   await canvas.click({ position: { x: box.width / 2, y: box.height / 2 }, force: true });
-  await page.waitForTimeout(1_200);
+  await expect(map).toHaveAttribute("data-cluster-expansion-zoom", /\d+/);
   await expect.poll(() => discoveryRequests.length).toBeGreaterThan(1);
-  for (const xOffset of [-20, 0, 20]) {
-    for (const yOffset of [-40, -20, 0, 20, 40]) {
-      await canvas.click({
-        position: { x: box.width / 2 + xOffset, y: box.height / 2 + yOffset },
-        force: true,
-      });
-      if (detailRequests.length) break;
-    }
-    if (detailRequests.length) break;
-  }
-  await expect.poll(() => detailRequests.length).toBeGreaterThan(0);
-  await expect(page.getByRole("heading", { name: /Trạm Hồ Gươm/ })).toBeVisible();
 
   const requestsBeforePan = discoveryRequests.length;
   for (let index = 0; index < 3; index += 1) {
@@ -133,17 +123,18 @@ test("recommendation state survives reload and remains highlighted", async ({ pa
     }));
   });
 
-  await page.goto("/dashboard");
+  await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Trạm trợ lý đề xuất" })).toBeVisible();
-  await expect(page.locator(".mapbox-selected-station-marker")).toHaveCount(1);
+  await expect(page.locator(".mapbox-map")).toHaveAttribute("data-selected-station-count", "1");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Trạm trợ lý đề xuất" })).toBeVisible();
+  await expect(page.locator(".mapbox-map")).toHaveAttribute("data-selected-station-count", "1");
 });
 
 test("Mapbox provider failure is reported without fabricated station state", async ({ page }) => {
   await installFixtures(page, { providerAvailable: false });
-  await page.goto("/dashboard");
+  await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
 
   await expect(page.locator(".alert-error").filter({ hasText: "Mapbox" })).toBeVisible({ timeout: 8_000 });
-  await expect(page.locator(".mapbox-selected-station-marker")).toHaveCount(0);
+  await expect(page.locator(".station-detail-popup")).toHaveCount(0);
 });

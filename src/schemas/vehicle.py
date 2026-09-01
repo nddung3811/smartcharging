@@ -2,6 +2,7 @@ import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -39,6 +40,23 @@ class VehicleUpdate(BaseModel):
         return _normalize_license_plate(value)
 
 
+class VehicleSocUpdate(BaseModel):
+    """A resident-confirmed battery observation, separate from profile edits."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_soc: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    observed_at: datetime | None = None
+    source: Literal["manual"] = "manual"
+
+    @field_validator("observed_at")
+    @classmethod
+    def require_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("observed_at must include a timezone offset")
+        return value
+
+
 class VehicleResponse(ORMModel):
     id: uuid.UUID
     user_id: uuid.UUID
@@ -46,6 +64,8 @@ class VehicleResponse(ORMModel):
     vehicle_model: VehicleModelResponse
     license_plate: str | None
     current_soc: Decimal | None
+    soc_observed_at: datetime | None = None
+    soc_source: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

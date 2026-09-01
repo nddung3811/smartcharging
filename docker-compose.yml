@@ -68,6 +68,7 @@ services:
       NEXT_PUBLIC_API_BASE_URL: /api/v1
       BACKEND_INTERNAL_URL: http://backend:8000
       NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${MAPBOX_API_KEY}
+      NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM: ${NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM:-false}
 
     command: npm run dev -- --hostname 0.0.0.0
 

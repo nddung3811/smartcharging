@@ -1,0 +1,28 @@
+{
+  "benefitCard": {
+    "background": "#FFFFFF",
+    "border": "#E6ECE9",
+    "radius": 18,
+    "rowMinHeight": 72,
+    "paddingX": 16,
+    "paddingY": 12,
+    "rowGap": 0,
+    "divider": "#E9EFEC",
+    "iconTile": {
+      "size": 44,
+      "radius": 14,
+      "background": "#EAF8F2",
+      "color": "#0AA368"
+    },
+    "title": {
+      "fontSize": 15,
+      "fontWeight": 700,
+      "color": "#0A1630"
+    },
+    "description": {
+      "fontSize": 13,
+      "lineHeight": 1.4,
+      "color": "#667085"
+    }
+  }
+}

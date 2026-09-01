@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,9 +8,16 @@ from src.core.connectors import ConnectorType, normalize_connector
 from src.db.models.catalog import VehicleModel
 from src.db.models.vehicle import Vehicle
 from src.repositories.catalog import VehicleModelRepository
+from src.repositories.charging_session import ChargingSessionRepository
 from src.repositories.vehicle import VehicleRepository
-from src.schemas.vehicle import VehicleCreate, VehicleUpdate
-from src.services.base import ConflictError, ResourceNotFoundError, transaction
+from src.schemas.vehicle import VehicleCreate, VehicleSocUpdate, VehicleUpdate
+from src.services.base import (
+    ConflictError,
+    InvalidStateError,
+    ResourceNotFoundError,
+    transaction,
+    utc_now,
+)
 
 
 class VehicleService:
@@ -17,6 +25,7 @@ class VehicleService:
         self.session = session
         self.vehicles = VehicleRepository(session)
         self.vehicle_models = VehicleModelRepository(session)
+        self.charging_sessions = ChargingSessionRepository(session)
 
     async def create(self, user_id: uuid.UUID, payload: VehicleCreate) -> Vehicle:
         async with transaction(self.session):
@@ -91,6 +100,44 @@ class VehicleService:
             ):
                 raise ConflictError("License plate already exists for this user")
             await self.vehicles.update(vehicle, values)
+            return await self.get_for_user(vehicle.id, user_id)
+
+    async def update_soc(
+        self,
+        vehicle_id: uuid.UUID,
+        user_id: uuid.UUID,
+        payload: VehicleSocUpdate,
+    ) -> Vehicle:
+        """Store a resident-confirmed SoC observation outside an active session."""
+
+        async with transaction(self.session):
+            vehicle = await self.vehicles.get_by_id_for_user(vehicle_id, user_id)
+            if vehicle is None:
+                raise ResourceNotFoundError("Vehicle not found")
+            if await self.charging_sessions.get_active_by_vehicle(vehicle.id):
+                raise InvalidStateError(
+                    "Cannot update vehicle SoC manually during an active charging session",
+                    detail_code="vehicle_soc_active_session",
+                )
+            observed_at = payload.observed_at or utc_now()
+            if observed_at > utc_now() + timedelta(minutes=5):
+                raise ConflictError(
+                    "SoC observation timestamp cannot be in the future",
+                    detail_code="vehicle_soc_future_observation",
+                )
+            if vehicle.soc_observed_at is not None and observed_at <= vehicle.soc_observed_at:
+                raise ConflictError(
+                    "SoC observation is not newer than the stored value",
+                    detail_code="vehicle_soc_stale_observation",
+                )
+            await self.vehicles.update(
+                vehicle,
+                {
+                    "current_soc": payload.current_soc,
+                    "soc_observed_at": observed_at,
+                    "soc_source": payload.source,
+                },
+            )
             return await self.get_for_user(vehicle.id, user_id)
 
 

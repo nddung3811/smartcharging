@@ -286,7 +286,14 @@ class ChargingSessionService:
                 },
             )
             await self._refresh_charger_power(charger.id, payload.occurred_at)
-            await self.vehicles.update(vehicle, {"current_soc": start_soc})
+            await self.vehicles.update(
+                vehicle,
+                {
+                    "current_soc": start_soc,
+                    "soc_observed_at": payload.occurred_at,
+                    "soc_source": "charging_session",
+                },
+            )
             if request:
                 await self.requests.update_status(request, ChargingRequestStatus.CHARGING)
             if schedule and schedule.status in {
@@ -518,6 +525,14 @@ class ChargingSessionService:
                     request, ChargingRequestStatus.CHARGING
                 )
         await self.schedules.update_status(schedule, ChargingScheduleStatus.ACTIVE)
+        await self.vehicles.update(
+            vehicle,
+            {
+                "current_soc": charging_session.current_soc,
+                "soc_observed_at": moment,
+                "soc_source": "charging_session",
+            },
+        )
         await self._refresh_charger_power(charger.id, moment)
         await self._notify_charging_started(charging_session, vehicle.user_id)
         return True
@@ -671,7 +686,14 @@ class ChargingSessionService:
             updated = await self.sessions.update(
                 updated, {"energy_fee": energy_fee, "idle_fee": idle_fee, "actual_cost": total}
             )
-            await self.vehicles.update(vehicle, {"current_soc": updated.current_soc})
+            await self.vehicles.update(
+                vehicle,
+                {
+                    "current_soc": updated.current_soc,
+                    "soc_observed_at": payload.measured_at,
+                    "soc_source": "charging_session",
+                },
+            )
             if target_reached:
                 await NotificationService(self.session).create_from_facts(
                     user_id=vehicle.user_id,

@@ -1,0 +1,44 @@
+{
+  "colors": {
+    "brand_green": "#0AA368",
+    "brand_green_dark": "#078A59",
+    "mint_50": "#F8FCFA",
+    "mint_100": "#EAF8F2",
+    "mint_200": "#DFF6EC",
+    "text_primary": "#0A1630",
+    "text_secondary": "#667085",
+    "border": "#D9E3DF",
+    "surface": "#FFFFFF",
+    "surface_alt": "#F7FBF9"
+  },
+  "radius": {
+    "page_card": 28,
+    "input": 18,
+    "button": 16,
+    "badge": 999
+  },
+  "spacing": {
+    "page_padding": 24,
+    "section_gap": 24,
+    "input_height": 56,
+    "button_height": 56
+  },
+  "typography": {
+    "font_family": "Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    "title": {
+      "size": 34,
+      "line_height": 1.1,
+      "weight": 700
+    },
+    "body": {
+      "size": 16,
+      "line_height": 1.5,
+      "weight": 400
+    },
+    "label": {
+      "size": 14,
+      "line_height": 1.4,
+      "weight": 600
+    }
+  }
+}
