@@ -7,6 +7,7 @@ import {
   clusterCountVisibility,
   createViewportRequestCoordinator,
   normalizeDiscoveryStation,
+  partitionStationFeatures,
   stationFeatureCollection,
   viewportBounds,
 } from "@/lib/station-discovery";
@@ -139,6 +140,7 @@ describe("station discovery viewport flow", () => {
     const collection = stationFeatureCollection(stations, {
       selectedId: "station-7",
       highlightedIds: ["station-9"],
+      recommendedIds: ["station-9"],
     });
     const mapSource = fs.readFileSync(
       path.resolve(process.cwd(), "components/MapPicker.js"),
@@ -148,12 +150,23 @@ describe("station discovery viewport flow", () => {
     expect(collection.features).toHaveLength(19_181);
     expect(collection.features[7].properties.selected).toBe(true);
     expect(collection.features[9].properties.highlighted).toBe(true);
+    expect(collection.features[9].properties.recommended).toBe(true);
+    const partitioned = partitionStationFeatures(collection);
+    expect(partitioned.focusedFeatures.map((feature) => feature.properties.id)).toEqual([
+      "station-7",
+      "station-9",
+    ]);
+    expect(partitioned.clusteredFeatures).toHaveLength(19_179);
     expect(collection.features[7].properties.markerStatus).toBe("UNKNOWN");
     expect(mapSource).toContain("cluster: true");
     expect(mapSource).toContain('clusterMaxZoom: 15');
     expect(mapSource).toContain('id: CLUSTER_COUNT_LAYER_ID');
     expect(mapSource).toContain('id: STATION_LAYER_ID');
     expect(mapSource).toContain('id: FOCUSED_RING_LAYER_ID');
+    expect(mapSource).toContain('id: RECOMMENDED_GLOW_LAYER_ID');
+    expect(mapSource).toContain('id: RECOMMENDED_RING_LAYER_ID');
+    expect(mapSource).toContain('id: RECOMMENDED_LABEL_LAYER_ID');
+    expect(mapSource).toContain('"text-field": "ĐỀ XUẤT"');
     expect(mapSource).toContain('type: "symbol"');
     expect(mapSource).toContain('station-marker-available');
     expect(mapSource).toContain('station-marker-busy');

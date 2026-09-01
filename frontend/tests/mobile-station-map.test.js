@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   filterMobileStations,
+  includeRequiredStations,
   mobileStationStatus,
   summarizeMobileStations,
   toMobileStation,
@@ -22,6 +23,22 @@ const station = {
 };
 
 describe("mobile station map data boundary", () => {
+  it("keeps chatbot recommendations in the map source even when nearby stations exist", () => {
+    const nearby = [{ id: "nearby", name: "Nearby" }];
+    const recommendations = [{ id: "recommended", name: "Recommended" }];
+    const source = includeRequiredStations(nearby, recommendations);
+
+    expect(source.map((item) => item.id)).toEqual([
+      "nearby",
+      "recommended",
+    ]);
+    expect(filterMobileStations(source, {
+      query: "does not match",
+      filter: "dc",
+      requiredIds: ["recommended"],
+    }).map((item) => item.id)).toEqual(["recommended"]);
+  });
+
   it("maps only real operational station facts into the mobile contract", () => {
     expect(toMobileStation(station)).toMatchObject({
       distanceKm: 1.2,

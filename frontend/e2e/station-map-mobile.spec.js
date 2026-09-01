@@ -31,12 +31,25 @@ const stations = [
   },
 ];
 
-async function installFixtures(page) {
+async function installFixtures(page, context) {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 21.01, longitude: 105.84 });
   await page.addInitScript(() => {
     sessionStorage.setItem("smart_city_ev_access_token", "station-mobile-token");
     localStorage.setItem("smartcharging:location-denied", "1");
   });
   await page.route("https://api.mapbox.com/**", (route) => {
+    if (route.request().url().includes("/directions/v5/")) {
+      return route.fulfill({
+        json: {
+          routes: [{
+            distance: 2600,
+            duration: 540,
+            geometry: { type: "LineString", coordinates: [[105.84, 21.01], [105.847, 21.014], [105.854, 21.018]] },
+          }],
+        },
+      });
+    }
     if (route.request().url().includes("/styles/v1/")) {
       return route.fulfill({ json: { version: 8, name: "Mobile station fixture", glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf", sources: {}, layers: [] } });
     }
@@ -47,13 +60,14 @@ async function installFixtures(page) {
     const endpoint = url.pathname.replace(/^\/api\/v1/, "");
     if (endpoint === "/auth/me") return route.fulfill({ json: resident });
     if (endpoint === "/station-discovery") return route.fulfill({ json: { items: stations, next_cursor: null, has_more: false } });
+    if (endpoint === "/station-discovery/discovery-dc/route") return route.fulfill({ json: { route_distance_km: 2.6, route_duration_minutes: 9, route_source: "mapbox" } });
     if (["/vehicles", "/charging-sessions/mine", "/notifications"].includes(endpoint)) return route.fulfill({ json: [] });
     return route.fulfill({ json: [] });
   });
 }
 
-test("station map remains usable from 320px through 430px", async ({ page }) => {
-  await installFixtures(page);
+test("station map remains usable from 320px through 430px", async ({ page, context }) => {
+  await installFixtures(page, context);
 
   for (const width of [320, 360, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
@@ -84,5 +98,22 @@ test("station map remains usable from 320px through 430px", async ({ page }) => 
     expect(Math.abs(metrics.mapTop - metrics.controlsBottom)).toBeLessThanOrEqual(1);
     expect(metrics.mapHeight).toBeGreaterThan(500);
     expect(metrics.sheetBottom).toBeLessThanOrEqual(metrics.navTop + 1);
+
+    const directionsButton = page.getByRole("button", { name: "Chỉ đường đến Trạm Hàn Thuyên" });
+    await directionsButton.click();
+    await expect(page.getByRole("button", { name: "Đóng chi tiết trạm" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mở rộng danh sách trạm" })).toHaveAttribute("aria-expanded", "false");
+    const detailMetrics = await page.evaluate(() => {
+      const map = document.querySelector(".mapbox-map")?.getBoundingClientRect();
+      const detail = document.querySelector(".station-detail-popup")?.getBoundingClientRect();
+      return {
+        visibleMapHeight: detail && map ? detail.top - map.top : 0,
+        mapHeight: map?.height || 0,
+      };
+    });
+    expect(detailMetrics.visibleMapHeight).toBeGreaterThan(detailMetrics.mapHeight * 0.45);
+    await expect(page.locator(".mapbox-map")).toHaveAttribute("data-route-status", "ready");
+    await expect(page.locator(".mapbox-map")).toHaveAttribute("data-route-visible", "true");
+    await page.getByRole("button", { name: "Đóng chi tiết trạm" }).click();
   }
 });

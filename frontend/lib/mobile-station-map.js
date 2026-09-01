@@ -54,9 +54,11 @@ export function toMobileStation(station) {
   };
 }
 
-export function filterMobileStations(stations, { query = "", filter = "all" } = {}) {
+export function filterMobileStations(stations, { query = "", filter = "all", requiredIds = [] } = {}) {
   const normalizedQuery = String(query).trim().toLocaleLowerCase("vi");
+  const required = new Set(requiredIds.map(String));
   return stations.filter((station) => {
+    if (required.has(String(station.id))) return true;
     const matchesQuery = !normalizedQuery || [station.name, station.address]
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase("vi").includes(normalizedQuery));
@@ -66,6 +68,16 @@ export function filterMobileStations(stations, { query = "", filter = "all" } = 
     if (filter === "available") return station.mobileStatus === "AVAILABLE";
     return true;
   });
+}
+
+export function includeRequiredStations(stations, requiredStations) {
+  const merged = new Map();
+  [...(stations || []), ...(requiredStations || [])].forEach((station) => {
+    if (!station?.id) return;
+    const id = String(station.id);
+    merged.set(id, { ...(merged.get(id) || {}), ...station });
+  });
+  return [...merged.values()];
 }
 
 export function summarizeMobileStations(stations) {
