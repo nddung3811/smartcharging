@@ -19,6 +19,23 @@ class SessionPhase(StrEnum):
     CONNECTED_COMPLETE = "CONNECTED_COMPLETE"
 
 
+class ChargingPriority(StrEnum):
+    """Điều tài xế coi trọng hơn: xong sớm, hay trả ít tiền.
+
+    Bộ giải xếp lịch theo nhiều mục tiêu ưu tiên có thứ tự, và thứ tự đó quyết
+    định kết quả. Ưu tiên thời gian thì xe sạc ngay khi có chỗ — trúng giờ cao
+    điểm cũng chấp nhận. Ưu tiên chi phí thì xe chờ tới khung giờ rẻ, miễn vẫn
+    đầy trước hạn: giá cao điểm gấp hơn ba lần thấp điểm nên khoản chênh là
+    đáng kể với một lần sạc đầy.
+
+    Hạn hoàn thành là ràng buộc cứng ở cả hai chế độ, nên ưu tiên chi phí không
+    thể trì hoãn quá thời điểm tài xế cần xe.
+    """
+
+    TIME = "TIME"
+    COST = "COST"
+
+
 class OptimizationStatus(StrEnum):
     OPTIMAL = "OPTIMAL"
     FEASIBLE = "FEASIBLE"
@@ -75,6 +92,11 @@ class StationOptimizationInput:
     station: Station
     existing_sessions: tuple[FlexibleSession, ...]
     candidate_request: CandidateRequest | None = None
+    priority: ChargingPriority = ChargingPriority.TIME
+    # Giá điện theo từng phút tuyệt đối, dùng để tính chi phí năng lượng của một
+    # phương án. Để trống thì bộ giải bỏ qua mục tiêu chi phí và giữ nguyên hành
+    # vi cũ — không có bảng giá thì mọi con số chi phí đều là bịa.
+    energy_price_per_kwh_by_minute: tuple[tuple[int, float], ...] = ()
 
     def __post_init__(self) -> None:
         if self.current_minute < 0:
@@ -83,7 +105,22 @@ class StationOptimizationInput:
             raise ValueError("horizon_end_minute must be after current_minute")
         if self.slot_minutes not in (5, 10, 15):
             raise ValueError("slot_minutes must be one of 5, 10, or 15")
+        if any(price < 0 for _, price in self.energy_price_per_kwh_by_minute):
+            raise ValueError("energy price must not be negative")
+        if self.priority is ChargingPriority.COST and not self.energy_price_per_kwh_by_minute:
+            raise ValueError("cost priority requires an energy price series")
         _validate_sessions(self)
+
+    def price_at(self, minute: int) -> float | None:
+        """Giá điện áp dụng tại một phút; None khi không có bảng giá phủ tới."""
+
+        applicable: float | None = None
+        for boundary, price in self.energy_price_per_kwh_by_minute:
+            if boundary <= minute:
+                applicable = price
+            else:
+                break
+        return applicable
 
 
 @dataclass(frozen=True, slots=True)

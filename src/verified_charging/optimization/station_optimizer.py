@@ -12,6 +12,7 @@ from src.verified_charging.optimization.contracts import (
     ENERGY_TOLERANCE_KWH,
     NORMALIZATION_DECIMALS,
     CandidateRequest,
+    ChargingPriority,
     ChargingSlice,
     FlexibleSession,
     OptimizationStatus,
@@ -147,6 +148,31 @@ def _build_model(optimization_input: StationOptimizationInput) -> _Model:
     )
 
 
+def _freeze_cheapest(
+    optimization_input: StationOptimizationInput,
+    model: _Model,
+    constraints: list[cp.Constraint],
+    time_limit_seconds: float | None,
+) -> list[cp.Constraint]:
+    """Chọn phương án rẻ nhất trong số các phương án còn được phép, rồi khoá lại.
+
+    Phải chạy TRƯỚC ``_canonicalize``: bước chuẩn hoá dồn công suất vào các đoạn
+    sớm nhất để có kết quả tất định, nên nếu để nó chạy trước thì thiên hướng
+    sạc-càng-sớm-càng-tốt đã cố định và không còn chỗ để rẻ hơn.
+
+    Không có bảng giá thì trả nguyên ràng buộc cũ: bộ giải giữ đúng hành vi
+    trước đây thay vì tối ưu theo số liệu không có thật.
+    """
+
+    cost = _energy_cost_expression(optimization_input, model)
+    if cost is None:
+        return constraints
+    problem = _run(cp.Minimize(cost), constraints, time_limit_seconds)
+    if problem.status != cp.OPTIMAL:
+        return constraints
+    return [*constraints, cost <= float(problem.value) + ENERGY_TOLERANCE_KWH]
+
+
 def _solve(
     optimization_input: StationOptimizationInput, model: _Model, time_limit_seconds: float | None
 ) -> StationOptimizationResult:
@@ -183,6 +209,11 @@ def _solve(
             True,
         )
     frozen = [*model.constraints, model.candidate_served == 1]
+    if optimization_input.priority is ChargingPriority.COST:
+        # Ưu tiên chi phí: chốt mức tiền thấp nhất trước, rồi mới tối ưu thời
+        # gian trong phạm vi còn lại. Hạn hoàn thành vẫn là ràng buộc cứng nên
+        # xe không thể bị đẩy quá thời điểm tài xế cần dùng.
+        frozen = _freeze_cheapest(optimization_input, model, frozen, time_limit_seconds)
     stage_two = _run(cp.Minimize(_completion_expression(model, model.candidate)), frozen, time_limit_seconds)
     if stage_two.status == cp.OPTIMAL:
         proof = ProvenStage.CANDIDATE_COMPLETION
@@ -202,6 +233,10 @@ def _solve(
             cp.sum([_completion_expression(model, session) for session in model.sessions])
             == round(float(stage_three.value))
         )
+        # Thời gian hoàn thành đã cố định; trong số các cách phân bổ công suất
+        # cho ra đúng thời gian đó, chọn cách rẻ nhất. Tài xế không mất gì mà
+        # vẫn trả ít hơn.
+        frozen = _freeze_cheapest(optimization_input, model, frozen, time_limit_seconds)
         canonical = _canonicalize(model, frozen, time_limit_seconds)
         if canonical is not None:
             proof = ProvenStage.CANONICAL_SOLUTION
@@ -411,6 +446,37 @@ def _compatible_chargers(session: FlexibleSession, chargers: tuple[Charger, ...]
         for charger in chargers
         if charger.connector_type is session.connector_type and charger.status is not ChargerStatus.FAULTED
     )
+
+
+def _segment_price(optimization_input: StationOptimizationInput, segment: CanonicalSegment) -> float | None:
+    """Giá điện áp dụng cho một đoạn thời gian.
+
+    Các mốc đổi giá đã nằm trong tập điểm cắt sinh ra ``canonical_segments``, nên
+    một đoạn không bao giờ vắt qua hai mức giá. Lấy giá tại điểm bắt đầu là đủ và
+    đúng, không cần lấy trung bình.
+    """
+
+    return optimization_input.price_at(segment.start_minute)
+
+
+def _energy_cost_expression(
+    optimization_input: StationOptimizationInput, model: _Model
+) -> cp.Expression | None:
+    """Tổng tiền điện của một phương án, tính theo từng đoạn thời gian.
+
+    Trả ``None`` khi không có bảng giá phủ đủ các đoạn: thà bỏ mục tiêu chi phí
+    còn hơn tối ưu theo một bảng giá vá víu rồi báo cho tài xế con số sai.
+    """
+
+    terms: list[cp.Expression] = []
+    for (request_id, charger_id, segment_index), variable in model.power.items():
+        segment = model.segments[segment_index]
+        price = _segment_price(optimization_input, segment)
+        if price is None:
+            return None
+        del request_id, charger_id
+        terms.append(variable * (segment.duration_minutes / 60.0) * price)
+    return cp.sum(terms) if terms else None
 
 
 def _eligible(session: FlexibleSession, segment: CanonicalSegment) -> bool:

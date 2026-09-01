@@ -32,6 +32,12 @@ def canonical_breakpoints(optimization_input: StationOptimizationInput) -> tuple
     if optimization_input.candidate_request is not None:
         points.add(optimization_input.candidate_request.earliest_start_minute)
         points.add(optimization_input.candidate_request.energy_deadline_minute)
+    # Mốc đổi giá điện cũng là điểm cắt. Thiếu chúng thì một đoạn có thể vắt qua
+    # hai mức giá, và mọi phép tính tiền trên đoạn đó đều sai — sai theo hướng
+    # nguy hiểm, vì phần đắt bị tính bằng giá rẻ.
+    for boundary, _ in optimization_input.energy_price_per_kwh_by_minute:
+        if optimization_input.current_minute < boundary < optimization_input.horizon_end_minute:
+            points.add(boundary)
     return tuple(sorted(points))
 
 
