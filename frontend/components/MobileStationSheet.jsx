@@ -10,7 +10,8 @@ function displayNumber(value, suffix = "") {
   return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(value)}${suffix}`;
 }
 
-export function MobileStationSheet({ stations, summary, expanded, selectedId, onToggle, onSelect, onNavigate }) {
+export function MobileStationSheet({ stations, summary, expanded, selectedId, recommendedIds = [], recommendationMode = false, onToggle, onSelect, onNavigate }) {
+  const recommended = new Set(recommendedIds.map(String));
   return (
     <section className={`mobile-station-sheet${expanded ? " expanded" : ""}`} aria-label="Các trạm sạc gần bạn">
       <button
@@ -23,7 +24,7 @@ export function MobileStationSheet({ stations, summary, expanded, selectedId, on
         <span aria-hidden="true" />
       </button>
       <button type="button" className="mobile-station-summary" onClick={onToggle} aria-expanded={expanded}>
-        <span className="mobile-summary-total"><strong>{summary.total}</strong><small>Trạm gần bạn</small></span>
+        <span className={`mobile-summary-total${recommendationMode ? " recommended" : ""}`}><strong>{summary.total}</strong><small>{recommendationMode ? "Trạm đề xuất" : "Trạm gần bạn"}</small></span>
         <span className="mobile-summary-stat available"><strong>{summary.available}</strong><small>Còn trống</small></span>
         <span className="mobile-summary-stat busy"><strong>{summary.busy}</strong><small>Đang bận</small></span>
         <span className="mobile-summary-stat full"><strong>{summary.full}</strong><small>Hết chỗ</small></span>
@@ -34,11 +35,14 @@ export function MobileStationSheet({ stations, summary, expanded, selectedId, on
             <strong>Không tìm thấy trạm phù hợp</strong>
             <span>Thử chọn “Tất cả” hoặc di chuyển bản đồ sang khu vực khác.</span>
           </div>
-        ) : stations.map((station) => (
-          <article key={station.id} className={`mobile-station-card${String(station.id) === String(selectedId) ? " selected" : ""}`}>
+        ) : stations.map((station) => {
+          const isRecommended = recommended.has(String(station.id));
+          return (
+          <article key={station.id} className={`mobile-station-card${String(station.id) === String(selectedId) ? " selected" : ""}${isRecommended ? " recommended" : ""}`}>
             <button type="button" className="mobile-station-card-main" onClick={() => onSelect(station)}>
               <span className={`mobile-station-type ${station.chargerType?.toLowerCase() || "unknown"}`} aria-hidden="true">{station.chargerType || "EV"}</span>
               <span className="mobile-station-card-copy">
+                {isRecommended && <span className="mobile-recommendation-badge">Trợ lý đề xuất</span>}
                 <span className="mobile-station-card-topline">
                   <span className="mobile-distance">{displayNumber(station.distanceKm, " km")}</span>
                   {station.rating != null && <span className="mobile-rating" aria-label={`Đánh giá ${station.rating} trên 5`}>★ {station.rating}</span>}
@@ -63,7 +67,8 @@ export function MobileStationSheet({ stations, summary, expanded, selectedId, on
               <span className="mobile-station-icon icon-navigation" aria-hidden="true" />
             </button>
           </article>
-        ))}
+          );
+        })}
       </div>}
     </section>
   );

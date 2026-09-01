@@ -32,8 +32,9 @@ export function normalizeDiscoveryStation(station) {
   };
 }
 
-export function stationFeatureCollection(stations, { selectedId = null, highlightedIds = [] } = {}) {
+export function stationFeatureCollection(stations, { selectedId = null, highlightedIds = [], recommendedIds = [] } = {}) {
   const highlighted = new Set(highlightedIds.map(String));
+  const recommended = new Set(recommendedIds.map(String));
   return {
     type: "FeatureCollection",
     features: stations.flatMap((station) => {
@@ -50,11 +51,25 @@ export function stationFeatureCollection(stations, { selectedId = null, highligh
           name: station.name || "",
           selected: id === String(selectedId || ""),
           highlighted: highlighted.has(id),
+          recommended: recommended.has(id),
           status: station.status || station.source_status || "unknown",
           markerStatus: mobileStationStatus(station),
         },
       }];
     }),
+  };
+}
+
+export function partitionStationFeatures(collection) {
+  const focusedFeatures = collection.features.filter(
+    (feature) => feature.properties.selected || feature.properties.highlighted || feature.properties.recommended,
+  );
+  const focusedIds = new Set(focusedFeatures.map((feature) => String(feature.properties.id)));
+  return {
+    clusteredFeatures: collection.features.filter(
+      (feature) => !focusedIds.has(String(feature.properties.id)),
+    ),
+    focusedFeatures,
   };
 }
 
