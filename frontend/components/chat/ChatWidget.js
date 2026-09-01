@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ApprovalCard } from "@/components/chat/ApprovalCard";
+import { ChargingRequestForm } from "@/components/ChargingRequestForm";
 import { useChatStream } from "@/features/chat/useChatStream";
 import { useSpeechToText } from "@/features/chat/useSpeechToText";
 import { api } from "@/lib/api/domain";
+import { chargingRequestFormEnabled } from "@/lib/feature-flags";
 import { formatDateTime } from "@/lib/format";
 import { NavIcon } from "@/components/Icons";
 import { RichMessage } from "@/components/chat/RichMessage";
@@ -23,7 +25,9 @@ export function ChatWidget({ open, conversationId, onClose }) {
   const [input, setInput] = useState("");
   const [conversations, setConversations] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [requestFormOpen, setRequestFormOpen] = useState(false);
   const bottomRef = useRef(null);
+  const requestFormTriggerRef = useRef(null);
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), []);
   const chat = useChatStream({
     onCompleted: (data) => {
@@ -203,9 +207,27 @@ export function ChatWidget({ open, conversationId, onClose }) {
     }));
   }
 
+  function showFormRecommendation({ request, recommendation }) {
+    const offers = recommendation.offers || [];
+    const selection = {
+      stationIds: offers.map((item) => item.station_id),
+      focusId: offers[0]?.station_id || null,
+      presentation: "recommendations",
+      verifiedOffers: offers,
+      conversationId: null,
+      requestId: request.id,
+    };
+    localStorage.setItem("smartcharging:agent-stations", JSON.stringify(selection));
+    window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: selection }));
+    setRequestFormOpen(false);
+    onClose();
+    router.push("/dashboard");
+  }
+
   if (!open) return null;
   return (
-    <section className="chat-widget" aria-label="Trợ lý sạc SmartCharging">
+    <>
+    <section className={`chat-widget${chargingRequestFormEnabled ? " has-plan-action" : ""}`} aria-label="Trợ lý sạc SmartCharging">
       <header className="chat-widget-header">
         <div className="assistant-identity"><span className="assistant-avatar"><NavIcon name="chat" /></span><span><strong>Trợ lý SmartCharging</strong><small>Sẵn sàng hỗ trợ</small></span></div>
         <div className="chat-header-actions">
@@ -220,6 +242,8 @@ export function ChatWidget({ open, conversationId, onClose }) {
           {conversations.map((item) => <button type="button" key={item.id} className={`conversation-item${chat.conversationId === item.id ? " active" : ""}`} onClick={() => { chat.selectConversation(item.id); setShowHistory(false); }}><strong>{item.title || "Cuộc trò chuyện"}</strong><small>{formatDateTime(item.updated_at)}</small></button>)}
         </aside>
       )}
+
+      {chargingRequestFormEnabled && <div className="chat-plan-action-bar"><button ref={requestFormTriggerRef} type="button" onClick={() => setRequestFormOpen(true)}><NavIcon name="bolt" /><span><strong>Lập kế hoạch sạc</strong><small>Nhập nhanh xe, mức pin và thời gian</small></span><NavIcon name="chevron-right" /></button></div>}
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
@@ -260,5 +284,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
         )}
       </form>
     </section>
+    {chargingRequestFormEnabled && <ChargingRequestForm open={requestFormOpen} onClose={() => setRequestFormOpen(false)} onRecommended={showFormRecommendation} triggerRef={requestFormTriggerRef} />}
+    </>
   );
 }
