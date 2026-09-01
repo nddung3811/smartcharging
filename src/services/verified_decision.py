@@ -29,7 +29,7 @@ from src.db.models.station import ChargingStation
 from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import OptimizationRun, VerifiedActionProposal, VerifiedOffer
-from src.integrations.economics import VerifiedEconomicsAdapter
+from src.integrations.economics import VerifiedEconomicsAdapter, energy_price_series
 from src.integrations.request_capabilities import verified_request_capabilities
 from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
@@ -58,6 +58,7 @@ from src.verified_charging.network_offers.contracts import (
     OfferStatus,
 )
 from src.verified_charging.network_offers.coordinator import recommend_initial_network
+from src.verified_charging.optimization.contracts import ChargingPriority
 from src.verified_decision_agent.contracts import (
     AgentWorkingState,
     ConstraintStrength,
@@ -85,6 +86,12 @@ from src.verified_decision_agent.recommendation_flow import (
     RecommendationOutcomeKind,
     RecommendationTurnInput,
 )
+
+
+def _priority_for(request: ChargingRequest) -> ChargingPriority:
+    """Translate the persisted driver choice into the verified solver mode."""
+
+    return ChargingPriority.TIME if request.charge_immediately else ChargingPriority.COST
 
 
 def reservation_arrival_buffer_minutes(route_duration_minutes: Decimal) -> int:
@@ -172,6 +179,7 @@ class VerifiedDecisionService:
             bundle,
             verified_energy,
             required_station_id=required_station_id,
+            priority=_priority_for(request),
         )
         if turn.kind is RecommendationOutcomeKind.CLARIFICATION_REQUIRED:
             raise BusinessRuleError(turn.clarification.question if turn.clarification else "Missing decision fields")
@@ -410,15 +418,26 @@ class VerifiedDecisionService:
         *,
         required_station_id: uuid.UUID | None = None,
         solve_limit_seconds: float | None = None,
+        priority: ChargingPriority | None = None,
     ):
         captured: dict[str, NetworkRecommendationResult] = {}
+        effective_priority = priority or _priority_for(request)
 
         def recommender(snapshot, network_request, top_k):
+            # Bộ giải chỉ tối ưu được chi phí khi biết giá điện theo giờ. Bảng
+            # giá lấy từ chính nguồn dùng để báo tiền cho tài xế, nên con số tối
+            # ưu và con số hiển thị không lệch nhau.
+            prices = energy_price_series(
+                network_request.request_minute,
+                network_request.energy_deadline_minute,
+            )
             result = recommend_initial_network(
                 snapshot,
                 dataclasses.replace(
                     network_request,
                     connector_capabilities=verified_request_capabilities(request),
+                    priority=effective_priority,
+                    energy_price_per_kwh_by_minute=prices,
                 ),
                 top_k,
             )
@@ -485,6 +504,7 @@ class VerifiedDecisionService:
                 candidate,
                 required_station_id=required_station_id,
                 solve_limit_seconds=fallback_limit,
+                priority=_priority_for(request),
             )
             if result is not None and result.offers and turn.reply is not None:
                 best = (candidate, turn, result)
@@ -719,11 +739,17 @@ class VerifiedDecisionService:
             captured: dict[str, NetworkRecommendationResult] = {}
 
             def recommender(snapshot, network_request, top_k):
+                prices = energy_price_series(
+                    network_request.request_minute,
+                    network_request.energy_deadline_minute,
+                )
                 result = recommend_initial_network(
                     snapshot,
                     dataclasses.replace(
                         network_request,
                         connector_capabilities=verified_request_capabilities(request),
+                        priority=_priority_for(request),
+                        energy_price_per_kwh_by_minute=prices,
                     ),
                     top_k,
                 )

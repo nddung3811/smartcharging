@@ -124,6 +124,9 @@ def test_partial_fallback_returns_highest_energy_verified_by_bounded_search() ->
         required_energy_kwh=Decimal("80"),
         current_soc=Decimal("10"),
         target_soc=Decimal("100"),
+        # Bộ giải chọn chế độ ưu tiên theo trường này; sạc ngay giữ đúng thứ tự
+        # mục tiêu mà phép tìm kiếm có chặn dưới đây vốn dựa vào.
+        charge_immediately=True,
         vehicle=SimpleNamespace(
             battery_capacity_kwh=Decimal("60"),
             charging_efficiency=Decimal("0.9"),
@@ -136,8 +139,9 @@ def test_partial_fallback_returns_highest_energy_verified_by_bounded_search() ->
         energy,
         required_station_id=None,
         solve_limit_seconds=None,
+        priority=None,
     ):
-        del request, bundle, required_station_id, solve_limit_seconds
+        del request, bundle, required_station_id, solve_limit_seconds, priority
         feasible = energy <= Decimal("30")
         turn = SimpleNamespace(
             reply=SimpleNamespace() if feasible else None,

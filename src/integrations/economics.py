@@ -37,6 +37,30 @@ def _fallback_rate(moment: datetime) -> Decimal:
     return NORMAL_RATE
 
 
+def energy_price_series(start_minute: int, end_minute: int) -> tuple[tuple[int, float], ...]:
+    """Dãy mốc đổi giá điện trong một khoảng, để bộ giải xếp lịch theo tiền.
+
+    Bộ giải cần biết giá tại từng phút mới tối ưu được chi phí, nhưng nạp cả
+    nghìn phút thành nghìn dòng thì mô hình phình vô ích. Ở đây chỉ trả về các
+    ĐIỂM ĐỔI GIÁ: giá giữ nguyên cho tới mốc kế tiếp, nên vài mốc là đủ mô tả
+    trọn một ngày.
+
+    Dùng cùng bậc giá EVN mà phần tính chi phí đang dùng, để con số bộ giải tối
+    ưu và con số báo cho tài xế không lệch nhau.
+    """
+
+    if end_minute <= start_minute:
+        return ()
+    series: list[tuple[int, float]] = []
+    previous: float | None = None
+    for minute in range(start_minute, end_minute):
+        rate = float(_fallback_rate(datetime.fromtimestamp(minute * 60, tz=UTC)))
+        if previous is None or rate != previous:
+            series.append((minute, rate))
+            previous = rate
+    return tuple(series)
+
+
 def _matches(row: ElectricityTariff, moment: datetime) -> bool:
     local = ensure_app_timezone(moment)
     if row.day_of_week != local.weekday():
