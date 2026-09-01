@@ -39,15 +39,8 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="gpt-4o-mini", min_length=1)
     openai_temperature: float = Field(default=0, ge=0, le=2)
 
-    # Nhận dạng giọng nói cho khung chat. Whisper hiểu được câu trộn tiếng Việt
-    # với tiếng Anh — thứ Web Speech API của trình duyệt không làm được vì nó
-    # chỉ nhận đúng một ngôn ngữ mỗi lần nghe.
-    speech_to_text_enabled: bool = Field(default=True)
-    speech_to_text_model: str = Field(default="whisper-1", min_length=1)
-    speech_to_text_base_url: str = Field(default="https://api.openai.com/v1")
-    # Chặn file quá lớn ngay tại cửa: một câu nói vài giây chỉ nặng vài trăm KB.
-    speech_to_text_max_bytes: int = Field(default=8 * 1024 * 1024, gt=0)
-    speech_to_text_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    # Realtime transcription cho khung chat, hỗ trợ câu trộn Việt-Anh.
+    speech_to_text_model: str = Field(default="gpt-live-transcribe", min_length=1)
 
     database_url: str
 

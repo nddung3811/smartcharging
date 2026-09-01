@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.agents.schemas import ApprovalResume
 from src.api.deps import CurrentUser, DatabaseSession
-from src.core.config import settings
 from src.core.database import AsyncSessionLocal
 from src.db.models.conversation import MessageRole
 from src.repositories.approval_request import ApprovalRequestRepository
@@ -22,8 +21,10 @@ from src.services.base import BusinessRuleError
 from src.services.conversation import ConversationService
 from src.services.speech_to_text import (
     ALLOWED_CONTENT_TYPES,
+    SPEECH_TO_TEXT_MAX_BYTES,
     SpeechToTextError,
     SpeechToTextUnavailableError,
+    create_realtime_client_secret,
     transcribe,
 )
 from src.streaming.chat import stream_chat_events
@@ -209,6 +210,27 @@ class TranscriptionResponse(BaseModel):
     text: str
 
 
+class RealtimeTranscriptionTokenResponse(BaseModel):
+    token: str
+
+
+@router.post(
+    "/chat/transcribe/realtime", response_model=RealtimeTranscriptionTokenResponse
+)
+async def create_realtime_transcription(
+    current_user: CurrentUser,
+) -> RealtimeTranscriptionTokenResponse:
+    """Mint a short-lived token whose transcription settings stay server-owned."""
+
+    try:
+        token = await create_realtime_client_secret(current_user.id)
+    except SpeechToTextUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SpeechToTextError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return RealtimeTranscriptionTokenResponse(token=token)
+
+
 @router.post("/chat/transcribe", response_model=TranscriptionResponse)
 async def transcribe_speech(
     current_user: CurrentUser,
@@ -230,7 +252,7 @@ async def transcribe_speech(
 
     # Đọc có giới hạn: đọc trọn file rồi mới kiểm tra kích thước nghĩa là một
     # file khổng lồ đã kịp nằm hết trong bộ nhớ.
-    limit = settings.speech_to_text_max_bytes
+    limit = SPEECH_TO_TEXT_MAX_BYTES
     payload = await audio.read(limit + 1)
     if len(payload) > limit:
         raise HTTPException(

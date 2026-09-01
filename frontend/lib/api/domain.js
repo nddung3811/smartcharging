@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, normalizeApiError } from "./client";
 
 function queryString(values) {
   const query = new URLSearchParams();
@@ -88,4 +88,27 @@ export async function transcribeSpeech(blob, filename = "speech.webm") {
   form.append("audio", blob, filename);
   const data = await apiRequest("/chat/transcribe", { method: "POST", body: form });
   return (data?.text || "").trim();
+}
+
+export async function createRealtimeTranscriptionCall(sdp) {
+  const tokenData = await apiRequest("/chat/transcribe/realtime", { method: "POST" });
+  const token = tokenData?.token;
+  if (!token) throw new Error("Không nhận được token nhận dạng realtime.");
+
+  const response = await fetch("https://api.openai.com/v1/realtime/calls", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/sdp",
+    },
+    body: sdp,
+  });
+  if (!response.ok) {
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json")
+      ? await response.json()
+      : await response.text();
+    throw normalizeApiError(response.status, data);
+  }
+  return response.text();
 }
