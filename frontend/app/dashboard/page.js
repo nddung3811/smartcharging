@@ -4,20 +4,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MapPicker } from "@/components/MapPicker";
 import { ChargingRequestForm } from "@/components/ChargingRequestForm";
+import { MobileStationMapControls } from "@/components/MobileStationMapControls";
+import { MobileStationSheet } from "@/components/MobileStationSheet";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useStationDiscovery } from "@/features/stations/useStationDiscovery";
 import { api } from "@/lib/api/domain";
 import { chargingRequestFormEnabled } from "@/lib/feature-flags";
 import { formatDateTime, formatNumber } from "@/lib/format";
+import { geocodeAddress } from "@/lib/geocoding";
 import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
 import { preferLocation } from "@/lib/location";
+import { filterMobileStations, summarizeMobileStations, toMobileStation } from "@/lib/mobile-station-map";
+import { mockMobileStationPresentation } from "@/lib/mobile-station-mock";
 
 export default function ResidentMapPage() {
   const router = useRouter();
   const { user } = useAuth();
   const {
     stations,
+    hasMore,
     error: discoveryError,
     requestViewport,
     loadDetail,
@@ -37,6 +43,11 @@ export default function ResidentMapPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestFormOpen, setRequestFormOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [locationSearchActive, setLocationSearchActive] = useState(false);
+  const [activeFilter, setActiveFilter] = useState("all");
+  const [searching, setSearching] = useState(false);
+  const [cameraTarget, setCameraTarget] = useState(null);
   const requestFormTriggerRef = useRef(null);
   const sheetTouchStart = useRef(null);
   const radius = Math.min(10, Number(user?.max_search_radius_km || 10));
@@ -139,6 +150,18 @@ export default function ResidentMapPage() {
       .filter(Boolean) : [],
     [agentStationIds, mapPresentation, mergedStations],
   );
+  const mobileStations = useMemo(() => {
+    const source = nearbyStations.length > 0 ? nearbyStations : mergedStations;
+    const normalized = source.map((station) => ({
+      ...toMobileStation(station),
+      ...mockMobileStationPresentation(station),
+    }));
+    return filterMobileStations(normalized, {
+      query: locationSearchActive ? "" : searchQuery,
+      filter: activeFilter,
+    }).sort((left, right) => Number(left.distanceKm ?? Number.MAX_SAFE_INTEGER) - Number(right.distanceKm ?? Number.MAX_SAFE_INTEGER));
+  }, [activeFilter, locationSearchActive, mergedStations, nearbyStations, searchQuery]);
+  const mobileSummary = useMemo(() => summarizeMobileStations(mobileStations), [mobileStations]);
   const highlightedIds = [...new Set([
     ...agentStationIds,
     ...(nearbyOpen ? nearbyStations.map((item) => item.id) : []),
@@ -157,6 +180,48 @@ export default function ResidentMapPage() {
     localStorage.setItem("smartcharging:last-location", JSON.stringify(value));
     localStorage.removeItem("smartcharging:location-denied");
     window.dispatchEvent(new CustomEvent("smartcharging:location-updated", { detail: value }));
+  }
+
+  async function selectStation(station, { collapseSheet = false } = {}) {
+    setSelectedId(station.id);
+    setNearbyOpen(false);
+    if (collapseSheet) setSheetExpanded(false);
+    try {
+      await loadDetail(station);
+      if (station.route_distance_km == null) await loadRoute(station, location);
+    } catch (loadError) {
+      setError(loadError.message);
+    }
+  }
+
+  async function searchStationOrLocation(event) {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    if (!query) return;
+    const stationMatch = filterMobileStations(
+      (nearbyStations.length > 0 ? nearbyStations : mergedStations).map(toMobileStation),
+      { query, filter: activeFilter },
+    )[0];
+    if (stationMatch) {
+      setLocationSearchActive(false);
+      setCameraTarget({ latitude: stationMatch.latitude, longitude: stationMatch.longitude, key: Date.now() });
+      await selectStation(stationMatch, { collapseSheet: true });
+      return;
+    }
+    setSearching(true);
+    setError("");
+    try {
+      const result = await geocodeAddress(query, location);
+      if (!result) throw new Error("Không tìm thấy vị trí phù hợp. Hãy nhập địa chỉ cụ thể hơn.");
+      setLocationSearchActive(true);
+      setCameraTarget({ latitude: result.latitude, longitude: result.longitude, key: Date.now() });
+      setSelectedId(null);
+      setSheetExpanded(false);
+    } catch (searchError) {
+      setError(searchError.message);
+    } finally {
+      setSearching(false);
+    }
   }
 
   function showFormRecommendation({ request, recommendation }) {
@@ -243,20 +308,21 @@ export default function ResidentMapPage() {
       {(error || discoveryError) && <div className="alert alert-error resident-map-error">{error || discoveryError.message}</div>}
       <div className="resident-map-layout">
         <section className="resident-map-canvas">
+          <MobileStationMapControls
+            query={searchQuery}
+            activeFilter={activeFilter}
+            searching={searching}
+            onQueryChange={(value) => { setSearchQuery(value); setLocationSearchActive(false); }}
+            onSearch={searchStationOrLocation}
+            onFilterChange={setActiveFilter}
+          />
           {chargingRequestFormEnabled && <button ref={requestFormTriggerRef} type="button" className="request-form-toggle" onClick={() => setRequestFormOpen(true)}>+ Lập kế hoạch sạc</button>}
           <MapPicker
             latitude={location?.latitude}
             longitude={location?.longitude}
             onChange={updateLocation}
-            onStationSelect={(station) => {
-              setSelectedId(station.id);
-              setNearbyOpen(false);
-              loadDetail(station).catch((loadError) => setError(loadError.message));
-              if (station.route_distance_km == null) {
-                loadRoute(station, location).catch((loadError) => setError(loadError.message));
-              }
-            }}
-            stations={mergedStations}
+            onStationSelect={(station) => selectStation(station)}
+            stations={mobileStations}
             onViewportChange={requestViewport}
             cameraStorageKey="smartcharging:resident-map-camera"
             editable={false}
@@ -265,14 +331,25 @@ export default function ResidentMapPage() {
             highlightedStationIds={highlightedIds}
             routeOrigin={location}
             routeDestination={selected ? { latitude: selected.latitude, longitude: selected.longitude } : null}
+            cameraTarget={cameraTarget}
+            isTruncated={hasMore}
           />
-          <div className="map-legend"><span><i className="legend-dot available" />Trạm sẵn sàng</span><span><i className="legend-dot full" />Trạm đang bận</span></div>
+          <div className="map-legend"><span><i className="legend-dot available" />Còn trống</span><span><i className="legend-dot busy" />Đang bận</span><span><i className="legend-dot full" />Hết chỗ</span></div>
           {selected && <StationDetail station={selected} available={available} availabilityKnown={availabilityKnown} total={connectors.length} maxPower={maxPower} preferred={selected.id === user?.preferred_station_id} route={selectedVerifiedOffer || selected} offer={selectedVerifiedOffer} canConfirm={Boolean(selectedVerifiedOffer)} busy={busy} onConfirm={confirmProposal} onClose={closeStationDetail} />}
           <div className={`map-overlay-stack${sheetExpanded ? " sheet-expanded" : ""}`}>
             {agentStations.length > 0 && <section className="station-list map-corner-popup recommendation-sheet"><button type="button" className="sheet-drag-handle" aria-label={sheetExpanded ? "Thu gọn danh sách" : "Mở rộng danh sách"} onTouchStart={startSheetDrag} onTouchEnd={finishSheetDrag} onClick={() => setSheetExpanded((value) => !value)} /><div className="recommendation-sticky-header"><div className="station-list-heading"><h2>Trạm trợ lý đề xuất</h2><span><small>{agentStations.length} trạm</small><button type="button" className="map-popup-close" aria-label="Đóng danh sách đề xuất" onClick={closeRecommendationMode}>×</button></span></div></div><div className="recommendation-scroll-body">{agentStations.map((station, index) => { const ports = (station.chargers || []).flatMap((charger) => charger.connectors || []); const free = ports.filter((connector) => connector.status === "available").length; const stationMaxPower = Math.max(0, ...ports.map((connector) => Number(connector.max_power_kw || 0))); return <button type="button" key={station.id} className={`station-list-item${station.id === selectedId ? " active" : ""}`} onClick={() => { setSelectedId(station.id); loadDetail(station).catch((loadError) => setError(loadError.message)); }}><span className={`station-availability${free ? "" : " full"}`}>{index + 1}</span><span><strong>{station.name}</strong><small>{formatNumber(stationMaxPower, " kW")} · {station.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(station.route_distance_km, " km")} · ${formatNumber(station.route_duration_minutes, " phút")}`}</small></span><span>{free}/{ports.length} cổng trống</span></button>; })}</div></section>}
 
             {nearbyOpen ? <section className="station-list map-corner-popup"><div className="station-list-heading"><h2>Trạm gần bạn</h2><span><small>{nearbyStations.length} trạm</small><button type="button" className="map-popup-close" aria-label="Đóng danh sách trạm gần bạn" onClick={() => setNearbyOpen(false)}>×</button></span></div>{!location && <div className="station-list-empty">Đang chờ quyền truy cập vị trí…</div>}{location && nearbyStations.length === 0 && <div className="station-list-empty">Không có trạm trong bán kính {radius} km.</div>}{nearbyStations.map((station) => { const ports = (station.chargers || []).flatMap((charger) => charger.connectors || []); const free = ports.filter((connector) => connector.status === "available").length; return <button type="button" key={station.id} className={`station-list-item${station.id === selectedId ? " active" : ""}`} onClick={() => { setSelectedId(station.id); setNearbyOpen(false); loadDetail(station).catch((loadError) => setError(loadError.message)); }}><span className={`station-availability${free ? "" : " full"}`}>{free}</span><span><strong>{station.name}</strong><small>{station.route_distance_km == null ? "Chưa có tuyến đường" : `${formatNumber(station.route_distance_km, " km")} · ${formatNumber(station.route_duration_minutes, " phút")}`}</small></span><span>{free}/{ports.length} cổng trống</span></button>; })}</section> : <button type="button" className="map-nearby-toggle" onClick={() => setNearbyOpen(true)}>Trạm gần bạn · {nearbyStations.length}</button>}
           </div>
+          <MobileStationSheet
+            stations={mobileStations}
+            summary={mobileSummary}
+            expanded={sheetExpanded}
+            selectedId={selectedId}
+            onToggle={() => setSheetExpanded((value) => !value)}
+            onSelect={(station) => selectStation(station)}
+            onNavigate={(station) => selectStation(station, { collapseSheet: true })}
+          />
         </section>
       </div>
     </div>
