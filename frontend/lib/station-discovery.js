@@ -1,3 +1,5 @@
+import { mobileStationStatus } from "@/lib/mobile-station-map";
+
 export const DISCOVERY_DEBOUNCE_MS = 250;
 export const DISCOVERY_PAGE_LIMIT = 250;
 
@@ -49,6 +51,7 @@ export function stationFeatureCollection(stations, { selectedId = null, highligh
           selected: id === String(selectedId || ""),
           highlighted: highlighted.has(id),
           status: station.status || station.source_status || "unknown",
+          markerStatus: mobileStationStatus(station),
         },
       }];
     }),

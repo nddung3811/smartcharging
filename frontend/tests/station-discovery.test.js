@@ -129,7 +129,7 @@ describe("station discovery viewport flow", () => {
     unmount();
   });
 
-  it("keeps viewport discovery data while rendering each returned station as an icon marker", () => {
+  it("keeps viewport discovery data while rendering stations through clustered source layers", () => {
     const stations = Array.from({ length: 19_181 }, (_, index) => ({
       id: `station-${index}`,
       name: `Station ${index}`,
@@ -148,10 +148,20 @@ describe("station discovery viewport flow", () => {
     expect(collection.features).toHaveLength(19_181);
     expect(collection.features[7].properties.selected).toBe(true);
     expect(collection.features[9].properties.highlighted).toBe(true);
-    expect(mapSource).not.toContain("cluster: true");
-    expect(mapSource).toContain("mapbox-station-marker");
-    expect(mapSource).toContain("/map-markers/${markerColor}");
-    expect(mapSource.match(/new mapboxgl\.Marker/g)).toHaveLength(3);
+    expect(collection.features[7].properties.markerStatus).toBe("UNKNOWN");
+    expect(mapSource).toContain("cluster: true");
+    expect(mapSource).toContain('clusterMaxZoom: 15');
+    expect(mapSource).toContain('id: CLUSTER_COUNT_LAYER_ID');
+    expect(mapSource).toContain('id: STATION_LAYER_ID');
+    expect(mapSource).toContain('id: FOCUSED_RING_LAYER_ID');
+    expect(mapSource).toContain('type: "symbol"');
+    expect(mapSource).toContain('station-marker-available');
+    expect(mapSource).toContain('station-marker-busy');
+    expect(mapSource).toContain('station-marker-unavailable');
+    expect(mapSource).toContain('createStationMarkerImage');
+    expect(mapSource).toContain('"icon-image": stationMarkerImageExpression()');
+    expect(mapSource).not.toContain("mapbox-station-marker");
+    expect(mapSource.match(/new mapboxgl\.Marker/g)).toHaveLength(2);
     expect(mapSource).toContain("onViewportChangeRef.current?.(viewportBounds(map.getBounds()))");
     expect(mapSource).toContain("cameraStorageKey");
     expect(mapSource).toContain("Hoàng Sa");
