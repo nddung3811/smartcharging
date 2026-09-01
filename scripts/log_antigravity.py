@@ -48,8 +48,6 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_log_io import append_json_line
-
 # Fix Windows console encoding so VN diacritics in prompts print cleanly.
 if sys.platform == "win32":
     try:
@@ -357,7 +355,7 @@ def main() -> None:
         sys.exit(0)
 
     for entry in new_entries:
-        append_json_line(log_file, entry)
+        _append_json_line(log_file, entry)
 
     print(f"[antigravity-log] Logged {len(new_entries)} prompt(s) from " f"Antigravity IDE.", file=sys.stderr)
 
@@ -385,8 +383,20 @@ def _legacy_log(summary: str, model: str) -> None:
     }
     log_dir = Path(os.environ.get("AI_LOG_DIR", ".ai-log"))
     log_dir.mkdir(exist_ok=True)
-    append_json_line(log_dir / "session.jsonl", entry)
+    _append_json_line(log_dir / "session.jsonl", entry)
     print(f"[antigravity-log] Logged manual: {summary[:80]}...", file=sys.stderr)
+
+
+def _append_json_line(log_file: Path, entry: dict) -> None:
+    """Append one complete UTF-8 JSONL record with a single write syscall."""
+    payload = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
+    fd = os.open(log_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        written = os.write(fd, payload)
+        if written != len(payload):
+            raise OSError("incomplete AI log record write")
+    finally:
+        os.close(fd)
 
 
 if __name__ == "__main__":

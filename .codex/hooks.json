@@ -1,13 +1,12 @@
 {
-  "description": "AI logging hooks for Codex in this repo",
+  "version": "1.0",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "D:/Vin/PRJ/P-036/.venv/Scripts/python.exe D:/Vin/PRJ/P-036/.codex-local/codex_hook_wrapper.py",
-            "commandWindows": "D:/Vin/PRJ/P-036/.venv/Scripts/python.exe D:/Vin/PRJ/P-036/.codex-local/codex_hook_wrapper.py",
+            "name": "log-prompt",
+            "command": "bash scripts/_pyrun.sh scripts/log_hook.py --tool=codex",
             "timeout": 10
           }
         ]
@@ -17,9 +16,8 @@
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "D:/Vin/PRJ/P-036/.venv/Scripts/python.exe D:/Vin/PRJ/P-036/.codex-local/codex_hook_wrapper.py",
-            "commandWindows": "D:/Vin/PRJ/P-036/.venv/Scripts/python.exe D:/Vin/PRJ/P-036/.codex-local/codex_hook_wrapper.py",
+            "name": "log-stop",
+            "command": "bash scripts/_pyrun.sh scripts/log_hook.py --tool=codex",
             "timeout": 10
           }
         ]

@@ -8,8 +8,6 @@ After a successful submit, the live log is rotated:
   - The live session.jsonl is recreated empty by the next hook write
 
 If the POST fails, the pending file is restored so nothing is lost.
-Pending files orphaned by an earlier interrupted run are picked up again on the
-next submit, oldest first, so their entries are never stranded.
 """
 
 import json
@@ -21,8 +19,6 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
-
-from ai_log_io import file_lock, lock_file_for
 
 try:
     from dotenv import load_dotenv
@@ -37,29 +33,11 @@ LOG_DIR = Path(os.environ.get("AI_LOG_DIR", ".ai-log"))
 LOG_FILE = LOG_DIR / "session.jsonl"
 ARCHIVE_DIR = LOG_DIR / "archive"
 QUARANTINE_DIR = LOG_DIR / "quarantine"
-PENDING_GLOB = "session.pending.*.jsonl"
 
 # Match server-side MAX_BATCH_ENTRIES so we never get a 422.
 # If the local file has more than this, we submit the oldest BATCH_LIMIT
 # and leave the rest for the next push.
 BATCH_LIMIT = 500
-
-
-def _pending_sort_key(pending: Path) -> tuple[int, str]:
-    """Order pending files oldest first by the epoch stamp in their name."""
-    parts = pending.name.split(".")
-    stamp = parts[2] if len(parts) > 3 else ""
-    return (int(stamp) if stamp.isdigit() else 0, pending.name)
-
-
-def _collect_pending() -> list[Path]:
-    """Pending files left behind by an earlier interrupted run.
-
-    A run that was killed between the rename and the archive left its
-    `session.pending.<epoch>.jsonl` on disk. Earlier versions only ever looked
-    at LOG_FILE, so those entries became unreachable and were never submitted.
-    """
-    return sorted(LOG_DIR.glob(PENDING_GLOB), key=_pending_sort_key)
 
 
 def _archive(pending: Path) -> None:
@@ -73,24 +51,23 @@ def _archive(pending: Path) -> None:
         shutil.copyfileobj(src, dst)
 
 
-def _restore_pending(pendings: list[Path]) -> None:
-    """Failure path: put every pending file back at LOG_FILE so the next push retries.
-    If a hook wrote new entries to LOG_FILE in the meantime, prepend the pendings."""
-    pendings = [pending for pending in pendings if pending.exists()]
-    if not pendings:
+def _restore_pending(pending: Path) -> None:
+    """Failure path: put pending back at LOG_FILE so the next push retries.
+    If hook wrote new entries to LOG_FILE in the meantime, prepend pending."""
+    if not pending.exists():
         return
-    tmp = LOG_FILE.with_suffix(".merge.jsonl")
-    with open(tmp, "wb") as out:
-        # Pending files (older, oldest first) + LOG_FILE (newer) → LOG_FILE
-        for pending in pendings:
-            with open(pending, "rb") as source:
-                shutil.copyfileobj(source, out)
-        if LOG_FILE.exists():
-            with open(LOG_FILE, "rb") as source:
-                shutil.copyfileobj(source, out)
-    os.replace(tmp, LOG_FILE)
-    for pending in pendings:
+    if LOG_FILE.exists():
+        # Concat: pending (older) + LOG_FILE (newer) → LOG_FILE
+        tmp = LOG_FILE.with_suffix(".merge.jsonl")
+        with open(tmp, "wb") as out:
+            with open(pending, "rb") as a:
+                shutil.copyfileobj(a, out)
+            with open(LOG_FILE, "rb") as b:
+                shutil.copyfileobj(b, out)
+        os.replace(tmp, LOG_FILE)
         pending.unlink()
+    else:
+        pending.rename(LOG_FILE)
 
 
 def _quarantine(lines: list[bytes]) -> None:
@@ -103,67 +80,47 @@ def _quarantine(lines: list[bytes]) -> None:
         output.writelines(lines)
 
 
-def _rotate_live_log() -> list[Path]:
-    """Take ownership of everything waiting to be submitted, oldest batch first.
-
-    The lock is shared with the hook writers, so no append can land halfway
-    through the rename: writes that arrive after it go to a fresh LOG_FILE.
-    """
-    with file_lock(lock_file_for(LOG_FILE)):
-        pending_files = _collect_pending()
-        if not LOG_FILE.exists() or LOG_FILE.stat().st_size == 0:
-            return pending_files
-        stamp = int(time.time())
-        pending = LOG_FILE.with_name(f"session.pending.{stamp}.jsonl")
-        while pending.exists():
-            stamp += 1
-            pending = LOG_FILE.with_name(f"session.pending.{stamp}.jsonl")
-        try:
-            LOG_FILE.rename(pending)
-        except FileNotFoundError:
-            return pending_files
-        pending_files.append(pending)
-        return pending_files
-
-
 def main():
     if not SERVER_URL:
         print("[ai-log] AI_LOG_SERVER not set — skipping submission.", file=sys.stderr)
         sys.exit(0)
 
-    pending_files = _rotate_live_log()
-    if not pending_files:
+    if not LOG_FILE.exists() or LOG_FILE.stat().st_size == 0:
         print("[ai-log] No logs to submit.", file=sys.stderr)
         sys.exit(0)
-    recovered = len(pending_files) - 1
-    if recovered > 0:
-        print(f"[ai-log] Recovered {recovered} pending file(s) from an earlier run.", file=sys.stderr)
+
+    # Atomic rename closes the race window: hook writes that arrive after this
+    # land in a fresh LOG_FILE, not in the batch we're about to POST.
+    pending = LOG_FILE.with_name(f"session.pending.{int(time.time())}.jsonl")
+    try:
+        LOG_FILE.rename(pending)
+    except FileNotFoundError:
+        print("[ai-log] No logs to submit.", file=sys.stderr)
+        sys.exit(0)
 
     entries = []
     leftover_lines: list[bytes] = []
     malformed_lines: list[bytes] = []
-    for pending in pending_files:
-        with open(pending, "rb") as f:
-            for raw_line in f:
-                if not raw_line.strip():
-                    continue
-                try:
-                    line = raw_line.decode("utf-8")
-                    entry = json.loads(line)
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    malformed_lines.append(raw_line)
-                    continue
-                if len(entries) >= BATCH_LIMIT:
-                    leftover_lines.append(raw_line)
-                    continue
-                entries.append(entry)
+    with open(pending, "rb") as f:
+        for raw_line in f:
+            if not raw_line.strip():
+                continue
+            try:
+                line = raw_line.decode("utf-8")
+                entry = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                malformed_lines.append(raw_line)
+                continue
+            if len(entries) >= BATCH_LIMIT:
+                leftover_lines.append(raw_line)
+                continue
+            entries.append(entry)
 
     if not entries:
         # Preserve invalid bytes for manual retry/quarantine; do not decode or drop them.
         _quarantine(malformed_lines)
-        for pending in pending_files:
-            _archive(pending)
-            pending.unlink()
+        _archive(pending)
+        pending.unlink()
         print("[ai-log] No valid entries to submit.", file=sys.stderr)
         sys.exit(0)
 
@@ -182,24 +139,21 @@ def main():
         with urllib.request.urlopen(req, timeout=10) as resp:
             print(f"[ai-log] Submitted {len(entries)} entries → {resp.status}", file=sys.stderr)
     except urllib.error.URLError as e:
-        # Failure: restore every pending file (including leftover) for next push.
-        with file_lock(lock_file_for(LOG_FILE)):
-            _restore_pending(pending_files)
+        # Failure: restore the whole pending (including leftover) for next push.
+        _restore_pending(pending)
         print(f"[ai-log] Submit failed: {e} — logs kept locally.", file=sys.stderr)
         sys.exit(0)  # Don't block push on server error
 
     # Success: archive the submitted batch, then handle any leftover.
-    for pending in pending_files:
-        _archive(pending)
-        pending.unlink()
+    _archive(pending)
+    pending.unlink()
     _quarantine(malformed_lines)
 
     if leftover_lines:
         # More than BATCH_LIMIT entries existed; put the rest back so the
         # next push picks them up.
-        with file_lock(lock_file_for(LOG_FILE)):
-            with open(LOG_FILE, "ab") as f:
-                f.writelines(leftover_lines)
+        with open(LOG_FILE, "ab") as f:
+            f.writelines(leftover_lines)
         print(
             f"[ai-log] {len(leftover_lines)} entries deferred to next push.",
             file=sys.stderr,

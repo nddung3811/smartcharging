@@ -14,10 +14,7 @@ bash scripts/_pyrun.sh scripts/submit_log.py || true
 exit 0
 '@
 
-# Write the hook without a BOM and with LF line endings so Git Bash can execute it.
-$HookBody = $HookBody -replace "`r`n", "`n"
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText((Join-Path (Get-Location) $HookFile), $HookBody, $Utf8NoBom)
+Set-Content -Path $HookFile -Value $HookBody -Encoding UTF8 -NoNewline
 Write-Host "[ai-log] Git pre-push hook installed."
 
 if (-not (Test-Path .ai-log)) { New-Item -ItemType Directory -Path .ai-log | Out-Null }
