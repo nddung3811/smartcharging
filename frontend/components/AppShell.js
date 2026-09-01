@@ -9,6 +9,7 @@ import { NotificationCenter } from "@/components/NotificationCenter";
 import { BrandLogo } from "@/components/BrandLogo";
 import { NavIcon } from "@/components/Icons";
 import { VehicleSwitcher } from "@/components/VehicleSwitcher";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { locationFromPosition, preferLocation } from "@/lib/location";
 import { userRoleLabel } from "@/lib/format";
 
@@ -47,6 +48,7 @@ export function AppShell({ children, operator = false, admin = false }) {
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
   const mapMode = !operatorView && pathname === "/dashboard";
+  const homeMode = !operatorView && pathname === "/dashboard/home";
 
   useEffect(() => {
     setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
@@ -165,7 +167,7 @@ export function AppShell({ children, operator = false, admin = false }) {
   }
 
   return (
-    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}`}>
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}${homeMode ? " home-mode" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar-head">
           <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
@@ -202,8 +204,15 @@ export function AppShell({ children, operator = false, admin = false }) {
 
       <div className="app-main">
         <header className="mobile-header">
-          <Link href={operatorView ? "/operator" : "/dashboard"} className="brand"><BrandLogo className="app-brand-logo" /><span>SmartCharging</span></Link>
-          <div className="mobile-account" ref={accountMenuRef}>
+          <Link href={operatorView ? "/operator" : "/dashboard/home"} className="brand"><BrandLogo className="app-brand-logo" /><span>SmartCharging</span></Link>
+          <div className="mobile-header-actions">
+            {!operatorView && (
+              <Link href="/notifications" className="mobile-notification-button" aria-label={unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : "Thông báo"}>
+                <span aria-hidden="true" />
+                {unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}
+              </Link>
+            )}
+            <div className="mobile-account" ref={accountMenuRef}>
             <button
               ref={accountTriggerRef}
               type="button"
@@ -224,7 +233,7 @@ export function AppShell({ children, operator = false, admin = false }) {
                 <nav aria-label="Tùy chọn tài khoản">
                   <Link href="/profile" onClick={() => setAccountMenuOpen(false)}><NavIcon name="user" /><span>Hồ sơ</span></Link>
                   {operatorView && (
-                    <Link href="/dashboard" onClick={() => setAccountMenuOpen(false)}><NavIcon name="map" /><span>Chuyển sang giao diện cư dân</span></Link>
+                    <Link href="/dashboard/home" onClick={() => setAccountMenuOpen(false)}><NavIcon name="map" /><span>Chuyển sang giao diện cư dân</span></Link>
                   )}
                   {!operatorView && ["operator", "admin"].includes(user.role) && (
                     <Link href="/operator" onClick={() => setAccountMenuOpen(false)}><NavIcon name="dashboard" /><span>Mở trung tâm điều hành</span></Link>
@@ -238,14 +247,23 @@ export function AppShell({ children, operator = false, admin = false }) {
                 </button>
               </div>
             )}
+            </div>
           </div>
         </header>
         <main>{children}</main>
       </div>
 
-      <nav className="mobile-bottom-nav" aria-label="Điều hướng di động">
-        {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} mobile />)}
-      </nav>
+      {operatorView ? (
+        <nav className="mobile-bottom-nav operator-mobile-bottom-nav" aria-label="Điều hướng di động">
+          {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} mobile />)}
+        </nav>
+      ) : (
+        <MobileBottomNav
+          pathname={pathname}
+          assistantOpen={chatOpen}
+          onAssistant={() => setChatOpen((value) => !value)}
+        />
+      )}
 
       {!operatorView && (
         <>

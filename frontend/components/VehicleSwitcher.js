@@ -38,6 +38,11 @@ export function VehicleSwitcher({ enabled }) {
 
   useEffect(() => { load().catch(() => {}); }, [load]);
   useEffect(() => {
+    const refresh = () => load().catch(() => {});
+    window.addEventListener("smartcharging:vehicle-soc-updated", refresh);
+    return () => window.removeEventListener("smartcharging:vehicle-soc-updated", refresh);
+  }, [load]);
+  useEffect(() => {
     if (!enabled) return undefined;
     const timer = setInterval(() => load().catch(() => {}), 5000);
     return () => clearInterval(timer);

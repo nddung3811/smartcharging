@@ -17,6 +17,7 @@ export const api = {
   geocodeAddress: (body) => apiRequest("/geocoding/forward", { method: "POST", body }),
   createVehicle: (body) => apiRequest("/vehicles", { method: "POST", body }),
   updateVehicle: (id, body) => apiRequest(`/vehicles/${id}`, { method: "PATCH", body }),
+  updateVehicleSoc: (id, body) => apiRequest(`/vehicles/${id}/soc`, { method: "PATCH", body }),
   chargingRequests: (params = {}) =>
     apiRequest(`/charging-requests?${queryString(params)}`),
   createChargingRequest: (body, idempotencyKey) =>

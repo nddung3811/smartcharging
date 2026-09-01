@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LoadingBlock } from "@/components/AsyncState";
 import { VehicleCarousel } from "@/components/VehicleCarousel";
 import { api } from "@/lib/api/domain";
-import { formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { vehicleImage } from "@/lib/vehicle-image";
 import { isValidLicensePlate } from "@/lib/license-plate";
 
@@ -24,6 +24,10 @@ export default function VehiclesPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [plateError, setPlateError] = useState("");
+  const [socEditing, setSocEditing] = useState("");
+  const [socValue, setSocValue] = useState("");
+  const [socError, setSocError] = useState("");
+  const [socBusy, setSocBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -112,6 +116,41 @@ export default function VehiclesPage() {
     }
   }
 
+  function startSocUpdate(vehicle) {
+    setSocEditing(vehicle.id);
+    setSocValue(vehicle.current_soc == null ? "" : String(vehicle.current_soc));
+    setSocError("");
+  }
+
+  function cancelSocUpdate() {
+    setSocEditing("");
+    setSocValue("");
+    setSocError("");
+  }
+
+  async function submitSoc(event, vehicleId) {
+    event.preventDefault();
+    const currentSoc = Number(socValue);
+    if (!Number.isFinite(currentSoc) || currentSoc < 0 || currentSoc > 100) {
+      setSocError("Mức pin phải nằm trong khoảng từ 0 đến 100%.");
+      return;
+    }
+    setSocBusy(true);
+    setSocError("");
+    try {
+      const updated = await api.updateVehicleSoc(vehicleId, { current_soc: currentSoc });
+      cancelSocUpdate();
+      await load();
+      window.dispatchEvent(new CustomEvent("smartcharging:vehicle-soc-updated", {
+        detail: { vehicleId: updated.id, currentSoc: updated.current_soc },
+      }));
+    } catch (updateError) {
+      setSocError(updateError.message || "Không thể cập nhật mức pin.");
+    } finally {
+      setSocBusy(false);
+    }
+  }
+
   if (!items || !models) return <LoadingBlock />;
   const carouselItems = editing
     ? models.filter((model) => model.id === form.vehicle_model_id)
@@ -190,7 +229,43 @@ export default function VehiclesPage() {
               >
                 Chỉnh sửa
               </button>
+              <button
+                type="button"
+                className="button button-secondary vehicle-garage-soc"
+                onClick={() => startSocUpdate(vehicle)}
+              >
+                Cập nhật pin
+              </button>
             </div>
+            {socEditing === vehicle.id && (
+              <form className="vehicle-soc-editor" onSubmit={(event) => submitSoc(event, vehicle.id)}>
+                <div>
+                  <label htmlFor={`vehicle-soc-${vehicle.id}`}>Mức pin hiện tại (%)</label>
+                  <p>
+                    Giá trị gần nhất: {formatNumber(vehicle.current_soc, "%")}
+                    {vehicle.soc_observed_at ? ` · ${formatDateTime(vehicle.soc_observed_at)}` : ""}
+                  </p>
+                </div>
+                <input
+                  id={`vehicle-soc-${vehicle.id}`}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={socValue}
+                  onChange={(event) => { setSocValue(event.target.value); setSocError(""); }}
+                  aria-describedby={socError ? `vehicle-soc-error-${vehicle.id}` : undefined}
+                  autoFocus
+                />
+                <small>Chỉ cập nhật mức pin bạn đang quan sát khi xe không trong phiên sạc.</small>
+                {socError && <div id={`vehicle-soc-error-${vehicle.id}`} className="alert alert-error">{socError}</div>}
+                <div className="vehicle-soc-actions">
+                  <button type="button" className="button button-quiet" onClick={cancelSocUpdate}>Hủy</button>
+                  <button type="submit" className="button button-primary" disabled={socBusy}>{socBusy ? "Đang lưu…" : "Xác nhận mức pin"}</button>
+                </div>
+              </form>
+            )}
           </article>
         ))}
       </div>
