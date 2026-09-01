@@ -278,7 +278,19 @@ input:focus, select:focus, textarea:focus, .auth-form input:focus { border-color
 .chat-widget .message-user > div { border-color: #1f7a4d; border-radius: 12px 4px 12px 12px; background: #1f7a4d; color: white; }
 .map-proposal-button { display: block; margin-top: 7px; padding: 8px 10px; border: 1px solid #9dc2ac; border-radius: 8px; background: #eff8f2; color: #17623d; font-size: 11px; font-weight: 600; }
 .chat-widget-composer { display: grid; grid-template-columns: minmax(0,1fr) 42px; gap: 7px; padding: 11px; border-top: 1px solid #e1e7e3; background: white; }
+/* Thêm một cột cho nút micro; trình duyệt không hỗ trợ thì giữ nguyên hai cột. */
+.chat-widget-composer.has-mic { grid-template-columns: minmax(0,1fr) 42px 42px; }
 .chat-widget-composer textarea { resize: none; min-height: 42px; max-height: 100px; padding: 10px 11px; }
+.mic-button { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid #d7dfda; border-radius: 999px; background: white; color: #526159; }
+.mic-button:hover { border-color: #1f7a4d; color: #1f7a4d; }
+.mic-button .nav-svg { width: 19px; height: 19px; }
+.mic-button.is-listening { border-color: #1f7a4d; background: #1f7a4d; color: white; animation: mic-pulse 1.6s ease-in-out infinite; }
+.mic-button.is-working { border-color: #b9cdc0; background: #eef3f0; color: #6b7972; }
+/* Dòng trạng thái chiếm trọn chiều ngang, nằm dưới ô nhập và hai nút. */
+.mic-status { grid-column: 1 / -1; margin: 2px 0 0; padding-left: 4px; color: #68766e; font-size: 11px; line-height: 1.45; }
+.mic-status.is-error { color: #a92f2f; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 5px rgba(31,122,77,.16); } }
+@media (prefers-reduced-motion: reduce) { .mic-button.is-listening { animation: none; } }
 .send-button { background: #1f7a4d; color: white; }
 .send-button:hover { background: #17623d; }
 .chat-widget .approval-card { grid-template-columns: 34px 1fr; padding: 14px; border-color: #e3cf9f; background: #fffaf0; }

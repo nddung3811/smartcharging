@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="gpt-4o-mini", min_length=1)
     openai_temperature: float = Field(default=0, ge=0, le=2)
 
+    # Realtime transcription cho khung chat, hỗ trợ câu trộn Việt-Anh.
+    speech_to_text_model: str = Field(default="gpt-live-transcribe", min_length=1)
+
     database_url: str
 
     mapbox_api_key: SecretStr = Field(validation_alias="MAPBOX_API_KEY")
