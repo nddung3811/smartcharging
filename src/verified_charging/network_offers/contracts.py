@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from src.verified_charging.domain.charging import ConnectorType
 from src.verified_charging.optimization.contracts import (
+    ChargingPriority,
     ChargingSlice,
     OptimizationStatus,
     SessionAssignment,
@@ -89,6 +90,22 @@ class InitialNetworkRequest:
     travel_times: tuple[StationTravelTime, ...]
     per_station_solve_limit_seconds: float
     connector_capabilities: tuple[VehicleConnectorCapability, ...] = ()
+    # Tài xế coi trọng xong sớm hay trả ít tiền. Xem ChargingPriority.
+    priority: ChargingPriority = ChargingPriority.TIME
+    # Giá điện theo từng phút tuyệt đối. Để trống thì bỏ qua mục tiêu chi phí và
+    # giữ đúng hành vi cũ — không có bảng giá thì mọi con số tiền đều là bịa.
+    energy_price_per_kwh_by_minute: tuple[tuple[int, float], ...] = ()
+
+    def price_at(self, minute: int) -> float | None:
+        """Giá điện áp dụng tại một phút; None khi bảng giá không phủ tới."""
+
+        applicable: float | None = None
+        for boundary, price in self.energy_price_per_kwh_by_minute:
+            if boundary <= minute:
+                applicable = price
+            else:
+                break
+        return applicable
 
 
 @dataclass(frozen=True, slots=True)

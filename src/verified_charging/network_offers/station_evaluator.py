@@ -24,6 +24,7 @@ from src.verified_charging.optimization.contracts import (
     NORMALIZATION_DECIMALS,
     POWER_TOLERANCE_KW,
     CandidateRequest,
+    ChargingPriority,
     ChargingSlice,
     OptimizationStatus,
     SessionAssignment,
@@ -218,7 +219,15 @@ def _evaluate_single_capability(
         if eligible.state != state_before:
             raise RuntimeError("hypothetical station evaluation mutated runtime state")
         return result
-    if _clock is None and _backend is None and not view.protected_sessions:
+    # Đường tắt cho trạm trống dựng thẳng lịch sớm nhất mà không chạy bộ giải.
+    # Nhanh và đúng khi tài xế muốn xong sớm, nhưng "sớm nhất" chính là điều
+    # cần tránh khi họ muốn rẻ nhất, nên ưu tiên chi phí phải đi qua bộ giải.
+    if (
+        _clock is None
+        and _backend is None
+        and not view.protected_sessions
+        and request.priority is not ChargingPriority.COST
+    ):
         result = _evaluate_empty_station_earliest(view, candidate, eligible, request)
         if eligible.state != state_before:
             raise RuntimeError("hypothetical station evaluation mutated runtime state")
@@ -596,6 +605,12 @@ def _solve(
     progress.candidate_served = candidate_served
     progress.candidate_proven_unserved = not candidate_served
 
+    if candidate_served and request.priority is ChargingPriority.COST:
+        # Ưu tiên chi phí: chốt mức tiền thấp nhất trước, rồi mới tối ưu thời
+        # gian trong phạm vi còn lại. Hạn hoàn thành vẫn là ràng buộc cứng nên
+        # xe không thể bị đẩy quá thời điểm tài xế cần dùng.
+        constraints = _freeze_cheapest(model, request, constraints, budget, backend)
+
     if candidate_served:
         candidate_completion = _completion_expression(model, {model.candidate.request_id})
         stage_two = _run(cp.Minimize(candidate_completion), constraints, budget, backend)
@@ -628,6 +643,11 @@ def _solve(
     constraints.append(activity_churn == round(float(stage_five.value or 0.0)))
     progress.proof = OfferProofStage.ACTIVITY_CHURN
     progress.snapshot = _candidate_snapshot(model)
+
+    # Mọi mục tiêu thời gian và ổn định đã cố định. Trong số các cách phân bổ
+    # công suất cho ra đúng kết quả đó, chọn cách rẻ nhất — tài xế không đánh
+    # đổi gì mà vẫn trả ít hơn.
+    constraints = _freeze_cheapest(model, request, constraints, budget, backend)
 
     for key in sorted(model.assignment):
         problem = _run(cp.Maximize(model.assignment[key]), constraints, budget, backend)
@@ -972,6 +992,70 @@ def _assignment_churn_expression(model: _Model) -> cp.Expression:
         variable = model.assignment.get((session.request_id, reference.get(session.request_id) or ""))
         terms.append(cp.Constant(1.0) if variable is None else 1 - variable)
     return cp.sum(terms) if terms else cp.Constant(0.0)
+
+
+def _energy_cost_expression(model: _Model, request: InitialNetworkRequest) -> cp.Expression | None:
+    """Tổng tiền điện của một phương án, tính theo từng đoạn thời gian.
+
+    Trả ``None`` khi bảng giá không phủ hết các đoạn: thà bỏ mục tiêu chi phí
+    còn hơn tối ưu theo bảng giá vá víu rồi báo cho tài xế một con số sai.
+    """
+
+    terms: list[cp.Expression] = []
+    for (_request_id, _charger_id, index), variable in model.power.items():
+        segment = model.view.canonical_segments[index]
+        price = _average_price(request, segment)
+        if price is None:
+            return None
+        terms.append(variable * (segment.duration_minutes / 60.0) * price)
+    return cp.sum(terms) if terms else None
+
+
+def _average_price(request: InitialNetworkRequest, segment: CanonicalSegment) -> float | None:
+    """Giá điện bình quân theo thời lượng của một đoạn.
+
+    Lưới thời gian ở đây do runtime dựng và không biết gì về biểu giá, nên một
+    đoạn có thể vắt qua mốc đổi giá. Lấy giá tại điểm bắt đầu sẽ tính sai phần
+    còn lại của đoạn. Công suất là một biến duy nhất và không đổi trong suốt
+    đoạn, nên điện năng phân bố đều theo thời gian và giá bình quân theo thời
+    lượng cho ra đúng số tiền, không phải xấp xỉ.
+    """
+
+    if segment.duration_minutes <= 0:
+        return None
+    total = 0.0
+    for minute in range(segment.start_minute, segment.end_minute):
+        price = request.price_at(minute)
+        if price is None:
+            return None
+        total += price
+    return total / segment.duration_minutes
+
+
+def _freeze_cheapest(
+    model: _Model,
+    request: InitialNetworkRequest,
+    constraints: list[cp.Constraint],
+    budget: float,
+    backend: _Backend,
+) -> list[cp.Constraint]:
+    """Chốt mức tiền thấp nhất còn đạt được, rồi khoá lại.
+
+    Phải chạy TRƯỚC các bước chuẩn hoá ở cuối: những bước đó dồn công suất vào
+    các đoạn sớm nhất để có kết quả tất định, nên nếu chạy trước thì thiên hướng
+    sạc-càng-sớm-càng-tốt đã cố định và không còn chỗ để rẻ hơn.
+
+    Giải không tối ưu thì trả nguyên ràng buộc cũ: một tầng phụ không được phép
+    làm hỏng lời chào vốn đã chứng minh được.
+    """
+
+    cost = _energy_cost_expression(model, request)
+    if cost is None:
+        return constraints
+    problem = _run(cp.Minimize(cost), constraints, budget, backend)
+    if problem.status != cp.OPTIMAL:
+        return constraints
+    return [*constraints, _within_tolerance(cost, float(problem.value or 0.0))]
 
 
 def _activity_churn_expression(model: _Model) -> cp.Expression:
