@@ -23,18 +23,28 @@ flowchart LR
 
 ## Run the synthetic demo
 
+Use Python 3.10 or later from the repository root. The demo uses the standard library and synthetic station data.
+
 ~~~bash
-python demo.py
-python -m unittest test_demo -v
+python scenario.py
+python -m unittest discover -v
 ~~~
 
-The demo starts with structured intent and uses synthetic stations to illustrate offer verification and explicit confirmation. It uses the Python standard library. The team application integrates LangGraph, a routing service and HiGHS.
+The scenario parses an explicit Vietnamese deadline, filters offers by connector and finish time, ranks by estimated price, and places a short-lived hold. The output shows acceptance succeeding with current station data and being rejected if the chosen station becomes unavailable or the hold expires. Price estimates cover energy only.
+
+| Demo module | P-036 development milestone |
+| --- | --- |
+| `deadline.py` | Structured Vietnamese deadline parsing (`47d916e`) |
+| `demo.py` | Station feasibility and cost-aware ranking (`9c2f60b`, `570f721`) |
+| `reservation.py` | Driver approval and hold revalidation (`bc94086`, `8184586`) |
+| `scenario.py` | Driver journey from request through confirmation (`ddeb4d6`, `ac1371b`) |
+
+The portfolio demo uses structured input and simulates holds in memory. The team application integrates LangGraph, a routing service, HiGHS and durable reservations.
 
 ## Engineering and evaluation
 
 - FastAPI and a Next.js interface, with PostgreSQL for application data and SSE for streaming replies.
 - The archived read-only evaluation recorded 12 correct tool-routing decisions across four multi-turn scenarios. It ran once and covered read-only requests.
-- The MVP uses simulated stations and charging sessions. A small reproducibility demo should use synthetic station data, stubs for external services and an independent test workflow.
 
 ## Contributions and timeline
 
