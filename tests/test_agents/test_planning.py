@@ -355,6 +355,47 @@ def test_non_tool_decisions_finalize_without_policy() -> None:
     assert planner_route(state) == "finalize"  # type: ignore[arg-type]
 
 
+def test_new_turn_direct_response_clears_stale_map_presentation() -> None:
+    station_id = uuid.uuid4()
+
+    result = agent_finalize_node(
+        {
+            "agent_decision": {
+                "kind": "final_answer",
+                "arguments": {},
+                "message": "Pin xe điện thường bền hơn khi tránh để cạn kéo dài.",
+            },
+            "agent_is_new_turn": True,
+            "map_station_ids": [str(station_id)],
+            "map_station_focus_id": str(station_id),
+            "map_presentation": "station",
+        }  # type: ignore[arg-type]
+    )
+
+    assert result["map_station_ids"] == []
+    assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] is None
+
+
+def test_same_turn_finalize_preserves_current_capability_map_presentation() -> None:
+    trusted_message = AIMessage(content="Mình đã mở trạm trên bản đồ.")
+
+    result = agent_finalize_node(
+        {
+            "messages": [trusted_message],
+            "agent_decision": {
+                "kind": "final_answer",
+                "arguments": {},
+                "message": trusted_message.content,
+            },
+            "agent_is_new_turn": False,
+        }  # type: ignore[arg-type]
+    )
+
+    assert "map_station_ids" not in result
+    assert "map_presentation" not in result
+
+
 def test_out_of_scope_uses_fixed_response_instead_of_model_content() -> None:
     result = agent_finalize_node(
         {
@@ -407,6 +448,24 @@ def test_policy_error_is_structured_for_unsupported_arguments() -> None:
         "tool_name": "find_nearby_stations",
         "arguments": ["station_query"],
     }
+
+
+def test_new_turn_policy_error_clears_stale_map_presentation() -> None:
+    station_id = uuid.uuid4()
+
+    result = agent_policy_error_node(
+        {
+            "agent_is_new_turn": True,
+            "agent_policy_error": {"code": "invalid_tool_proposal"},
+            "map_station_ids": [str(station_id)],
+            "map_station_focus_id": str(station_id),
+            "map_presentation": "directions",
+        }  # type: ignore[arg-type]
+    )
+
+    assert result["map_station_ids"] == []
+    assert result["map_station_focus_id"] is None
+    assert result["map_presentation"] is None
 
 
 @pytest.mark.asyncio

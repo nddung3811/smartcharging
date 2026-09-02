@@ -222,16 +222,18 @@ export default function VehiclesPage() {
                   <span>SoC <strong>{formatNumber(vehicle.current_soc, "%")}</strong></span>
                 </div>
               </div>
+            </div>
+            <div className="vehicle-garage-actions">
               <button
                 type="button"
-                className="button button-secondary vehicle-garage-edit"
+                className="button button-secondary button-compact vehicle-garage-edit"
                 onClick={() => edit(vehicle)}
               >
                 Chỉnh sửa
               </button>
               <button
                 type="button"
-                className="button button-secondary vehicle-garage-soc"
+                className="button button-secondary button-compact vehicle-garage-soc"
                 onClick={() => startSocUpdate(vehicle)}
               >
                 Cập nhật pin

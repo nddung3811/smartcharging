@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from langchain_core.messages import HumanMessage
 
-from src.agents.dialogue import clarification_update
+from src.agents.dialogue import clarification_update, public_missing_fields
 from src.agents.nodes import charging_request, station_assistance
 from src.agents.tools.station import (
     _rank_nearby_station_items,
@@ -83,6 +83,41 @@ def test_clarification_counts_failed_answers_not_initial_question() -> None:
         "Mục tiêu?",
     )
     assert failed["clarification_attempts"]["target_soc"] == 1
+
+
+def test_public_missing_fields_is_gated_and_whitelisted_in_frame_order() -> None:
+    assert public_missing_fields(
+        {
+            "next_action": "wait_for_user",
+            "dialogue_frame": {
+                "awaiting": "charging_fields",
+                "expected_fields": [
+                    "target_soc",
+                    "station_query",
+                    "vehicle_id",
+                    "current_soc",
+                ],
+            }
+        }
+    ) == ["target_soc", "vehicle_id", "current_soc"]
+    assert public_missing_fields(
+        {
+            "next_action": "end",
+            "dialogue_frame": {
+                "awaiting": "charging_fields",
+                "expected_fields": ["target_soc", "vehicle_id"],
+            },
+        }
+    ) == []
+    assert public_missing_fields(
+        {
+            "next_action": "wait_for_user",
+            "dialogue_frame": {
+                "awaiting": "station_selection",
+                "expected_fields": ["vehicle_id"],
+            }
+        }
+    ) == []
 
 
 def test_station_matching_removes_domain_stop_words_and_tolerates_typo() -> None:

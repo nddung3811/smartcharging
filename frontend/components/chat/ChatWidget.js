@@ -11,7 +11,9 @@ import { api } from "@/lib/api/domain";
 import { chargingRequestFormEnabled } from "@/lib/feature-flags";
 import { formatDateTime } from "@/lib/format";
 import { NavIcon } from "@/components/Icons";
+import { MissingInfoCard } from "@/components/chat/MissingInfoCard";
 import { RichMessage } from "@/components/chat/RichMessage";
+import { getChatMapActionLabel } from "@/lib/chat-map";
 
 const suggestions = [
   "Tìm trạm sạc trong bán kính 2km",
@@ -160,6 +162,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
     onPartial: setInput,
     onResult: sendVoiceTranscript,
     paused: chat.isStreaming || !open,
+    active: open,
   });
 
   function submit(event) {
@@ -243,11 +246,14 @@ export function ChatWidget({ open, conversationId, onClose }) {
         </aside>
       )}
 
-      {chargingRequestFormEnabled && <div className="chat-plan-action-bar"><button ref={requestFormTriggerRef} type="button" onClick={() => setRequestFormOpen(true)}><NavIcon name="bolt" /><span><strong>Lập kế hoạch sạc</strong><small>Nhập nhanh xe, mức pin và thời gian</small></span><NavIcon name="chevron-right" /></button></div>}
+      {chargingRequestFormEnabled && <div className="chat-plan-action-bar"><button ref={requestFormTriggerRef} type="button" onClick={() => setRequestFormOpen(true)}><NavIcon name="calendar" /><span><strong>Lập kế hoạch sạc</strong><small>Nhập nhanh xe, mức pin và thời gian</small></span><NavIcon name="chevron-right" /></button></div>}
 
       <div className="chat-widget-messages">
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
-        {chat.messages.map((message) => <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span>{message.content ? <RichMessage content={message.content} /> : <span className="typing"><i /><i /><i /></span>}{message.stationIds?.length > 0 && message.mapPresentation === "recommendations" && !message.chargingScheduleId && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [], message.mapPresentation)}>Xem trên bản đồ</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>)}
+        {chat.messages.map((message) => {
+          const mapActionLabel = getChatMapActionLabel(message);
+          return <article key={message.id} className={`message message-${message.role} ${message.status || ""}`}><span className="message-role">{message.role === "user" ? "Bạn" : "SmartCharging"}</span>{message.missingFields?.length > 0 ? <MissingInfoCard leadingText={message.content} fields={message.missingFields} /> : message.content ? <RichMessage content={message.content} /> : <span className="typing"><i /><i /><i /></span>}{mapActionLabel && <button className="map-proposal-button" type="button" onClick={() => highlightStations(message.stationIds, message.stationFocusId, true, message.verifiedOffers || [], message.mapPresentation)}>{mapActionLabel}</button>}{message.status === "failed" && <small className="message-error">Phản hồi chưa hoàn tất</small>}</article>;
+        })}
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
         {chat.streamError && <div className="alert alert-error">{chat.streamError}</div>}

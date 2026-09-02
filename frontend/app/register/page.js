@@ -75,7 +75,7 @@ export default function RegisterPage() {
           <PasswordField className="login-field" label="Nhập lại mật khẩu" leadingIconSrc="/mobile-login/icon-lock.svg" visibilityIconSrc="/mobile-login/icon-eye.svg" minLength="8" value={form.confirm_password} onChange={(event) => setForm({ ...form, confirm_password: event.target.value })} autoComplete="new-password" placeholder="Nhập lại mật khẩu" required />
           <button className="button button-primary button-full" disabled={busy}>{busy ? "Đang tạo…" : "Đăng ký →"}</button>
           <div className="login-divider"><span>HOẶC</span></div>
-          <p className="form-note login-register-note">Đã có tài khoản? <Link href="/login" className="text-link">Đăng nhập <span className="login-mobile-only" aria-hidden="true">›</span></Link></p>
+          <p className="form-note login-register-note">Đã có tài khoản? <Link href="/login" className="text-link">Đăng nhập</Link></p>
           <p className="form-note login-security-note register-security-note"><Image src="/mobile-login/icon-shield.svg" width={24} height={24} alt="" aria-hidden="true" /><span>Thông tin của bạn được bảo mật và chỉ sử dụng cho mục đích tạo tài khoản.</span></p>
         </form>
       </section>

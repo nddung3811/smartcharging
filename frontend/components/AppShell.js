@@ -10,10 +10,12 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { NavIcon } from "@/components/Icons";
 import { VehicleSwitcher } from "@/components/VehicleSwitcher";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { MobileNotificationPanel } from "@/components/MobileNotificationPanel";
 import { locationFromPosition, preferLocation } from "@/lib/location";
 import { userRoleLabel } from "@/lib/format";
 
 const residentNav = [
+  { href: "/dashboard/home", label: "Trang chủ", icon: "home" },
   { href: "/dashboard", label: "Bản đồ", icon: "map" },
   { href: "/dashboard/vehicles", label: "Xe", icon: "car" },
   { href: "/dashboard/charging", label: "Sạc", icon: "bolt" },
@@ -33,6 +35,11 @@ const adminNav = [
   { href: "/admin/audit-logs", label: "Nhật ký", icon: "list" },
 ];
 
+const CHAT_FAB_POSITION_KEY = "smartcharging:chat-fab-position";
+const MOBILE_BREAKPOINT = "(max-width: 860px)";
+const CHAT_FAB_EDGE_GAP = 15;
+const CHAT_FAB_DRAG_THRESHOLD = 6;
+
 export function AppShell({ children, operator = false, admin = false }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -42,8 +49,16 @@ export function AppShell({ children, operator = false, admin = false }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [notificationPanelOpen, setNotificationPanelOpen] = useState(false);
+  const [notificationPanelCollapsing, setNotificationPanelCollapsing] = useState(false);
   const accountMenuRef = useRef(null);
   const accountTriggerRef = useRef(null);
+  const notificationCloseTimerRef = useRef(null);
+  const chatFabRef = useRef(null);
+  const chatFabDragRef = useRef(null);
+  const [chatFabPosition, setChatFabPosition] = useState(null);
+  const [mobileHeaderHeight, setMobileHeaderHeight] = useState(0);
+  const [mobileBottomNavHeight, setMobileBottomNavHeight] = useState(0);
   const operatorView = operator === true || (
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
@@ -54,6 +69,132 @@ export function AppShell({ children, operator = false, admin = false }) {
   useEffect(() => {
     setSidebarCollapsed(localStorage.getItem("smartcharging:sidebar-collapsed") === "1");
   }, []);
+
+  useEffect(() => {
+    const header = document.querySelector(".mobile-header");
+    const bottomNav = document.querySelector(".mobile-bottom-nav");
+    if (!header && !bottomNav) return undefined;
+    const updateDimensions = () => {
+      if (header) setMobileHeaderHeight(header.getBoundingClientRect().bottom);
+      if (bottomNav) setMobileBottomNavHeight(window.innerHeight - bottomNav.getBoundingClientRect().top);
+    };
+    if (typeof ResizeObserver === "undefined") {
+      updateDimensions();
+      return undefined;
+    }
+    const observer = new ResizeObserver(updateDimensions);
+    updateDimensions();
+    if (header) observer.observe(header);
+    if (bottomNav) observer.observe(bottomNav);
+    return () => observer.disconnect();
+  }, [operatorView, user?.id]);
+
+  const constrainChatFabPosition = useCallback((left, top) => {
+    const fab = chatFabRef.current;
+    if (!fab) return { left, top };
+    const width = fab.offsetWidth;
+    const height = fab.offsetHeight;
+    const headerBottom = document.querySelector(".mobile-header")?.getBoundingClientRect().bottom || 0;
+    const navTop = document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect().top || window.innerHeight;
+    const minTop = headerBottom + CHAT_FAB_EDGE_GAP;
+    const maxTop = navTop - height - CHAT_FAB_EDGE_GAP;
+    const position = {
+      left: Math.min(Math.max(left, CHAT_FAB_EDGE_GAP), window.innerWidth - width - CHAT_FAB_EDGE_GAP),
+      top: Math.min(Math.max(top, minTop), maxTop),
+    };
+    const vehicleTrigger = document.querySelector(".selected-vehicle-chip");
+    if (vehicleTrigger) {
+      const triggerRect = vehicleTrigger.getBoundingClientRect();
+      const overlapsHorizontally = position.left < triggerRect.right && position.left + width > triggerRect.left;
+      const overlapsVertically = position.top < triggerRect.bottom && position.top + height > triggerRect.top;
+      if (overlapsHorizontally && overlapsVertically) {
+        position.top = Math.min(Math.max(triggerRect.bottom + CHAT_FAB_EDGE_GAP, minTop), maxTop);
+      }
+    }
+    return position;
+  }, []);
+
+  useEffect(() => {
+    if (operatorView) return undefined;
+    const media = window.matchMedia(MOBILE_BREAKPOINT);
+    const placeFab = () => {
+      if (!media.matches || !chatFabRef.current) {
+        setChatFabPosition(null);
+        return;
+      }
+      let stored = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(CHAT_FAB_POSITION_KEY) || "null");
+      } catch {
+        localStorage.removeItem(CHAT_FAB_POSITION_KEY);
+      }
+      const defaultLeft = window.innerWidth - chatFabRef.current.offsetWidth - CHAT_FAB_EDGE_GAP;
+      const defaultTop = (document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect().top || window.innerHeight)
+        - chatFabRef.current.offsetHeight - CHAT_FAB_EDGE_GAP;
+      setChatFabPosition(constrainChatFabPosition(
+        Number.isFinite(stored?.left) ? stored.left : defaultLeft,
+        Number.isFinite(stored?.top) ? stored.top : defaultTop,
+      ));
+    };
+    placeFab();
+    media.addEventListener("change", placeFab);
+    window.addEventListener("resize", placeFab);
+    return () => {
+      media.removeEventListener("change", placeFab);
+      window.removeEventListener("resize", placeFab);
+    };
+  }, [constrainChatFabPosition, operatorView]);
+
+  const toggleChat = useCallback(() => {
+    if (chatOpen) {
+      localStorage.removeItem("smartcharging:agent-stations");
+      window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: { stationIds: [], focusId: null } }));
+    }
+    setChatOpen((value) => !value);
+  }, [chatOpen]);
+
+  const handleChatFabPointerDown = useCallback((event) => {
+    if (!window.matchMedia(MOBILE_BREAKPOINT).matches || !chatFabRef.current) return;
+    const rect = chatFabRef.current.getBoundingClientRect();
+    chatFabDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      left: rect.left,
+      top: rect.top,
+      dragged: false,
+    };
+    chatFabRef.current.setPointerCapture(event.pointerId);
+  }, []);
+
+  const handleChatFabPointerMove = useCallback((event) => {
+    const drag = chatFabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (Math.hypot(deltaX, deltaY) >= CHAT_FAB_DRAG_THRESHOLD) drag.dragged = true;
+    if (drag.dragged) setChatFabPosition(constrainChatFabPosition(drag.left + deltaX, drag.top + deltaY));
+  }, [constrainChatFabPosition]);
+
+  const handleChatFabPointerUp = useCallback((event) => {
+    const drag = chatFabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    chatFabRef.current?.releasePointerCapture(event.pointerId);
+    chatFabDragRef.current = null;
+    if (!drag.dragged) {
+      toggleChat();
+      return;
+    }
+    const rect = chatFabRef.current.getBoundingClientRect();
+    const snapped = constrainChatFabPosition(
+      rect.left + rect.width / 2 < window.innerWidth / 2
+        ? CHAT_FAB_EDGE_GAP
+        : window.innerWidth - rect.width - CHAT_FAB_EDGE_GAP,
+      rect.top,
+    );
+    setChatFabPosition(snapped);
+    localStorage.setItem(CHAT_FAB_POSITION_KEY, JSON.stringify(snapped));
+  }, [constrainChatFabPosition, toggleChat]);
 
   useEffect(() => {
     if (!accountMenuOpen) return undefined;
@@ -87,6 +228,42 @@ export function AppShell({ children, operator = false, admin = false }) {
     setChatConversationId(conversationId);
     setChatOpen(true);
   }, []);
+
+  const closeNotificationPanel = useCallback(() => {
+    if (!notificationPanelOpen || notificationPanelCollapsing) return;
+    setNotificationPanelCollapsing(true);
+    notificationCloseTimerRef.current = setTimeout(() => {
+      setNotificationPanelOpen(false);
+      setNotificationPanelCollapsing(false);
+      notificationCloseTimerRef.current = null;
+    }, 300);
+  }, [notificationPanelCollapsing, notificationPanelOpen]);
+
+  const openNotificationPanel = useCallback(() => {
+    if (notificationCloseTimerRef.current) clearTimeout(notificationCloseTimerRef.current);
+    setAccountMenuOpen(false);
+    setChatOpen(false);
+    setNotificationPanelCollapsing(false);
+    setNotificationPanelOpen(true);
+  }, []);
+
+  useEffect(() => () => {
+    if (notificationCloseTimerRef.current) clearTimeout(notificationCloseTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!notificationPanelOpen) return undefined;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") closeNotificationPanel();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [closeNotificationPanel, notificationPanelOpen]);
 
   useEffect(() => {
     if (operatorView) return undefined;
@@ -168,7 +345,13 @@ export function AppShell({ children, operator = false, admin = false }) {
   }
 
   return (
-    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}${homeMode ? " home-mode" : ""}${chargingMode ? " charging-mode" : ""}`}>
+    <div
+      className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}${mapMode ? " map-mode" : ""}${homeMode ? " home-mode" : ""}${chargingMode ? " charging-mode" : ""}`}
+      style={{
+        ...(mobileHeaderHeight ? { "--mobile-header-height": `${mobileHeaderHeight}px` } : {}),
+        ...(mobileBottomNavHeight ? { "--mobile-bottom-nav-height": `${mobileBottomNavHeight}px` } : {}),
+      }}
+    >
       <aside className="sidebar">
         <div className="sidebar-head">
           <Link href={operatorView ? "/operator" : "/dashboard"} className="brand brand-sidebar">
@@ -208,10 +391,17 @@ export function AppShell({ children, operator = false, admin = false }) {
           <Link href={operatorView ? "/operator" : "/dashboard/home"} className="brand"><BrandLogo className="app-brand-logo" /><span>SmartCharging</span></Link>
           <div className="mobile-header-actions">
             {!operatorView && (
-              <Link href="/notifications" className="mobile-notification-button" aria-label={unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : "Thông báo"}>
+              <button
+                type="button"
+                className={`mobile-notification-button${notificationPanelOpen && !notificationPanelCollapsing ? " active" : ""}`}
+                aria-label={`${notificationPanelOpen ? "Đóng" : "Mở"} thông báo${unreadCount > 0 ? `, ${unreadCount} chưa đọc` : ""}`}
+                aria-expanded={notificationPanelOpen}
+                aria-controls="mobile-notification-panel"
+                onClick={notificationPanelOpen ? closeNotificationPanel : openNotificationPanel}
+              >
                 <span aria-hidden="true" />
                 {unreadCount > 0 && <i>{unreadCount > 9 ? "9+" : unreadCount}</i>}
-              </Link>
+              </button>
             )}
             <div className="mobile-account" ref={accountMenuRef}>
             <button
@@ -259,25 +449,36 @@ export function AppShell({ children, operator = false, admin = false }) {
           {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} mobile />)}
         </nav>
       ) : (
-        <MobileBottomNav
-          pathname={pathname}
-          assistantOpen={chatOpen}
-          onAssistant={() => setChatOpen((value) => !value)}
-        />
+        <MobileBottomNav pathname={pathname} />
       )}
 
       {!operatorView && (
         <>
+          {notificationPanelOpen && <MobileNotificationPanel
+            collapsing={notificationPanelCollapsing}
+            onOpenChat={(conversationId) => {
+              closeNotificationPanel();
+              openChat(conversationId);
+            }}
+          />}
           <VehicleSwitcher enabled={Boolean(user?.id)} />
-          <button type="button" className={`chat-fab${chatOpen ? " is-open" : ""}`} onClick={() => {
-            if (chatOpen) {
-              localStorage.removeItem("smartcharging:agent-stations");
-              window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", { detail: { stationIds: [], focusId: null } }));
-            }
-            setChatOpen((value) => !value);
-          }} aria-label={chatOpen ? "Thu nhỏ trợ lý" : "Mở trợ lý sạc"}>
-            <NavIcon name={chatOpen ? "close" : "chat"} />
-          </button>
+          {!chatOpen && !notificationPanelOpen && <button
+            ref={chatFabRef}
+            type="button"
+            className="chat-fab"
+            style={chatFabPosition ? { left: `${chatFabPosition.left}px`, top: `${chatFabPosition.top}px` } : undefined}
+            onPointerDown={handleChatFabPointerDown}
+            onPointerMove={handleChatFabPointerMove}
+            onPointerUp={handleChatFabPointerUp}
+            onPointerCancel={() => { chatFabDragRef.current = null; }}
+            onClick={(event) => {
+              event.preventDefault();
+              if (event.detail === 0 || !window.matchMedia(MOBILE_BREAKPOINT).matches) toggleChat();
+            }}
+            aria-label="Mở trợ lý sạc"
+          >
+            <NavIcon name="chat" />
+          </button>}
           <ChatWidget open={chatOpen} conversationId={chatConversationId} onClose={() => setChatOpen(false)} />
           <NotificationCenter onUnreadChange={setUnreadCount} onOpenChat={openChat} />
         </>

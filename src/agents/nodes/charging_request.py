@@ -9,7 +9,7 @@ from typing import Any, Optional
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from src.agents.dialogue import clarification_update
+from src.agents.dialogue import PUBLIC_CHARGING_FIELDS, clarification_update
 from src.agents.formatting import display_number as _display_number
 from src.agents.formatting import vehicle_label as _vehicle_label
 from src.agents.nodes._shared import (
@@ -379,6 +379,17 @@ async def ask_missing_information_node(state: AgentState, config: Optional[Runna
             }
         if state.get("clarification_exhausted"):
             clarification = clarification_update(state, missing, "")
+            return {
+                "messages": [AIMessage(content=clarification.pop("message"))],
+                "next_action": "wait_for_user",
+                **clarification,
+            }
+        if set(missing) & PUBLIC_CHARGING_FIELDS:
+            clarification = clarification_update(
+                state,
+                missing,
+                "Bạn vui lòng cung cấp thêm thông tin sau để mình tiếp tục:",
+            )
             return {
                 "messages": [AIMessage(content=clarification.pop("message"))],
                 "next_action": "wait_for_user",

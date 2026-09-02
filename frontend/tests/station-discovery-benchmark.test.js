@@ -40,7 +40,7 @@ function measure(stations, options) {
 }
 
 describe("M13A station discovery frontend benchmark", () => {
-  it("keeps viewport payloads bounded while delegating visual density to Mapbox clustering", () => {
+  it("keeps viewport payloads bounded while using individual station icons", () => {
     const heapBefore = process.memoryUsage().heapUsed;
     const results = Object.fromEntries(SIZES.map((size) => {
       const stations = fixture(size);
@@ -55,15 +55,14 @@ describe("M13A station discovery frontend benchmark", () => {
     }));
     const source = fs.readFileSync(path.resolve(process.cwd(), "components/MapPicker.js"), "utf8");
     const report = {
-      benchmark_version: "m13a-frontend-clustered-layers-v2",
+      benchmark_version: "m13a-frontend-icon-markers-v1",
       runtime: "vitest/jsdom; production build is validated separately",
       iterations: ITERATIONS,
       heap_before_bytes: heapBefore,
       heap_after_bytes: process.memoryUsage().heapUsed,
       dom_marker_construction_sites: source.match(/new mapboxgl\.Marker/g)?.length || 0,
-      clustered_source_layers: source.includes("cluster: true")
-        && source.includes("resident-station-clusters")
-        && !source.includes("mapbox-station-marker"),
+      individual_icon_markers: source.includes("mapbox-station-marker")
+        && !source.includes("cluster: true"),
       results,
     };
     const output = process.env.P036_BENCHMARK_OUTPUT;
@@ -74,8 +73,8 @@ describe("M13A station discovery frontend benchmark", () => {
 
     expect(results["5850"].create.feature_count).toBe(5_850);
     expect(results["19181"].update.feature_count).toBe(19_181);
-    expect(report.clustered_source_layers).toBe(true);
-    expect(report.dom_marker_construction_sites).toBe(2);
+    expect(report.individual_icon_markers).toBe(true);
+    expect(report.dom_marker_construction_sites).toBe(3);
     expect(results["19181"].initial_viewport_payload_bytes)
       .toBeLessThan(Buffer.byteLength(JSON.stringify(fixture(19_181))));
   });

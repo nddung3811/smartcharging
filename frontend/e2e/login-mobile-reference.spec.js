@@ -26,7 +26,7 @@ for (const width of mobileWidths) {
     await expect(submit).toBeVisible();
     await expect(page.locator(".login-security-note")).toBeVisible();
     await expect(page.locator(".password-visibility .login-visibility-icon")).toBeVisible();
-    await expect(page.locator(".login-mobile-only")).toBeVisible();
+    await expect(page.locator(".login-mobile-only")).toHaveCount(0);
 
     const [backBox, emailBox, passwordBox, submitBox, panelBox] = await Promise.all([
       backButton.boundingBox(),
@@ -82,7 +82,7 @@ test("Login desktop presentation remains two-column", async ({ page }) => {
   )).toBe(true);
   await expect(page.locator(".login-visibility-icon")).toBeHidden();
   await expect(page.locator(".password-visibility .nav-svg")).toBeVisible();
-  await expect(page.locator(".login-mobile-only")).toBeHidden();
+  await expect(page.locator(".login-mobile-only")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Đăng nhập" })).toHaveCSS("background-image", "none");
   const columns = await page.locator(".login-panel").evaluate((panel) =>
     getComputedStyle(panel).gridTemplateColumns.split(" ").length,

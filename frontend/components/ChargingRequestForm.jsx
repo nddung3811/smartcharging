@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { api } from "@/lib/api/domain";
@@ -13,6 +13,41 @@ function defaultDeadline() {
   value.setMinutes(Math.ceil(value.getMinutes() / 5) * 5, 0, 0);
   const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
+}
+
+function defaultTargetSoc(currentSoc) {
+  return Number(currentSoc) >= 80 ? "100" : "80";
+}
+
+function deadlineParts(deadline) {
+  const [date = "", time = "00:00"] = deadline.split("T");
+  const [hourText = "0", minute = "00"] = time.split(":");
+  const hour24 = Number(hourText);
+  return { date, hour: String(hour24 % 12 || 12), minute, period: hour24 >= 12 ? "PM" : "AM" };
+}
+
+function updateDeadlineValue(deadline, field, value) {
+  const parts = { ...deadlineParts(deadline), [field]: value };
+  let hour = Number(parts.hour) % 12;
+  if (parts.period === "PM") hour += 12;
+  return `${parts.date}T${String(hour).padStart(2, "0")}:${parts.minute}`;
+}
+
+function deadlineFromInputs(deadline, hourInput, minuteInput, period) {
+  const date = deadlineParts(deadline).date;
+  const hour12 = Number(hourInput);
+  const minute = Number(minuteInput);
+  if (!date || !Number.isInteger(hour12) || hour12 < 1 || hour12 > 12) return null;
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+  let hour = hour12 % 12;
+  if (period === "PM") hour += 12;
+  return `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function boundedTimeInput(value, max) {
+  const digits = value.replace(/\D/g, "").slice(0, 2);
+  if (!digits) return "";
+  return String(Math.min(Number(digits), max)).padStart(digits.length, "0");
 }
 
 function browserLocation() {
@@ -42,6 +77,7 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
     deadline: defaultDeadline(),
     address: "",
   });
+  const [deadlineTime, setDeadlineTime] = useState(() => deadlineParts(defaultDeadline()));
   const [location, setLocation] = useState(null);
   const [addressCandidate, setAddressCandidate] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -74,6 +110,7 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
           ...current,
           vehicleId: selected.id,
           currentSoc: String(selected.current_soc ?? ""),
+          targetSoc: defaultTargetSoc(selected.current_soc),
         }));
       }
     } else {
@@ -164,6 +201,7 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
     () => vehicles.find((item) => item.id === form.vehicleId) || null,
     [form.vehicleId, vehicles],
   );
+  const selectedDeadline = deadlineParts(form.deadline);
 
   function updateVehicle(vehicleId) {
     const selected = vehicles.find((item) => item.id === vehicleId);
@@ -171,6 +209,15 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
       ...current,
       vehicleId,
       currentSoc: String(selected?.current_soc ?? ""),
+      targetSoc: defaultTargetSoc(selected?.current_soc),
+    }));
+  }
+
+  function updateCurrentSoc(currentSoc) {
+    setForm((current) => ({
+      ...current,
+      currentSoc,
+      targetSoc: defaultTargetSoc(currentSoc),
     }));
   }
 
@@ -235,7 +282,14 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
     setMessage("");
     const currentSoc = Number(form.currentSoc);
     const targetSoc = Number(form.targetSoc);
-    const departure = new Date(form.deadline);
+    const deadline = deadlineFromInputs(
+      form.deadline,
+      deadlineTime.hour,
+      deadlineTime.minute,
+      deadlineTime.period,
+    );
+    if (!deadline) return setError("Hãy nhập giờ từ 1 đến 12 và phút từ 00 đến 59.");
+    const departure = new Date(deadline);
     if (!selectedVehicle) return setError("Hãy chọn xe cần sạc.");
     if (!Number.isFinite(currentSoc) || !Number.isFinite(targetSoc) || targetSoc <= currentSoc) {
       return setError("Pin mục tiêu phải lớn hơn pin hiện tại.");
@@ -289,7 +343,7 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
       <section ref={dialogRef} className="request-form-dialog" role="dialog" aria-modal="true" aria-labelledby="charging-request-title" tabIndex="-1">
         <header>
           <div><span className="overline">NHU CẦU SẠC</span><h2 id="charging-request-title">Lập kế hoạch sạc</h2></div>
-          <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Đóng biểu mẫu" onClick={onClose}>×</button>
+          <button ref={closeButtonRef} type="button" className="icon-button request-form-close" aria-label="Đóng biểu mẫu" onClick={onClose}>×</button>
         </header>
         {latestRequest && <p className="request-durable-state">Yêu cầu gần nhất: <strong>{STATUS_LABELS[latestRequest.status] || "Đang xử lý"}</strong> · hạn {formatDateTime(latestRequest.departure_time)}</p>}
         {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -300,10 +354,10 @@ export function ChargingRequestForm({ open, onClose, onRecommended, triggerRef }
         {!vehiclesLoading && !vehiclesError && vehicles.length > 0 && <form onSubmit={submit}>
           <label>Xe<select value={form.vehicleId} onChange={(event) => updateVehicle(event.target.value)} required>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.vehicle_model?.display_name || vehicle.license_plate || "Xe điện"}</option>)}</select></label>
           <div className="request-form-grid">
-            <label>Pin hiện tại (%)<input type="number" min="0" max="99" step="0.1" value={form.currentSoc} onChange={(event) => setForm((current) => ({ ...current, currentSoc: event.target.value }))} required /></label>
+            <label>Pin hiện tại (%)<input type="number" min="0" max="99" step="0.1" value={form.currentSoc} onChange={(event) => updateCurrentSoc(event.target.value)} required /></label>
             <label>Pin mục tiêu (%)<input type="number" min="1" max="100" step="0.1" value={form.targetSoc} onChange={(event) => setForm((current) => ({ ...current, targetSoc: event.target.value }))} required /></label>
           </div>
-          <label>Hoàn tất trước<input type="datetime-local" value={form.deadline} onChange={(event) => setForm((current) => ({ ...current, deadline: event.target.value }))} required /></label>
+          <fieldset className="request-deadline-field"><legend>Hoàn tất trước</legend><div className="request-deadline-inputs"><input aria-label="Ngày hoàn tất" type="date" value={selectedDeadline.date} onChange={(event) => setForm((current) => ({ ...current, deadline: updateDeadlineValue(current.deadline, "date", event.target.value) }))} required /><div className="request-time-input"><input aria-label="Giờ hoàn tất" inputMode="numeric" pattern="[0-9]*" maxLength="2" value={deadlineTime.hour} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDeadlineTime((current) => ({ ...current, hour: boundedTimeInput(event.target.value, 12) }))} onBlur={() => setDeadlineTime((current) => ({ ...current, hour: Number(current.hour) >= 1 ? current.hour : "1" }))} required /><span aria-hidden="true">:</span><input aria-label="Phút hoàn tất" inputMode="numeric" pattern="[0-9]*" maxLength="2" value={deadlineTime.minute} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setDeadlineTime((current) => ({ ...current, minute: boundedTimeInput(event.target.value, 59) }))} onBlur={() => setDeadlineTime((current) => ({ ...current, minute: current.minute === "" ? "00" : current.minute.padStart(2, "0") }))} required /></div><select aria-label="AM hoặc PM" value={deadlineTime.period} onChange={(event) => setDeadlineTime((current) => ({ ...current, period: event.target.value }))}><option value="AM">AM</option><option value="PM">PM</option></select></div></fieldset>
           <fieldset><legend>Vị trí xuất phát</legend><button type="button" className="button button-secondary" disabled={busy} onClick={locate}>Dùng vị trí hiện tại</button>{location && <p className="location-confirmed">✓ {location.label || "Đã xác nhận tọa độ"}</p>}<div className="address-row"><label>Hoặc nhập địa chỉ/khu vực<input value={form.address} onChange={(event) => { setForm((current) => ({ ...current, address: event.target.value })); setAddressCandidate(null); }} placeholder="Ví dụ: quanh Hoàng Mai, Hà Nội" /></label><button type="button" className="button button-secondary" disabled={busy || form.address.trim().length < 3} onClick={findAddress}>Tìm</button></div>{addressCandidate && <div className="address-candidate"><span>{addressCandidate.label}</span><button type="button" className="button button-secondary" onClick={confirmAddress}>Dùng địa điểm này</button></div>}</fieldset>
           <div className="form-actions"><button type="button" className="button button-quiet" onClick={onClose}>Hủy</button><button className="button button-primary" disabled={busy || !vehicles.length}>{busy ? "Đang kiểm tra…" : "Tìm phương án"}</button></div>
         </form>}

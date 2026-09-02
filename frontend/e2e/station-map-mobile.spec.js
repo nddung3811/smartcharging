@@ -112,6 +112,15 @@ test("station map remains usable from 320px through 430px", async ({ page, conte
       };
     });
     expect(detailMetrics.visibleMapHeight).toBeGreaterThan(detailMetrics.mapHeight * 0.45);
+    const detailSheet = page.locator(".station-detail-popup");
+    const detailHandle = page.getByRole("button", { name: "Thu gọn chi tiết trạm" });
+    await detailHandle.dispatchEvent("touchstart", { touches: [{ clientY: 400 }] });
+    await detailHandle.dispatchEvent("touchend", { changedTouches: [{ clientY: 500 }] });
+    await expect(detailSheet).toHaveClass(/detail-collapsed/);
+    const collapsedHandle = page.getByRole("button", { name: "Hiện chi tiết trạm" });
+    await collapsedHandle.dispatchEvent("touchstart", { touches: [{ clientY: 500 }] });
+    await collapsedHandle.dispatchEvent("touchend", { changedTouches: [{ clientY: 400 }] });
+    await expect(detailSheet).not.toHaveClass(/detail-collapsed/);
     await expect(page.locator(".mapbox-map")).toHaveAttribute("data-route-status", "ready");
     await expect(page.locator(".mapbox-map")).toHaveAttribute("data-route-visible", "true");
     await page.getByRole("button", { name: "Đóng chi tiết trạm" }).click();

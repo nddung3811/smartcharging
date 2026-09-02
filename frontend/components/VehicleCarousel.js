@@ -179,7 +179,7 @@ function vehicleFormation(offset) {
   if (offset === 0) {
     return {
       x: "50%", y: "62%", scale: 1,
-      mobileX: "50%", mobileY: "62%", mobileScale: 1, z: 5,
+      mobileX: "50%", mobileY: "55%", mobileScale: 1, z: 5,
     };
   }
   const direction = Math.sign(offset);

@@ -1,3 +1,4 @@
+import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -49,9 +50,10 @@ describe("ChargingRequestForm", () => {
     await screen.findByText("VinFast VF 7 Plus");
     fireEvent.click(screen.getByRole("button", { name: "Dùng vị trí hiện tại" }));
     await screen.findByText("✓ Vị trí hiện tại");
-    fireEvent.change(screen.getByLabelText("Hoàn tất trước"), {
-      target: { value: "2099-08-31T17:30" },
-    });
+    fireEvent.change(screen.getByLabelText("Ngày hoàn tất"), { target: { value: "2099-08-31" } });
+    fireEvent.change(screen.getByLabelText("Giờ hoàn tất"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Phút hoàn tất"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("AM hoặc PM"), { target: { value: "PM" } });
     fireEvent.click(screen.getByRole("button", { name: "Tìm phương án" }));
 
     await waitFor(() => expect(onRecommended).toHaveBeenCalledTimes(1));
@@ -77,6 +79,35 @@ describe("ChargingRequestForm", () => {
     }]);
     render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
     expect(await screen.findByText(/Yêu cầu gần nhất:/)).toHaveTextContent("Đã lập lịch");
+  });
+
+  it("defaults target SoC to 100 at or above 80 percent and exposes explicit AM/PM controls", async () => {
+    vi.spyOn(api, "vehicles").mockResolvedValue([{ ...vehicle, current_soc: 80 }]);
+    vi.spyOn(api, "chargingRequests").mockResolvedValue([]);
+    render(<ChargingRequestForm open onClose={() => {}} onRecommended={() => {}} />);
+
+    await screen.findByText("VinFast VF 7 Plus");
+    expect(screen.getByLabelText("Pin mục tiêu (%)")).toHaveValue(100);
+    expect(screen.getByLabelText("AM hoặc PM")).toHaveTextContent("AM");
+    expect(screen.getByLabelText("AM hoặc PM")).toHaveTextContent("PM");
+
+    const select = vi.spyOn(HTMLInputElement.prototype, "select");
+    fireEvent.focus(screen.getByLabelText("Giờ hoàn tất"));
+    fireEvent.focus(screen.getByLabelText("Phút hoàn tất"));
+    expect(select).toHaveBeenCalledTimes(2);
+
+    fireEvent.change(screen.getByLabelText("Giờ hoàn tất"), { target: { value: "a19" } });
+    expect(screen.getByLabelText("Giờ hoàn tất")).toHaveValue("12");
+    fireEvent.change(screen.getByLabelText("Phút hoàn tất"), { target: { value: "x78" } });
+    expect(screen.getByLabelText("Phút hoàn tất")).toHaveValue("59");
+    fireEvent.change(screen.getByLabelText("Phút hoàn tất"), { target: { value: "" } });
+    fireEvent.blur(screen.getByLabelText("Phút hoàn tất"));
+    expect(screen.getByLabelText("Phút hoàn tất")).toHaveValue("00");
+
+    fireEvent.change(screen.getByLabelText("Pin hiện tại (%)"), { target: { value: "79.9" } });
+    expect(screen.getByLabelText("Pin mục tiêu (%)")).toHaveValue(80);
+    fireEvent.change(screen.getByLabelText("Pin hiện tại (%)"), { target: { value: "85" } });
+    expect(screen.getByLabelText("Pin mục tiêu (%)")).toHaveValue(100);
   });
 
   it("shows loading, then a clear add-vehicle CTA instead of an empty select", async () => {

@@ -408,6 +408,32 @@ async def test_validation_explains_when_vehicle_is_already_fully_charged() -> No
 
 
 @pytest.mark.asyncio
+async def test_public_missing_fields_use_fixed_card_leading_text(monkeypatch) -> None:
+    def unexpected_llm(config):
+        del config
+        raise AssertionError("public missing fields must not call the LLM")
+
+    monkeypatch.setattr(nodes, "_llm", unexpected_llm)
+
+    response = await nodes.ask_missing_information_node(
+        {
+            "active_capability": "create_charging_request",
+            "missing_fields": ["current_soc", "target_soc"],
+        }
+    )
+
+    assert response["messages"][0].content == (
+        "Bạn vui lòng cung cấp thêm thông tin sau để mình tiếp tục:"
+    )
+    assert response["next_action"] == "wait_for_user"
+    assert response["dialogue_frame"]["awaiting"] == "charging_fields"
+    assert response["dialogue_frame"]["expected_fields"] == [
+        "current_soc",
+        "target_soc",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_get_schedule_propagates_request_id_for_follow_up_actions(
     monkeypatch,
 ) -> None:

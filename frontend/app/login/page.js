@@ -60,7 +60,7 @@ export default function LoginPage() {
           <PasswordField className="login-field" label="Mật khẩu" leadingIconSrc="/mobile-login/icon-lock.svg" visibilityIconSrc="/mobile-login/icon-eye.svg" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
           <button className="button button-primary button-full" disabled={submitting}>{submitting ? "Đang kết nối…" : "Đăng nhập"}<span>→</span></button>
           <div className="login-divider"><span>HOẶC</span></div>
-          <p className="form-note login-register-note">Chưa có tài khoản? <Link href="/register" className="text-link">Đăng ký cư dân <span className="login-mobile-only" aria-hidden="true">›</span></Link></p>
+          <p className="form-note login-register-note">Chưa có tài khoản? <Link href="/register" className="text-link">Đăng ký cư dân</Link></p>
           <p className="form-note login-security-note"><Image src="/mobile-login/icon-shield.svg" width={24} height={24} alt="" aria-hidden="true" /><span>Token được lưu trong phiên trình duyệt và xóa khi bạn đăng xuất.</span></p>
         </form>
       </section>

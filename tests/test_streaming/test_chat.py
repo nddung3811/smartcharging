@@ -103,6 +103,11 @@ async def test_stream_filters_internal_tokens_and_persists_once(monkeypatch) -> 
             "messages": [AIMessage(content="Xin chào")],
             "agent_decision": {"kind": "final_answer", "message": "Xin chào"},
             "awaiting_approval": False,
+            "next_action": "wait_for_user",
+            "dialogue_frame": {
+                "awaiting": "charging_fields",
+                "expected_fields": ["current_soc", "station_query", "target_soc"],
+            },
         },
     )
 
@@ -121,7 +126,37 @@ async def test_stream_filters_internal_tokens_and_persists_once(monkeypatch) -> 
     )
     assert "tool_call" not in "".join(chunk for chunk in map(str, events))
     assert append_message.await_count == 1
+    persisted = append_message.await_args.args[2]
+    assert persisted.message_metadata["missing_fields"] == [
+        "current_soc",
+        "target_soc",
+    ]
+    assert events[-1][1]["missing_fields"] == ["current_soc", "target_soc"]
     db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_completed_turn_does_not_publish_stale_missing_fields(monkeypatch) -> None:
+    graph = FakeGraph(
+        [],
+        {
+            "messages": [AIMessage(content="Đây là các phương án phù hợp.")],
+            "awaiting_approval": False,
+            "next_action": "end",
+            "dialogue_frame": {
+                "awaiting": "charging_fields",
+                "expected_fields": ["current_soc", "target_soc"],
+            },
+            "verified_offers": [{"id": "offer-1"}],
+        },
+    )
+
+    events, append_message, _ = await collect(graph, monkeypatch)
+
+    persisted = append_message.await_args.args[2]
+    assert persisted.message_metadata["missing_fields"] == []
+    assert events[-1][0] == "message_end"
+    assert events[-1][1]["missing_fields"] == []
 
 
 @pytest.mark.asyncio

@@ -498,7 +498,7 @@ async def get_directions_node(state: AgentState, config: Optional[RunnableConfig
                 },
                 "map_station_ids": [resolved_id],
                 "map_station_focus_id": resolved_id,
-                "map_presentation": "stations",
+                "map_presentation": "station",
                 "selected_station_id": uuid.UUID(resolved_id),
                 "missing_fields": [],
                 "pending_station_candidates": [],

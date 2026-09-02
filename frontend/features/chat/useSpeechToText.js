@@ -17,7 +17,7 @@ function permissionMessage(error) {
   return error?.message || "Không mở được micro. Hãy kiểm tra lại thiết bị và quyền truy cập.";
 }
 
-export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
+export function useSpeechToText({ onPartial, onResult, paused = false, active = true } = {}) {
   const [supported, setSupported] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -75,6 +75,9 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   }, [cleanup]);
 
   useEffect(() => stop, [stop]);
+  useEffect(() => {
+    if (!active) stop();
+  }, [active, stop]);
 
   const handleEvent = useCallback(async (event) => {
     if (event.type === "conversation.item.input_audio_transcription.delta") {
@@ -111,7 +114,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
   }, [paused, setTrackActive]);
 
   const start = useCallback(async () => {
-    if (enabledRef.current || connecting) return;
+    if (!active || enabledRef.current || connecting) return;
     setError("");
     setConnecting(true);
     enabledRef.current = true;
@@ -193,7 +196,7 @@ export function useSpeechToText({ onPartial, onResult, paused = false } = {}) {
     } finally {
       setConnecting(false);
     }
-  }, [connecting, handleEvent, paused, setTrackActive, stop]);
+  }, [active, connecting, handleEvent, paused, setTrackActive, stop]);
 
   useEffect(() => {
     setTrackActive(enabled && !paused && !submitting);

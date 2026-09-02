@@ -8,6 +8,7 @@ from fastapi import Request
 from langchain_core.messages import AIMessage, AIMessageChunk
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.agents.dialogue import public_missing_fields
 from src.db.models.conversation import MessageRole
 from src.schemas.conversation import ConversationMessageCreate
 from src.services.base import BusinessRuleError
@@ -148,6 +149,7 @@ async def stream_chat_events(
                     "station_focus_id": state.get("map_station_focus_id"),
                     "map_presentation": state.get("map_presentation"),
                     "verified_offers": state.get("verified_offers") or [],
+                    "missing_fields": public_missing_fields(state),
                 },
             ),
             internal=True,
@@ -166,6 +168,7 @@ async def stream_chat_events(
                 "station_focus_id": state.get("map_station_focus_id"),
                 "map_presentation": state.get("map_presentation"),
                 "verified_offers": state.get("verified_offers") or [],
+                "missing_fields": public_missing_fields(state),
             },
         )
         logger.info(

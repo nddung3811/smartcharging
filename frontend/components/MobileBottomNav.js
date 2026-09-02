@@ -1,36 +1,31 @@
 import Link from "next/link";
+import { NavIcon } from "@/components/Icons";
 
 const items = [
   { href: "/dashboard/home", label: "Trang chủ", icon: "home" },
-  { href: "/dashboard", label: "Trạm", icon: "station", exact: true },
-  { href: "/chat", label: "Trợ lý", icon: "assistant", assistant: true },
-  { href: "/dashboard/charging", label: "Sạc", icon: "charge" },
-  { href: "/profile", label: "Hồ sơ", icon: "profile" },
+  { href: "/dashboard", label: "Bản đồ", icon: "map", exact: true },
+  { href: "/dashboard/vehicles", label: "Xe", icon: "car" },
+  { href: "/dashboard/charging", label: "Sạc", icon: "bolt" },
 ];
 
-function isActive(item, pathname, assistantOpen) {
-  if (item.assistant) return assistantOpen || pathname === "/chat";
+function isActive(item, pathname) {
   if (item.exact) return pathname === item.href;
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function MobileBottomNav({ pathname, assistantOpen, onAssistant }) {
+export function MobileBottomNav({ pathname }) {
   return (
     <nav className="mobile-bottom-nav" aria-label="Điều hướng chính trên di động">
       {items.map((item) => {
-        const active = isActive(item, pathname, assistantOpen);
+        const active = isActive(item, pathname);
         return (
           <Link
             key={item.href}
             href={item.href}
-            className={`mobile-nav-item${active ? " active" : ""}${item.assistant ? " mobile-nav-assistant" : ""}`}
+            className={`nav-link${active ? " active" : ""}`}
             aria-current={active ? "page" : undefined}
-            onClick={item.assistant ? (event) => {
-              event.preventDefault();
-              onAssistant();
-            } : undefined}
           >
-            <span className={`mobile-nav-symbol mobile-nav-symbol-${item.icon}`} aria-hidden="true" />
+            <span className="nav-icon-wrap"><NavIcon name={item.icon} /></span>
             <span>{item.label}</span>
           </Link>
         );

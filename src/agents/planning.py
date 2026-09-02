@@ -607,11 +607,26 @@ def policy_route(state: AgentState) -> str:
     return str(decision.tool_name)
 
 
+def _new_turn_map_reset(state: AgentState) -> dict[str, Any]:
+    # A direct response on a new user turn does not pass through the policy
+    # workflow reset. Clear the previous turn's transient map payload so it is
+    # not persisted and emitted again with an unrelated assistant message.
+    if not state.get("agent_is_new_turn"):
+        return {}
+    return {
+        "map_station_ids": [],
+        "map_station_focus_id": None,
+        "map_presentation": None,
+    }
+
+
 def agent_finalize_node(state: AgentState) -> dict[str, Any]:
     decision = AgentDecision.model_validate(state.get("agent_decision"))
     messages = state.get("messages", [])
+    map_reset = _new_turn_map_reset(state)
     if decision.kind == "out_of_scope":
         return {
+            **map_reset,
             "messages": [
                 AIMessage(
                     content=(
@@ -626,6 +641,7 @@ def agent_finalize_node(state: AgentState) -> dict[str, Any]:
     if decision.kind == "clarification":
         clarification = clarification_update(state, ["capability"], str(decision.message))
         return {
+            **map_reset,
             "messages": [AIMessage(content=clarification.pop("message"))],
             "missing_fields": ["capability"],
             "active_capability": None,
@@ -633,11 +649,16 @@ def agent_finalize_node(state: AgentState) -> dict[str, Any]:
             **clarification,
         }
     if messages and isinstance(messages[-1], AIMessage) and str(messages[-1].content) == str(decision.message):
-        return {"next_action": "end"}
-    return {"messages": [AIMessage(content=str(decision.message))], "next_action": "end"}
+        return {**map_reset, "next_action": "end"}
+    return {
+        **map_reset,
+        "messages": [AIMessage(content=str(decision.message))],
+        "next_action": "end",
+    }
 
 
 def agent_policy_error_node(state: AgentState) -> dict[str, Any]:
+    map_reset = _new_turn_map_reset(state)
     raw_error = state.get("agent_policy_error") or {}
     if isinstance(raw_error, str):
         code = "tool_budget_exhausted" if raw_error == "tool-call budget exhausted" else "invalid_tool_proposal"
@@ -666,6 +687,7 @@ def agent_policy_error_node(state: AgentState) -> dict[str, Any]:
         )
         message = f"{summary}\n\n{continuation}" if summary else continuation
         return {
+            **map_reset,
             "messages": [AIMessage(content=message)],
             "error_code": "agent_tool_budget_exhausted",
             "error_message": str(reason),
@@ -683,6 +705,7 @@ def agent_policy_error_node(state: AgentState) -> dict[str, Any]:
         "invalid_tool_proposal": "Kế hoạch thao tác không hợp lệ nên mình chưa thực hiện thay đổi nào.",
     }
     return {
+        **map_reset,
         "messages": [AIMessage(content=messages.get(code, messages["invalid_tool_proposal"]))],
         "error_code": f"agent_policy_{code}",
         "error_message": str(reason),

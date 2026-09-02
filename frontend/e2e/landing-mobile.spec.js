@@ -22,11 +22,12 @@ for (const width of [320, 360, 375, 390, 430]) {
     );
     expect(wrappedBenefits).toBe(0);
     const benefitLayout = await page.locator(".trust-row").evaluate((card) => ({
+      columns: getComputedStyle(card).gridTemplateColumns.split(" ").length,
       overflowX: getComputedStyle(card).overflowX,
       fits: card.scrollWidth <= card.clientWidth,
       flow: getComputedStyle(card).gridAutoFlow,
     }));
-    expect(benefitLayout).toEqual({ overflowX: "hidden", fits: true, flow: "row" });
+    expect(benefitLayout).toEqual({ columns: 1, overflowX: "hidden", fits: true, flow: "row" });
 
     const unloadedAssets = await page.locator(".landing img").evaluateAll((images) =>
       images.filter((image) => !image.complete || image.naturalWidth === 0).length,

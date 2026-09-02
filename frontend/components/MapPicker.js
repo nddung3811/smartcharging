@@ -3,30 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import { validCoordinate } from "@/lib/map";
-import { clusterCountVisibility, partitionStationFeatures, stationFeatureCollection, viewportBounds } from "@/lib/station-discovery";
+import { viewportBounds } from "@/lib/station-discovery";
 
 // Neutral Vietnam overview until the browser returns a real position.
 const DEFAULT_CENTER = [108.2772, 14.0583];
 const CURRENT_LOCATION_RADIUS_KM = 2;
 const MAP_LOAD_TIMEOUT_MS = 5_000;
-const STATION_SOURCE_ID = "resident-stations";
-const FOCUSED_STATION_SOURCE_ID = "resident-focused-station";
-const CLUSTER_LAYER_ID = "resident-station-clusters";
-const CLUSTER_COUNT_LAYER_ID = "resident-station-cluster-count";
-const STATION_LAYER_ID = "resident-station-points";
-const FOCUSED_RING_LAYER_ID = "resident-focused-station-ring";
-const FOCUSED_STATION_LAYER_ID = "resident-focused-station-point";
-const RECOMMENDED_GLOW_LAYER_ID = "resident-recommended-station-glow";
-const RECOMMENDED_RING_LAYER_ID = "resident-recommended-station-ring";
-const RECOMMENDED_LABEL_LAYER_ID = "resident-recommended-station-label";
-const ROUTE_SOURCE_ID = "resident-route";
-const ROUTE_LAYER_ID = "resident-route";
-const EMPTY_FEATURE_COLLECTION = { type: "FeatureCollection", features: [] };
-const STATION_MARKER_IMAGES = [
-  { id: "station-marker-available", color: "#0AA368" },
-  { id: "station-marker-busy", color: "#F59E0B" },
-  { id: "station-marker-unavailable", color: "#748092" },
-];
 const VIETNAM_ISLAND_LABELS = [
   { name: "Hoàng Sa", coordinates: [111.606111, 16.535556] },
   { name: "Trường Sa", coordinates: [111.931944, 8.641667] },
@@ -57,162 +39,6 @@ function fitCurrentLocation(map, latitude, longitude) {
   );
 }
 
-function stationMarkerImageExpression() {
-  return [
-    "match",
-    ["get", "markerStatus"],
-    "AVAILABLE", "station-marker-available",
-    "BUSY", "station-marker-busy",
-    "station-marker-unavailable",
-  ];
-}
-
-function createStationMarkerImage(color) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const context = canvas.getContext("2d");
-  context.beginPath();
-  context.arc(32, 32, 25, 0, Math.PI * 2);
-  context.fillStyle = color;
-  context.fill();
-  context.lineWidth = 5;
-  context.strokeStyle = "#FFFFFF";
-  context.stroke();
-  context.beginPath();
-  context.moveTo(36, 14);
-  context.lineTo(21, 34);
-  context.lineTo(30.5, 34);
-  context.lineTo(28, 50);
-  context.lineTo(44, 29);
-  context.lineTo(34.5, 29);
-  context.closePath();
-  context.fillStyle = "#FFFFFF";
-  context.fill();
-  return context.getImageData(0, 0, 64, 64);
-}
-
-function addStationLayers(map, mobile) {
-  STATION_MARKER_IMAGES.forEach((marker) => {
-    if (!map.hasImage(marker.id)) map.addImage(marker.id, createStationMarkerImage(marker.color), { pixelRatio: 2 });
-  });
-  map.addSource(STATION_SOURCE_ID, {
-    type: "geojson",
-    data: EMPTY_FEATURE_COLLECTION,
-    cluster: true,
-    clusterMaxZoom: 15,
-    clusterRadius: mobile ? 52 : 44,
-  });
-  map.addSource(FOCUSED_STATION_SOURCE_ID, {
-    type: "geojson",
-    data: EMPTY_FEATURE_COLLECTION,
-  });
-  map.addLayer({
-    id: CLUSTER_LAYER_ID,
-    type: "circle",
-    source: STATION_SOURCE_ID,
-    filter: ["has", "point_count"],
-    paint: {
-      "circle-color": "#087A4F",
-      "circle-radius": ["step", ["get", "point_count"], 14, 10, 17, 30, 20],
-      "circle-stroke-color": "rgba(255,255,255,.94)",
-      "circle-stroke-width": 2.5,
-      "circle-opacity": 0.94,
-    },
-  });
-  map.addLayer({
-    id: CLUSTER_COUNT_LAYER_ID,
-    type: "symbol",
-    source: STATION_SOURCE_ID,
-    filter: ["has", "point_count"],
-    layout: {
-      "text-field": ["get", "point_count_abbreviated"],
-      "text-size": 11,
-      "text-allow-overlap": true,
-    },
-    paint: { "text-color": "#FFFFFF" },
-  });
-  map.addLayer({
-    id: STATION_LAYER_ID,
-    type: "symbol",
-    source: STATION_SOURCE_ID,
-    filter: ["!", ["has", "point_count"]],
-    layout: {
-      "icon-image": stationMarkerImageExpression(),
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.66, 16, 0.84],
-      "icon-allow-overlap": false,
-      "icon-ignore-placement": false,
-    },
-  });
-  map.addLayer({
-    id: FOCUSED_RING_LAYER_ID,
-    type: "circle",
-    source: FOCUSED_STATION_SOURCE_ID,
-    paint: {
-      "circle-color": "rgba(10,22,48,.16)",
-      "circle-radius": 16,
-      "circle-stroke-color": "rgba(255,255,255,.98)",
-      "circle-stroke-width": 2.5,
-      "circle-stroke-opacity": 1,
-    },
-  });
-  map.addLayer({
-    id: RECOMMENDED_GLOW_LAYER_ID,
-    type: "circle",
-    source: FOCUSED_STATION_SOURCE_ID,
-    filter: ["==", ["get", "recommended"], true],
-    paint: {
-      "circle-color": "#7C3AED",
-      "circle-radius": 27,
-      "circle-opacity": 0.24,
-      "circle-blur": 0.35,
-    },
-  });
-  map.addLayer({
-    id: RECOMMENDED_RING_LAYER_ID,
-    type: "circle",
-    source: FOCUSED_STATION_SOURCE_ID,
-    filter: ["==", ["get", "recommended"], true],
-    paint: {
-      "circle-color": "rgba(255,255,255,.18)",
-      "circle-radius": 19,
-      "circle-stroke-color": "#6D28D9",
-      "circle-stroke-width": 5,
-    },
-  });
-  map.addLayer({
-    id: FOCUSED_STATION_LAYER_ID,
-    type: "symbol",
-    source: FOCUSED_STATION_SOURCE_ID,
-    layout: {
-      "icon-image": stationMarkerImageExpression(),
-      "icon-size": ["case", ["get", "recommended"], 1.22, 1],
-      "icon-allow-overlap": true,
-      "icon-ignore-placement": true,
-    },
-  });
-  map.addLayer({
-    id: RECOMMENDED_LABEL_LAYER_ID,
-    type: "symbol",
-    source: FOCUSED_STATION_SOURCE_ID,
-    filter: ["==", ["get", "recommended"], true],
-    layout: {
-      "text-field": "ĐỀ XUẤT",
-      "text-size": 11,
-      "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
-      "text-offset": [0, 3.2],
-      "text-allow-overlap": true,
-      "text-ignore-placement": true,
-    },
-    paint: {
-      "text-color": "#FFFFFF",
-      "text-halo-color": "#5B21B6",
-      "text-halo-width": 7,
-      "text-halo-blur": 0.5,
-    },
-  });
-}
-
 export function MapPicker({
   latitude,
   longitude,
@@ -222,15 +48,11 @@ export function MapPicker({
   editable = true,
   selectedStationId = null,
   highlightedStationIds = [],
-  recommendedStationIds = [],
   routeOrigin = null,
   routeDestination = null,
   showLocate = false,
   onViewportChange,
   cameraStorageKey = null,
-  cameraTarget = null,
-  clusterCountsVisible = true,
-  isTruncated = false,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -245,17 +67,14 @@ export function MapPicker({
   const onViewportChangeRef = useRef(onViewportChange);
   const editableRef = useRef(editable);
   const currentLocationMarkerRef = useRef(null);
+  const stationMarkersRef = useRef([]);
   const islandLabelMarkersRef = useRef([]);
-  const stationsRef = useRef(stations);
   const restoredCameraRef = useRef(restoredCamera(cameraStorageKey));
   const viewportIntentRef = useRef("automatic");
-  const routeGenerationRef = useRef(0);
   const [error, setError] = useState("");
   const [mapReady, setMapReady] = useState(false);
   const highlightedKey = highlightedStationIds.join(",");
-  const recommendedKey = recommendedStationIds.join(",");
   const previousFocusRef = useRef({ highlightedKey, selectedStationId });
-  stationsRef.current = stations;
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -285,17 +104,7 @@ export function MapPicker({
     const loadTimeout = window.setTimeout(() => {
       setError("Không thể tải dữ liệu bản đồ Mapbox. Hãy kiểm tra token và mạng.");
     }, MAP_LOAD_TIMEOUT_MS);
-    map.on("click", ({ lngLat, point }) => {
-      const stationLayers = [
-        CLUSTER_LAYER_ID,
-        STATION_LAYER_ID,
-        FOCUSED_STATION_LAYER_ID,
-        RECOMMENDED_GLOW_LAYER_ID,
-        RECOMMENDED_RING_LAYER_ID,
-        RECOMMENDED_LABEL_LAYER_ID,
-      ]
-        .filter((layerId) => map.getLayer(layerId));
-      if (stationLayers.length && map.queryRenderedFeatures(point, { layers: stationLayers }).length) return;
+    map.on("click", ({ lngLat }) => {
       if (!editableRef.current) return;
       const clickedPoint = { lat: lngLat.lat, lon: lngLat.lng };
       onChangeRef.current?.(clickedPoint);
@@ -306,49 +115,9 @@ export function MapPicker({
     map.on("load", () => {
       window.clearTimeout(loadTimeout);
       setError("");
-      const initializeStationLayers = () => {
-        addStationLayers(map, containerRef.current?.clientWidth < 620);
-        const selectStationFeature = (event) => {
-          const stationId = event.features?.[0]?.properties?.id;
-          const station = stationsRef.current.find((item) => String(item.id) === String(stationId));
-          if (!station) return;
-          viewportIntentRef.current = "station";
-          onStationSelectRef.current?.(station);
-        };
-        map.on("click", [
-          STATION_LAYER_ID,
-          FOCUSED_STATION_LAYER_ID,
-          RECOMMENDED_GLOW_LAYER_ID,
-          RECOMMENDED_RING_LAYER_ID,
-          RECOMMENDED_LABEL_LAYER_ID,
-        ], selectStationFeature);
-        map.on("click", CLUSTER_LAYER_ID, (event) => {
-          const feature = event.features?.[0];
-          const clusterId = feature?.properties?.cluster_id;
-          const source = map.getSource(STATION_SOURCE_ID);
-          if (clusterId == null || !source) return;
-          source.getClusterExpansionZoom(clusterId, (clusterError, zoom) => {
-            if (clusterError || zoom == null) return;
-            if (containerRef.current) containerRef.current.dataset.clusterExpansionZoom = String(zoom);
-            map.easeTo({ center: feature.geometry.coordinates, zoom, duration: 450 });
-          });
-        });
-        [
-          CLUSTER_LAYER_ID,
-          STATION_LAYER_ID,
-          FOCUSED_STATION_LAYER_ID,
-          RECOMMENDED_GLOW_LAYER_ID,
-          RECOMMENDED_RING_LAYER_ID,
-          RECOMMENDED_LABEL_LAYER_ID,
-        ].forEach((layerId) => {
-          map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
-          map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
-        });
-        setMapReady(true);
-        map.resize();
-        onViewportChangeRef.current?.(viewportBounds(map.getBounds()));
-      };
-      initializeStationLayers();
+      setMapReady(true);
+      map.resize();
+      onViewportChangeRef.current?.(viewportBounds(map.getBounds()));
     });
     map.on("moveend", () => {
       if (cameraStorageKey) {
@@ -382,6 +151,7 @@ export function MapPicker({
       window.clearTimeout(loadTimeout);
       resizeObserver.disconnect();
       currentLocationMarkerRef.current?.remove();
+      stationMarkersRef.current.forEach((marker) => marker.remove());
       islandLabelMarkersRef.current.forEach((marker) => marker.remove());
       document.removeEventListener("visibilitychange", handleVisibility);
       map.remove();
@@ -392,22 +162,41 @@ export function MapPicker({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    stationMarkersRef.current.forEach((marker) => marker.remove());
     const highlighted = new Set(highlightedKey ? highlightedKey.split(",") : []);
     const focused = new Set(highlighted);
     if (selectedStationId) focused.add(String(selectedStationId));
-    const collection = stationFeatureCollection(stations, {
-      selectedId: selectedStationId,
-      highlightedIds: [...highlighted],
-      recommendedIds: recommendedKey ? recommendedKey.split(",") : [],
+    stationMarkersRef.current = stations.flatMap((station) => {
+      const lat = Number(station.latitude);
+      const lon = Number(station.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+      const element = document.createElement("button");
+      const available = (station.chargers || [])
+        .flatMap((charger) => charger.connectors || [])
+        .filter((connector) => connector.status === "available").length;
+      const availabilityKnown = station.availability_status !== "unknown"
+        || (station.chargers || []).length > 0;
+      const selected = String(station.id) === String(selectedStationId);
+      const isHighlighted = highlighted.has(String(station.id));
+      const emphasized = selected || isHighlighted;
+      const unavailable = availabilityKnown && available === 0;
+      const markerColor = unavailable ? "yellow" : "blue";
+      element.type = "button";
+      element.className = `mapbox-station-marker${selected ? " selected" : ""}${isHighlighted ? " highlighted" : ""}${unavailable ? " unavailable" : ""}`;
+      element.title = station.name;
+      element.setAttribute("aria-label", station.name);
+      element.innerHTML = `<img class="station-marker-image" src="/map-markers/${markerColor}${emphasized ? "-selected" : ""}.svg?v=3" alt="" draggable="false">`;
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        viewportIntentRef.current = "station";
+        onStationSelectRef.current?.(station);
+      });
+      return [new mapboxgl.Marker({
+        element,
+        anchor: emphasized ? "bottom" : "center",
+        offset: emphasized ? [0, 4] : [0, 0],
+      }).setLngLat([lon, lat]).addTo(map)];
     });
-    const { focusedFeatures, clusteredFeatures } = partitionStationFeatures(collection);
-    map.getSource(STATION_SOURCE_ID)?.setData({ ...collection, features: clusteredFeatures });
-    map.getSource(FOCUSED_STATION_SOURCE_ID)?.setData({ ...collection, features: focusedFeatures });
-    if (containerRef.current) {
-      containerRef.current.dataset.stationRenderer = "clustered-layers";
-      containerRef.current.dataset.stationFeatureCount = String(collection.features.length);
-      containerRef.current.dataset.selectedStationCount = String(focusedFeatures.length);
-    }
     const focusChanged = previousFocusRef.current.highlightedKey !== highlightedKey
       || String(previousFocusRef.current.selectedStationId || "") !== String(selectedStationId || "");
     previousFocusRef.current = { highlightedKey, selectedStationId };
@@ -434,28 +223,7 @@ export function MapPicker({
         });
       }
     }
-  }, [stations, latitude, longitude, highlightedKey, recommendedKey, selectedStationId, mapReady]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady || !map.getLayer(CLUSTER_COUNT_LAYER_ID)) return;
-    map.setLayoutProperty(
-      CLUSTER_COUNT_LAYER_ID,
-      "visibility",
-      clusterCountVisibility(isTruncated || !clusterCountsVisible),
-    );
-    if (containerRef.current) {
-      containerRef.current.dataset.clusterCountsVisible = String(!isTruncated && clusterCountsVisible);
-    }
-  }, [clusterCountsVisible, isTruncated, mapReady]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const target = validCoordinate(cameraTarget?.latitude, cameraTarget?.longitude);
-    if (!map || !mapReady || !target) return;
-    viewportIntentRef.current = "search";
-    map.flyTo({ center: [target.lon, target.lat], zoom: Math.max(map.getZoom(), 14), duration: 550 });
-  }, [cameraTarget?.latitude, cameraTarget?.longitude, cameraTarget?.key, mapReady]);
+  }, [stations, latitude, longitude, highlightedKey, selectedStationId, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -468,7 +236,7 @@ export function MapPicker({
     }
     const { lat, lon } = coordinate;
     if (!currentLocationMarkerRef.current) {
-      currentLocationMarkerRef.current = new mapboxgl.Marker({ color: "#2f7df6" })
+      currentLocationMarkerRef.current = new mapboxgl.Marker({ color: "#c8f55a" })
         .setLngLat([lon, lat])
         .addTo(map);
       currentLocationMarkerRef.current.getElement().classList.add("mapbox-current-location-marker");
@@ -478,64 +246,43 @@ export function MapPicker({
   }, [latitude, longitude, mapReady]);
 
   useEffect(() => {
-    const generation = ++routeGenerationRef.current;
     const map = mapRef.current;
     const origin = validCoordinate(routeOrigin?.latitude, routeOrigin?.longitude);
     const destination = validCoordinate(routeDestination?.latitude, routeDestination?.longitude);
-    const setRouteStatus = (status, visible = false) => {
-      if (generation !== routeGenerationRef.current) return;
-      if (!containerRef.current) return;
-      containerRef.current.dataset.routeStatus = status;
-      containerRef.current.dataset.routeVisible = String(visible);
-      containerRef.current.dataset.routeOriginValid = String(Boolean(origin));
-      containerRef.current.dataset.routeDestinationValid = String(Boolean(destination));
-    };
-    if (!map || !mapReady) {
-      setRouteStatus(destination && !origin ? "location-required" : "idle");
-      return undefined;
-    }
+    if (!map) return undefined;
     let cancelled = false;
     let controller;
     const clearRoute = () => {
-      if (map.getLayer(ROUTE_LAYER_ID)) map.removeLayer(ROUTE_LAYER_ID);
-      if (map.getSource(ROUTE_SOURCE_ID)) map.removeSource(ROUTE_SOURCE_ID);
+      if (map.getLayer("resident-route")) map.removeLayer("resident-route");
+      if (map.getSource("resident-route")) map.removeSource("resident-route");
     };
     const drawRoute = async () => {
+      if (!map.isStyleLoaded()) return;
       clearRoute();
-      if (!destination) {
-        setRouteStatus("idle");
-        return;
-      }
-      if (!origin) {
-        setRouteStatus("location-required");
-        return;
-      }
+      if (!origin || !destination) return;
       const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
       controller = new AbortController();
-      setRouteStatus("loading");
       try {
         const coordinates = `${origin.lon},${origin.lat};${destination.lon},${destination.lat}`;
         const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?geometries=geojson&overview=full&access_token=${encodeURIComponent(token)}`, { signal: controller.signal });
         if (!response.ok) throw new Error("route unavailable");
         const payload = await response.json();
-        if (cancelled || generation !== routeGenerationRef.current || !payload.routes?.[0]?.geometry) return;
-        map.addSource(ROUTE_SOURCE_ID, { type: "geojson", data: { type: "Feature", properties: {}, geometry: payload.routes[0].geometry } });
-        map.addLayer({ id: ROUTE_LAYER_ID, type: "line", source: ROUTE_SOURCE_ID, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#166534", "line-width": 5, "line-opacity": 0.82 } }, map.getLayer(CLUSTER_LAYER_ID) ? CLUSTER_LAYER_ID : undefined);
-        setRouteStatus("ready", true);
+        if (cancelled || !payload.routes?.[0]?.geometry) return;
+        map.addSource("resident-route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: payload.routes[0].geometry } });
+        map.addLayer({ id: "resident-route", type: "line", source: "resident-route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#166534", "line-width": 5, "line-opacity": 0.82 } });
         const bounds = new mapboxgl.LngLatBounds();
         payload.routes[0].geometry.coordinates.forEach((point) => bounds.extend(point));
-        const mobile = containerRef.current?.clientWidth < 620;
-        map.fitBounds(bounds, { padding: mobile ? { top: 64, right: 30, bottom: 250, left: 30 } : 72, maxZoom: 15, duration: 500 });
-      } catch (routeError) {
-        if (routeError.name !== "AbortError") {
-          setRouteStatus("error");
-          setError("Chưa thể hiển thị đường đi. Thông tin khoảng cách của hệ thống vẫn được giữ nguyên.");
+        if (viewportIntentRef.current !== "location") {
+          map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
         }
+      } catch (routeError) {
+        if (routeError.name !== "AbortError") setError("Chưa thể hiển thị đường đi. Thông tin khoảng cách của hệ thống vẫn được giữ nguyên.");
       }
     };
-    drawRoute();
-    return () => { cancelled = true; controller?.abort(); };
-  }, [routeDestination?.latitude, routeDestination?.longitude, routeOrigin?.latitude, routeOrigin?.longitude, mapReady]);
+    if (map.isStyleLoaded()) drawRoute();
+    else map.once("load", drawRoute);
+    return () => { cancelled = true; controller?.abort(); map.off("load", drawRoute); };
+  }, [routeDestination?.latitude, routeDestination?.longitude, routeOrigin?.latitude, routeOrigin?.longitude]);
 
   function locate() {
     const knownLocation = validCoordinate(latitude, longitude);
@@ -565,8 +312,8 @@ export function MapPicker({
     <div className="map-shell">
       {(editable || showLocate) && (
         <div className="map-toolbar">
-          <button type="button" className="button button-secondary map-locate-button" onClick={locate} aria-label="Đưa bản đồ về vị trí hiện tại">
-            <span aria-hidden="true" /> <b>Vị trí hiện tại</b>
+          <button type="button" className="button button-secondary" onClick={locate}>
+            ⌖ Vị trí hiện tại
           </button>
           {editable && <small>Nhấp bản đồ để đặt chính xác vị trí trạm</small>}
         </div>
@@ -576,7 +323,7 @@ export function MapPicker({
         ref={containerRef}
         className={`mapbox-map${editable ? "" : " mapbox-map-readonly"}`}
         role="application"
-        aria-label={editable ? "Bản đồ Mapbox chọn vị trí" : "Bản đồ Mapbox các trạm sạc; chọn cụm để phóng to"}
+        aria-label={editable ? "Bản đồ Mapbox chọn vị trí" : "Bản đồ Mapbox các trạm sạc"}
       />
     </div>
   );

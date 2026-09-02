@@ -12,6 +12,25 @@ CLARIFICATION_FALLBACK_MESSAGE = (
     "Mình vẫn chưa xác định được thông tin cần thiết. Bạn có thể nhập lại theo "
     "đúng ví dụ, chọn trực tiếp trên giao diện, hoặc nói “bắt đầu lại”."
 )
+PUBLIC_CHARGING_FIELDS = {
+    "vehicle_id",
+    "current_soc",
+    "target_soc",
+    "departure_time",
+    "charging_preference",
+}
+
+
+def public_missing_fields(state: AgentState) -> list[str]:
+    """Trả về các field tạo yêu cầu sạc công khai đang chờ người dùng bổ sung."""
+
+    if state.get("next_action") != "wait_for_user":
+        return []
+    frame = state.get("dialogue_frame") or {}
+    if frame.get("awaiting") not in {"charging_fields", "charging_preference"}:
+        return []
+    expected = frame.get("expected_fields") or []
+    return [field for field in expected if field in PUBLIC_CHARGING_FIELDS]
 
 
 def dialogue_frame(
@@ -81,6 +100,8 @@ def _awaiting_kind(missing_fields: Sequence[str]) -> AwaitingInputKind:
 __all__ = [
     "CLARIFICATION_FALLBACK_MESSAGE",
     "CLARIFICATION_SOFT_LIMIT",
+    "PUBLIC_CHARGING_FIELDS",
     "clarification_update",
     "dialogue_frame",
+    "public_missing_fields",
 ]
