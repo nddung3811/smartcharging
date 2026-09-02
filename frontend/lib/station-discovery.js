@@ -1,5 +1,33 @@
+import { formatNumber } from "@/lib/format";
+
 export const DISCOVERY_DEBOUNCE_MS = 250;
 export const DISCOVERY_PAGE_LIMIT = 250;
+
+export function stationSummaryData({ available, availabilityKnown, total, route }) {
+  const availableCount = Number(available);
+  const totalCount = Number(total);
+  const hasKnownAvailability = Boolean(availabilityKnown)
+    && Number.isFinite(availableCount)
+    && Number.isFinite(totalCount)
+    && availableCount >= 0
+    && totalCount > 0;
+  const distance = Number(route?.route_distance_km);
+  const duration = Number(route?.route_duration_minutes);
+
+  return {
+    availabilityText: hasKnownAvailability
+      ? `${availableCount}/${totalCount} cổng trống`
+      : "Chưa rõ cổng trống",
+    hasKnownAvailability,
+    hasAvailableConnector: hasKnownAvailability && availableCount > 0,
+    distanceText: route?.route_distance_km != null && Number.isFinite(distance)
+      ? formatNumber(distance, " km")
+      : "Chưa có khoảng cách",
+    durationText: route?.route_duration_minutes != null && Number.isFinite(duration)
+      ? formatNumber(duration, " phút")
+      : "Chưa có thời gian",
+  };
+}
 
 export function clusterCountVisibility(isTruncated) {
   return isTruncated ? "none" : "visible";

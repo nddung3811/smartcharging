@@ -7,6 +7,7 @@ import {
   clusterCountVisibility,
   createViewportRequestCoordinator,
   normalizeDiscoveryStation,
+  stationSummaryData,
   stationFeatureCollection,
   viewportBounds,
 } from "@/lib/station-discovery";
@@ -175,6 +176,43 @@ describe("station discovery viewport flow", () => {
       id: "operational",
       discovery_id: "raw",
     });
+  });
+
+  it("formats truthful station summary values and availability state", () => {
+    expect(stationSummaryData({
+      available: 6,
+      availabilityKnown: true,
+      total: 8,
+      route: { route_distance_km: 0.91, route_duration_minutes: 4.23 },
+    })).toEqual({
+      availabilityText: "6/8 cổng trống",
+      hasKnownAvailability: true,
+      hasAvailableConnector: true,
+      distanceText: "0,91 km",
+      durationText: "4,23 phút",
+    });
+
+    expect(stationSummaryData({
+      available: 0,
+      availabilityKnown: true,
+      total: 8,
+      route: {},
+    })).toEqual({
+      availabilityText: "0/8 cổng trống",
+      hasKnownAvailability: true,
+      hasAvailableConnector: false,
+      distanceText: "Chưa có khoảng cách",
+      durationText: "Chưa có thời gian",
+    });
+  });
+
+  it("does not present unknown connector data as zero availability", () => {
+    expect(stationSummaryData({
+      available: 0,
+      availabilityKnown: false,
+      total: 0,
+      route: null,
+    }).availabilityText).toBe("Chưa rõ cổng trống");
   });
 
   it("does not poll a full station catalog in operator live refresh", () => {

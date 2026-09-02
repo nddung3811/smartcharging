@@ -12,6 +12,7 @@ import { chargingRequestFormEnabled } from "@/lib/feature-flags";
 import { formatDateTime, formatNumber, STATUS_LABELS } from "@/lib/format";
 import { publicEquipmentName, routingSourceLabel, verificationLabel } from "@/lib/vehicle-image";
 import { preferLocation } from "@/lib/location";
+import { stationSummaryData } from "@/lib/station-discovery";
 
 export default function ResidentMapPage() {
   const router = useRouter();
@@ -309,6 +310,7 @@ function StationDetail({ station, available, availabilityKnown, total, maxPower,
   const statusLabel = station.status === "active"
     ? "Đang hoạt động"
     : STATUS_LABELS[station.status] || station.status || "Chưa rõ trạng thái";
+  const summary = stationSummaryData({ available, availabilityKnown, total, route });
   const connectors = (station.chargers || []).flatMap((charger) => charger.connectors || []);
   const connectorGroups = [...connectors.reduce((groups, connector) => {
     const power = Number(connector.max_power_kw);
@@ -381,6 +383,15 @@ function StationDetail({ station, available, availabilityKnown, total, maxPower,
       </div>
       <h2>{station.name}</h2>
       <p className={`station-operation-status station-operation-${station.status || "unknown"}`}>{statusLabel}</p>
+      <div className="station-summary-row" aria-label="Thông tin tóm tắt trạm">
+        <span className={`station-summary-availability${summary.hasAvailableConnector ? " has-availability" : ""}`}>
+          {summary.hasKnownAvailability ? (
+            <><strong>{available}/{total}</strong> cổng trống</>
+          ) : summary.availabilityText}
+        </span>
+        <span className="station-summary-item"><span aria-hidden="true">·</span>{summary.distanceText}</span>
+        <span className="station-summary-item"><span aria-hidden="true">·</span>{summary.durationText}</span>
+      </div>
       <section className="station-detail-section station-address-block">
         <h3>Địa chỉ</h3>
         <p>{station.address || "Chưa cập nhật địa chỉ"}</p>

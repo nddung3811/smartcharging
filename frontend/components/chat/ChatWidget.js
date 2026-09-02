@@ -21,14 +21,15 @@ const suggestions = [
   "Cho tôi xem lịch sạc hiện tại",
 ];
 
-export function ChatWidget({ open, conversationId, onClose }) {
+export function ChatWidget({ open, conversationId, onClose, keyboardOpen = false }) {
   const router = useRouter();
   const { user } = useAuth();
   const [input, setInput] = useState("");
   const [conversations, setConversations] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [requestFormOpen, setRequestFormOpen] = useState(false);
-  const bottomRef = useRef(null);
+  const messagesRef = useRef(null);
+  const textareaRef = useRef(null);
   const requestFormTriggerRef = useRef(null);
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), []);
   const chat = useChatStream({
@@ -152,7 +153,10 @@ export function ChatWidget({ open, conversationId, onClose }) {
     return () => window.removeEventListener("smartcharging:station-confirmed", confirmed);
   }, [chat.conversationId, refresh, selectConversation]);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages, chat.progress]);
+  useEffect(() => {
+    const messages = messagesRef.current;
+    if (messages) messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
+  }, [chat.messages, chat.progress]);
 
   const sendVoiceTranscript = useCallback(async (text) => {
     setInput("");
@@ -193,6 +197,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
   }
 
   function closeChat() {
+    textareaRef.current?.blur();
     setPreferredStationId(user?.preferred_station_id || "");
     localStorage.removeItem("smartcharging:agent-stations");
     window.dispatchEvent(new CustomEvent("smartcharging:stations-highlighted", {
@@ -230,7 +235,11 @@ export function ChatWidget({ open, conversationId, onClose }) {
   if (!open) return null;
   return (
     <>
-    <section className={`chat-widget${chargingRequestFormEnabled ? " has-plan-action" : ""}`} aria-label="Trợ lý sạc SmartCharging">
+    <section
+      className={`chat-widget${chargingRequestFormEnabled ? " has-plan-action" : ""}`}
+      data-keyboard-open={keyboardOpen ? "true" : "false"}
+      aria-label="Trợ lý sạc SmartCharging"
+    >
       <header className="chat-widget-header">
         <div className="assistant-identity"><span className="assistant-avatar"><NavIcon name="chat" /></span><span><strong>Trợ lý SmartCharging</strong><small>Sẵn sàng hỗ trợ</small></span></div>
         <div className="chat-header-actions">
@@ -248,7 +257,7 @@ export function ChatWidget({ open, conversationId, onClose }) {
 
       {chargingRequestFormEnabled && <div className="chat-plan-action-bar"><button ref={requestFormTriggerRef} type="button" onClick={() => setRequestFormOpen(true)}><NavIcon name="calendar" /><span><strong>Lập kế hoạch sạc</strong><small>Nhập nhanh xe, mức pin và thời gian</small></span><NavIcon name="chevron-right" /></button></div>}
 
-      <div className="chat-widget-messages">
+      <div className="chat-widget-messages" ref={messagesRef}>
         {!chat.messages.length && <div className="chat-widget-welcome"><h2>Xin chào, mình có thể giúp gì?</h2><p>Hãy mô tả xe, mức pin và thời điểm bạn cần sử dụng.</p><div className="widget-suggestions">{suggestions.map((text) => <button type="button" key={text} onClick={() => chat.send(text)}>{text}</button>)}</div></div>}
         {chat.messages.map((message) => {
           const mapActionLabel = getChatMapActionLabel(message);
@@ -257,11 +266,11 @@ export function ChatWidget({ open, conversationId, onClose }) {
         {chat.progress && <div className="progress-line"><span className="spinner" />{chat.progress}</div>}
         <ApprovalCard approval={chat.pendingApproval} onDecision={chat.decide} busy={chat.isStreaming} />
         {chat.streamError && <div className="alert alert-error">{chat.streamError}</div>}
-        <div ref={bottomRef} />
+        <div />
       </div>
 
       <form className={`chat-widget-composer${speech.supported ? " has-mic" : ""}`} onSubmit={submit}>
-        <textarea rows="1" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} placeholder={speech.listening ? "Đang nghe…" : "Nhập yêu cầu sạc…"} disabled={chat.isStreaming} />
+        <textarea ref={textareaRef} rows="1" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} placeholder={speech.listening ? "Đang nghe…" : "Nhập yêu cầu sạc…"} disabled={chat.isStreaming} />
         {/* Ẩn hẳn nút khi trình duyệt không hỗ trợ, thay vì hiện một nút bấm không có tác dụng. */}
         {speech.supported && (
           <button

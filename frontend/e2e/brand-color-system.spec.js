@@ -34,7 +34,7 @@ test("public screens share semantic brand and action colors", async ({ page }) =
   expect(await page.locator(".auth-brand-logo").evaluate((image) => image.currentSrc)).toBe(landingLogo);
 });
 
-test("authenticated mobile shell uses the shared lightning logo", async ({ page }) => {
+test("authenticated mobile shell uses the shared brand logo", async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem("smart_city_ev_access_token", "brand-system-token");
   });
@@ -57,6 +57,6 @@ test("authenticated mobile shell uses the shared lightning logo", async ({ page 
   await page.goto("/profile");
   const shellLogo = page.locator(".mobile-header .app-brand-logo");
   await expect(shellLogo).toBeVisible();
-  expect(await shellLogo.evaluate((image) => image.currentSrc)).toContain("logo-mark.svg");
+  expect(await shellLogo.evaluate((image) => image.currentSrc)).toContain("favicon_logo.svg");
   await expect(page.locator(".mobile-header .brand")).toContainText("SmartCharging");
 });

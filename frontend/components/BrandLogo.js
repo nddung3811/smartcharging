@@ -4,7 +4,7 @@ export function BrandLogo({ className = "", size = 40 }) {
   return (
     <Image
       className={className}
-      src="/mobile-landing/logo-mark.svg"
+      src="/favicon_logo.svg"
       width={size}
       height={size}
       alt=""

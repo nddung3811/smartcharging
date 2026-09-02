@@ -13,6 +13,7 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { MobileNotificationPanel } from "@/components/MobileNotificationPanel";
 import { locationFromPosition, preferLocation } from "@/lib/location";
 import { userRoleLabel } from "@/lib/format";
+import { useMobileVisualViewport } from "@/hooks/useMobileVisualViewport";
 
 const residentNav = [
   { href: "/dashboard/home", label: "Trang chủ", icon: "home" },
@@ -54,6 +55,7 @@ export function AppShell({ children, operator = false, admin = false }) {
   const accountMenuRef = useRef(null);
   const accountTriggerRef = useRef(null);
   const notificationCloseTimerRef = useRef(null);
+  const previousPathnameRef = useRef(pathname);
   const chatFabRef = useRef(null);
   const chatFabDragRef = useRef(null);
   const [chatFabPosition, setChatFabPosition] = useState(null);
@@ -62,6 +64,7 @@ export function AppShell({ children, operator = false, admin = false }) {
   const operatorView = operator === true || (
     operator === "auto" && ["operator", "admin"].includes(user?.role)
   );
+  const visualViewport = useMobileVisualViewport(chatOpen && !operatorView);
   const mapMode = !operatorView && pathname === "/dashboard";
   const homeMode = !operatorView && pathname === "/dashboard/home";
   const chargingMode = !operatorView && pathname === "/dashboard/charging";
@@ -88,6 +91,47 @@ export function AppShell({ children, operator = false, admin = false }) {
     if (bottomNav) observer.observe(bottomNav);
     return () => observer.disconnect();
   }, [operatorView, user?.id]);
+
+  useEffect(() => {
+    if (!chatOpen || operatorView || !window.matchMedia(MOBILE_BREAKPOINT).matches) return undefined;
+    const body = document.body;
+    const root = document.documentElement;
+    const scrollY = window.scrollY;
+    const bodyStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    const rootOverflow = root.style.overflow;
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+    root.style.overflow = "hidden";
+    return () => {
+      Object.assign(body.style, bodyStyles);
+      root.style.overflow = rootOverflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, [chatOpen, operatorView]);
+
+  useEffect(() => {
+    if (chatOpen) return;
+    const focused = document.activeElement;
+    if (focused?.closest?.(".chat-widget")) focused.blur();
+  }, [chatOpen]);
+
+  useEffect(() => {
+    if (previousPathnameRef.current !== pathname) {
+      previousPathnameRef.current = pathname;
+      setChatOpen(false);
+    }
+  }, [pathname]);
 
   const constrainChatFabPosition = useCallback((left, top) => {
     const fab = chatFabRef.current;
@@ -350,7 +394,10 @@ export function AppShell({ children, operator = false, admin = false }) {
       style={{
         ...(mobileHeaderHeight ? { "--mobile-header-height": `${mobileHeaderHeight}px` } : {}),
         ...(mobileBottomNavHeight ? { "--mobile-bottom-nav-height": `${mobileBottomNavHeight}px` } : {}),
+        ...(visualViewport.height ? { "--visual-viewport-height": `${visualViewport.height}px` } : {}),
+        "--visual-viewport-offset-top": `${visualViewport.offsetTop}px`,
       }}
+      data-keyboard-open={visualViewport.keyboardOpen ? "true" : "false"}
     >
       <aside className="sidebar">
         <div className="sidebar-head">
@@ -449,7 +496,7 @@ export function AppShell({ children, operator = false, admin = false }) {
           {nav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} unreadCount={unreadCount} mobile />)}
         </nav>
       ) : (
-        <MobileBottomNav pathname={pathname} />
+        <MobileBottomNav pathname={pathname} keyboardOpen={visualViewport.keyboardOpen} />
       )}
 
       {!operatorView && (
@@ -479,7 +526,7 @@ export function AppShell({ children, operator = false, admin = false }) {
           >
             <NavIcon name="chat" />
           </button>}
-          <ChatWidget open={chatOpen} conversationId={chatConversationId} onClose={() => setChatOpen(false)} />
+          <ChatWidget open={chatOpen} conversationId={chatConversationId} onClose={() => setChatOpen(false)} keyboardOpen={visualViewport.keyboardOpen} />
           <NotificationCenter onUnreadChange={setUnreadCount} onOpenChat={openChat} />
         </>
       )}

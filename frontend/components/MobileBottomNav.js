@@ -13,9 +13,15 @@ function isActive(item, pathname) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-export function MobileBottomNav({ pathname }) {
+export function MobileBottomNav({ pathname, keyboardOpen = false }) {
   return (
-    <nav className="mobile-bottom-nav" aria-label="Điều hướng chính trên di động">
+    <nav
+      className="mobile-bottom-nav"
+      data-keyboard-open={keyboardOpen ? "true" : "false"}
+      aria-hidden={keyboardOpen ? "true" : undefined}
+      inert={keyboardOpen ? "" : undefined}
+      aria-label="Điều hướng chính trên di động"
+    >
       {items.map((item) => {
         const active = isActive(item, pathname);
         return (
