@@ -1,0 +1,46 @@
+{
+  "colors": {
+    "brand_green": "#0AA368",
+    "brand_green_dark": "#078A59",
+    "action_green": "#1F7A4D",
+    "action_green_dark": "#17623D",
+    "status_green": "#2D9B68",
+    "mint_50": "#F8FCFA",
+    "mint_100": "#EAF8F2",
+    "mint_200": "#D8F1E7",
+    "text_primary": "#0A1630",
+    "text_secondary": "#667085",
+    "border": "#E6ECE9",
+    "surface": "#FFFFFF"
+  },
+  "radius": {
+    "button": 16,
+    "card": 20,
+    "icon_tile": 18
+  },
+  "mobile": {
+    "content_padding": 20,
+    "header_height": 72,
+    "cta_height": 56,
+    "benefit_card_height": 64,
+    "section_gap": 32
+  },
+  "typography": {
+    "font_family": "Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    "hero": {
+      "size": 40,
+      "line_height": 1.05,
+      "weight": 700
+    },
+    "section_title": {
+      "size": 24,
+      "line_height": 1.2,
+      "weight": 700
+    },
+    "body": {
+      "size": 16,
+      "line_height": 1.55,
+      "weight": 400
+    }
+  }
+}

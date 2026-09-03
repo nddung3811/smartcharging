@@ -1,0 +1,52 @@
+"""Offline electricity-cost evaluation for existing verified schedules."""
+
+from src.verified_charging.economics.evaluator import evaluate_operating_cost
+from src.verified_charging.economics.models import (
+    CostComponentStatus,
+    CostUnavailableReason,
+    DemandChargeInput,
+    EconomicallyRankedOffer,
+    EconomicComparisonContext,
+    EconomicComparisonScope,
+    EconomicInputProvenance,
+    EconomicOfferComparisonStatus,
+    EconomicOfferEvidence,
+    EconomicRankingResult,
+    EconomicRankingStatus,
+    EconomicRankingUnavailableReason,
+    EnergyCostContribution,
+    EnergyCostEvaluation,
+    OperatingCostEvaluation,
+    PeakPowerContribution,
+    PeakPowerEvaluation,
+    ScheduledPowerSlice,
+    TariffSchedule,
+    TariffWindow,
+)
+from src.verified_charging.economics.ranking import EconomicRankingInputError, rank_verified_offers_by_cost
+
+__all__ = [
+    "CostComponentStatus",
+    "CostUnavailableReason",
+    "DemandChargeInput",
+    "EconomicComparisonContext",
+    "EconomicComparisonScope",
+    "EconomicInputProvenance",
+    "EconomicOfferComparisonStatus",
+    "EconomicOfferEvidence",
+    "EconomicRankingInputError",
+    "EconomicRankingResult",
+    "EconomicRankingStatus",
+    "EconomicRankingUnavailableReason",
+    "EconomicallyRankedOffer",
+    "EnergyCostContribution",
+    "EnergyCostEvaluation",
+    "OperatingCostEvaluation",
+    "PeakPowerContribution",
+    "PeakPowerEvaluation",
+    "ScheduledPowerSlice",
+    "TariffSchedule",
+    "TariffWindow",
+    "evaluate_operating_cost",
+    "rank_verified_offers_by_cost",
+]

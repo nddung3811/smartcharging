@@ -1,0 +1,15 @@
+<svg width="820" height="520" viewBox="0 0 820 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="g" x1="820" y1="80" x2="150" y2="500" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#DFF8EE" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#F8FFFC" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<path d="M820 80C690 95 652 168 602 230C522 330 354 311 250 417C211 457 190 493 172 520H820V80Z" fill="url(#g)"/>
+<path d="M820 150C689 173 660 223 598 282C500 376 370 380 282 467" stroke="#D4F5E8" stroke-width="24" stroke-linecap="round" opacity=".7"/>
+<g fill="#CFF3E4" opacity=".6">
+<circle cx="777" cy="95" r="4"/><circle cx="798" cy="95" r="4"/><circle cx="819" cy="95" r="4"/>
+<circle cx="777" cy="116" r="4"/><circle cx="798" cy="116" r="4"/><circle cx="819" cy="116" r="4"/>
+<circle cx="777" cy="137" r="4"/><circle cx="798" cy="137" r="4"/><circle cx="819" cy="137" r="4"/>
+</g>
+</svg>

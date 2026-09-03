@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+.env.local
+.env.production
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (never commit large data)
+data/
+*.db
+*.sqlite3
+
+# Small, versioned P-036 reference inputs (not generated runtime output).
+!data/
+data/*
+!data/reference/
+!data/reference/**
+!data/manifests/
+!data/manifests/**
+!data/runtime/
+data/runtime/*
+!data/runtime/vgreen_station_registry.jsonl
+
+# Legacy/local OSRM extracts are not used by the Mapbox-based final branch.
+osrm-data/
+
+# Logs
+logs/
+*.log
+
+# Test coverage
+htmlcov/
+.coverage
+coverage.xml
+artifacts/
+frontend/test-results/
+frontend/playwright-report/
+
+# Docker
+docker-compose.override.yml
+
+# Node (frontend)
+node_modules/
+.next/
+out/
+.nuxt/
+
+# Build
+*.pyc
+*.pyo
+
+# AI logs — tracked structure, ignored content
+.ai-log/*.jsonl
+.ai-log/archive/
+
+# AI Guide
+PROJECT_CONTEXT.md
+AGENTS.md

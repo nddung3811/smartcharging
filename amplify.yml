@@ -1,0 +1,24 @@
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - npm ci
+        build:
+          commands:
+            - printf 'BACKEND_INTERNAL_URL=%s\n' "$BACKEND_INTERNAL_URL" > .env.production
+            - printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$NEXT_PUBLIC_API_BASE_URL" >> .env.production
+            - printf 'NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=%s\n' "$NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN" >> .env.production
+            - printf 'NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM=%s\n' "$NEXT_PUBLIC_ENABLE_CHARGING_REQUEST_FORM" >> .env.production
+            - npm run build
+      artifacts:
+        baseDirectory: .next
+        files:
+          - "**/*"
+      cache:
+        paths:
+          - node_modules/**/*
+          - .next/cache/**/*
+

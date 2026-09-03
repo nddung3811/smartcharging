@@ -1,0 +1,14 @@
+target-version = "py311"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+# The develop codebase still uses Optional/Union spellings and tuple-based
+# isinstance calls extensively. Keep those semantics stable while enforcing
+# every other selected rule; migrate them separately instead of letting a
+# future Ruff release break CI through newly introduced preview rules.
+ignore = ["E501", "UP007", "UP017", "UP038"]
+
+[format]
+quote-style = "double"
+indent-style = "space"

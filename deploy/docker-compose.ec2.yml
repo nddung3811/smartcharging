@@ -1,0 +1,42 @@
+services:
+  backend:
+    image: ${BACKEND_IMAGE}
+    container_name: smartcharging-backend
+    env_file:
+      - ${APP_ENV_FILE:-/opt/smartcharging/.env}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --workers 1
+    expose:
+      - "8000"
+    mem_limit: 700m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: smartcharging-caddy
+    environment:
+      BACKEND_DOMAIN: ${BACKEND_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
