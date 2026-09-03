@@ -1,0 +1,31 @@
+name: Portfolio demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - portfolio-demo/**
+      - .github/workflows/portfolio-demo.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - portfolio-demo/**
+      - .github/workflows/portfolio-demo.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portfolio-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -v
+      - run: python scenario.py
