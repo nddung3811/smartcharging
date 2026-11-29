@@ -30,7 +30,7 @@ python scenario.py
 python -m unittest discover -v
 ~~~
 
-The scenario parses an explicit Vietnamese deadline, filters offers by connector and finish time, ranks by estimated price, and places a short-lived hold. The output shows acceptance succeeding with current station data and being rejected if the chosen station becomes unavailable or the hold expires. Price estimates cover energy only.
+The scenario parses an explicit Vietnamese deadline, filters offers by connector and finish time, ranks by estimated price, and places a short-lived hold. The hold ends at the earlier of its configured duration and the last departure time that leaves enough time to travel and charge. The output shows acceptance succeeding with current station data and being rejected if the chosen station becomes unavailable or the hold expires. Price estimates cover energy only.
 
 | Demo module | P-036 development milestone |
 | --- | --- |
