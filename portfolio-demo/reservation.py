@@ -1,7 +1,7 @@
 """A short-lived offer hold for the synthetic driver flow."""
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from demo import Offer, Request, Station, rank_offers
 
@@ -24,7 +24,15 @@ def hold_offer(
     if now.utcoffset() is None or duration <= timedelta():
         raise ValueError("A timezone-aware clock and positive duration are required")
     offers = rank_offers(request, (station,))
-    return Hold(request, offers[0], now, now + duration) if offers else None
+    if not offers:
+        return None
+    offer = offers[0]
+    slack = timedelta(minutes=request.minutes_until_deadline - offer.total_minutes)
+    hold_duration = min(duration, slack)
+    if hold_duration <= timedelta():
+        return None
+    created_at = now.astimezone(timezone.utc)
+    return Hold(request, offer, created_at, created_at + hold_duration)
 
 
 def confirm_hold(
@@ -32,6 +40,7 @@ def confirm_hold(
 ) -> bool:
     if now.utcoffset() is None:
         raise ValueError("A timezone-aware clock is required")
+    now = now.astimezone(timezone.utc)
     if not accepted or not hold.created_at <= now < hold.expires_at:
         return False
     elapsed_minutes = (now - hold.created_at).total_seconds() / 60

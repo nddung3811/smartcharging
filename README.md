@@ -2,9 +2,20 @@
 
 SmartCharging là nền tảng AI Agent điều phối sạc xe điện cho mạng lưới nhiều trạm. Hệ thống cung cấp ứng dụng web theo vai trò cho resident, operator và admin; hỗ trợ tìm trạm, lập lịch, quản lý phiên sạc và giám sát vận hành. Mỗi đề xuất sạc đi qua Mapbox road matrix → snapshot bất biến → solver HiGHS → verifier → offer có evidence → tái kiểm tra trước khi người dùng chấp nhận và tạo lịch.
 
-Repo portfolio này lưu bản ứng dụng nhóm P-036 cùng lịch sử phát triển đã nhập. Xem [cấu trúc nhánh](docs/PORTFOLIO_HISTORY.md) hoặc chạy [demo tổng hợp độc lập](portfolio-demo/README.md) để kiểm tra luồng đặt sạc bằng dữ liệu mô phỏng.
+Repo portfolio này lưu bản ứng dụng nhóm P-036 cùng lịch sử phát triển đã nhập. Xem [cấu trúc nhánh](docs/PORTFOLIO_HISTORY.md).
 
-## Demo
+## Chạy thử trong một phút
+
+Từ thư mục gốc, dùng Python 3.10 trở lên để chạy [demo độc lập](portfolio-demo/README.md) với dữ liệu mô phỏng. Demo chỉ dùng thư viện chuẩn Python.
+
+```bash
+python portfolio-demo/scenario.py
+python -m unittest discover -s portfolio-demo -v
+```
+
+Kết quả cho thấy các trạm tương thích được xếp theo chi phí, xác nhận thành công khi trạm còn sẵn sàng và bị từ chối khi trạm ngừng phục vụ hoặc lượt giữ hết hạn. [Chạy ứng dụng đầy đủ](#chạy-bằng-docker-compose) cần PostgreSQL, Mapbox và một LLM provider.
+
+## Video ứng dụng
 
 https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
 
