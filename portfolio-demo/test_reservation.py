@@ -36,3 +36,24 @@ class ReservationTest(unittest.TestCase):
         self.assertFalse(
             confirm_hold(self.hold, (self.station,), later, accepted=True)
         )
+
+    def test_hold_expires_at_the_last_feasible_start(self):
+        self.assertEqual(self.hold.expires_at, self.now + timedelta(seconds=72))
+        self.assertTrue(
+            confirm_hold(
+                self.hold,
+                (self.station,),
+                self.now + timedelta(seconds=71),
+                accepted=True,
+            )
+        )
+
+    def test_hold_uses_configured_limit_when_deadline_has_enough_slack(self):
+        request = replace(self.request, minutes_until_deadline=60)
+        hold = hold_offer(request, self.station, self.now)
+        self.assertIsNotNone(hold)
+        self.assertEqual(hold.expires_at, self.now + timedelta(minutes=5))
+
+    def test_offer_that_finishes_exactly_at_deadline_has_no_hold_window(self):
+        station = replace(self.station, power_kw=48)
+        self.assertIsNone(hold_offer(self.request, station, self.now))
