@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from types import SimpleNamespace
@@ -7,6 +8,26 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from src.streaming.chat import stream_chat_events
+
+
+@pytest.mark.asyncio
+async def test_stalled_provider_times_out_and_closes(monkeypatch):
+    from src.streaming.chat import _bounded_parts
+
+    monkeypatch.setattr("src.streaming.chat.STREAM_TURN_TIMEOUT_SECONDS", 0.01)
+    closed = asyncio.Event()
+
+    async def stalled():
+        try:
+            await asyncio.Event().wait()
+            yield None
+        finally:
+            closed.set()
+
+    with pytest.raises(TimeoutError):
+        async for _ in _bounded_parts(stalled()):
+            pass
+    assert closed.is_set()
 
 
 class FakeRequest:

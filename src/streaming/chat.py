@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -16,6 +17,23 @@ from src.services.conversation import ConversationService
 from src.streaming.events import encode_sse, extract_text_content
 
 logger = logging.getLogger(__name__)
+STREAM_TURN_TIMEOUT_SECONDS = 120.0
+
+
+async def _bounded_parts(parts):
+    """Bound provider iteration even when no new chunks arrive."""
+    deadline = asyncio.get_running_loop().time() + STREAM_TURN_TIMEOUT_SECONDS
+    try:
+        while True:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise TimeoutError("Chat turn exceeded its time budget")
+            try:
+                yield await asyncio.wait_for(anext(parts), timeout=remaining)
+            except StopAsyncIteration:
+                return
+    finally:
+        await parts.aclose()
 
 # Only these nodes produce text intended for the user. The structured planner
 # is deliberately absent; only its validated final-answer node is public.
@@ -73,12 +91,12 @@ async def stream_chat_events(
 
     interrupted = False
     try:
-        async for part in graph.astream(
+        async for part in _bounded_parts(graph.astream(
             graph_input,
             config=config,
             stream_mode=["messages", "updates"],
             version="v2",
-        ):
+        )):
             if await request.is_disconnected():
                 logger.info("chat_stream_disconnected conversation_id=%s", conversation_id)
                 return

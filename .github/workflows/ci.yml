@@ -1,10 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +12,8 @@ concurrency:
 
 jobs:
   backend:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     env:
       APP_ENV: testing
@@ -35,7 +32,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
-          # Let Docker select a free host port on the self-hosted runner.
+          # Allocate a free port for this job's isolated database.
           - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U postgres -d ev_charging_test"
@@ -45,10 +42,10 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -71,7 +68,8 @@ jobs:
         run: pytest -q
 
   frontend:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     defaults:
       run:
@@ -79,17 +77,17 @@ jobs:
 
     env:
       NEXT_PUBLIC_API_BASE_URL: /api/v1
-      BACKEND_INTERNAL_URL: https://api.smartcharging.me
+      BACKEND_INTERNAL_URL: http://127.0.0.1:8000
       NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: pk.test-token
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 

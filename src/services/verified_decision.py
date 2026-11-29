@@ -7,9 +7,13 @@ import enum
 import math
 import time
 import uuid
+from functools import partial
+from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+
+from anyio import CapacityLimiter, to_thread
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +34,10 @@ from src.db.models.user import User, UserRole
 from src.db.models.vehicle import Vehicle
 from src.db.models.verified_decision import OptimizationRun, VerifiedActionProposal, VerifiedOffer
 from src.integrations.economics import VerifiedEconomicsAdapter
-from src.integrations.request_capabilities import verified_request_capabilities
+from src.integrations.request_capabilities import (
+    application_request_capabilities,
+    verified_request_capabilities,
+)
 from src.integrations.state import (
     PostgreSQLVerifiedStateAdapter,
     SingleSnapshotStateProvider,
@@ -85,6 +92,34 @@ from src.verified_decision_agent.recommendation_flow import (
     RecommendationOutcomeKind,
     RecommendationTurnInput,
 )
+
+
+_SOLVER_LIMITER = CapacityLimiter(2)
+
+
+async def _run_solver(function, *args, **kwargs):
+    # Cancellation waits for the solve to finish so capacity is not released
+    # while native solver threads are still running.
+    return await to_thread.run_sync(
+        partial(function, *args, **kwargs), limiter=_SOLVER_LIMITER
+    )
+
+
+def _solver_request(request: ChargingRequest):
+    """Materialize scalar inputs on the event loop before entering a thread."""
+    capabilities = application_request_capabilities(request)
+    vehicle = request.vehicle
+    return SimpleNamespace(
+        id=request.id,
+        required_energy_kwh=request.required_energy_kwh,
+        departure_time=request.departure_time,
+        preferred_station_id=request.preferred_station_id,
+        connector_capabilities=[item.as_record() for item in capabilities],
+        vehicle=SimpleNamespace(
+            battery_capacity_kwh=vehicle.battery_capacity_kwh,
+            charging_efficiency=vehicle.charging_efficiency,
+        ),
+    )
 
 
 def reservation_arrival_buffer_minutes(route_duration_minutes: Decimal) -> int:
@@ -167,8 +202,10 @@ class VerifiedDecisionService:
     ) -> tuple[str, str, list[VerifiedOffer]]:
         bundle = await self._snapshot(request)
         verified_energy = request.required_energy_kwh
-        turn, result = self._run_recommendation(
-            request,
+        solver_request = _solver_request(request)
+        turn, result = await _run_solver(
+            self._run_recommendation,
+            solver_request,
             bundle,
             verified_energy,
             required_station_id=required_station_id,
@@ -182,8 +219,9 @@ class VerifiedDecisionService:
                 item.status is OfferStatus.PROVEN_INFEASIBLE
                 for item in result.diagnostics
             ):
-                fallback = self._find_verified_partial_fallback(
-                    request,
+                fallback = await _run_solver(
+                    self._find_verified_partial_fallback,
+                    solver_request,
                     bundle,
                     required_station_id=required_station_id,
                 )
@@ -717,13 +755,14 @@ class VerifiedDecisionService:
             await self._lock_network_state()
             bundle = await self._snapshot(request)
             captured: dict[str, NetworkRecommendationResult] = {}
+            capabilities = verified_request_capabilities(request)
 
             def recommender(snapshot, network_request, top_k):
                 result = recommend_initial_network(
                     snapshot,
                     dataclasses.replace(
                         network_request,
-                        connector_capabilities=verified_request_capabilities(request),
+                        connector_capabilities=capabilities,
                     ),
                     top_k,
                 )
@@ -757,17 +796,17 @@ class VerifiedDecisionService:
                     ),
                 ),
             )
-            turn = ConversationAgent(
+            agent = ConversationAgent(
                 SingleSnapshotStateProvider(bundle.state, self._origin_id(request)),
                 self._recommendation_settings(),
                 recommender,
-            ).run_turn(
-                ConversationTurnInput(
-                    str(request.id),
-                    f"accept {offer.offer_identity}",
-                    working_state,
-                )
             )
+            turn_input = ConversationTurnInput(
+                str(request.id),
+                f"accept {offer.offer_identity}",
+                working_state,
+            )
+            turn = await _run_solver(agent.run_turn, turn_input)
             if turn.kind is not ConversationOutcomeKind.ACTION_PROPOSAL_CREATED or turn.action_proposal is None:
                 offer.status = "stale"
                 detail = turn.failure_reason or turn.clarification or "Offer is no longer verified"
