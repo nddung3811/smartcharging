@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from langchain_openai import ChatOpenAI
+from sqlalchemy import func, select
 
 from src.agents.checkpointer import open_checkpointer
 from src.agents.graph import workflow
@@ -21,6 +22,7 @@ from src.services.proactive_notifications import ProactiveNotificationService
 from src.services.telemetry import TelemetryService
 
 logger = logging.getLogger(__name__)
+LIFECYCLE_LOCK_KEY = 0x50303336574F524B
 
 
 def _create_agent_llm() -> ChatOpenAI:
@@ -43,61 +45,71 @@ def _create_agent_llm() -> ChatOpenAI:
     )
 
 
+async def _run_scheduled_session_cycle(graph, llm) -> bool:
+    """Run one atomic cycle only while this transaction owns the worker lock."""
+    async with AsyncSessionLocal() as session, session.begin():
+        acquired = await session.scalar(
+            select(func.pg_try_advisory_xact_lock(LIFECYCLE_LOCK_KEY))
+        )
+        if not acquired:
+            return False
+        service = ChargingSessionService(session)
+        moment = utc_now()
+        schedule_service = ChargingScheduleService(session)
+        await schedule_service.expire_proposals(moment)
+        await schedule_service.expire_orphaned_requests(moment)
+        await ApprovalRequestService(session).expire_pending(moment)
+        await service.expire_missed_confirmed_schedules(moment)
+        # Due execution is allowed only after an explicit physical
+        # check-in; the repository excludes un-plugged waiting rows.
+        await service.activate_due_scheduled_sessions(moment)
+        sessions = await service.sessions.list_by_statuses(
+            [ChargingSessionStatus.CHARGING]
+        )
+        for charging_session in sessions:
+            if (
+                charging_session.last_meter_at is not None
+                and charging_session.last_meter_at < moment
+            ):
+                elapsed = moment - charging_session.last_meter_at
+                if elapsed.total_seconds() > 300:
+                    await service.sessions.update(
+                        charging_session, {"last_meter_at": moment}
+                    )
+                    continue
+                try:
+                    async with session.begin_nested():
+                        await service.tick(
+                            charging_session.id,
+                            SessionTickRequest(measured_at=moment),
+                        )
+                except Exception:
+                    logger.exception(
+                        "Scheduled charging tick failed session_id=%s",
+                        charging_session.id,
+                    )
+        overload = StationOverloadService(session, graph, llm)
+        station_ids = {item.station_id for item in sessions}
+        for station_id in station_ids:
+            try:
+                async with session.begin_nested():
+                    await TelemetryService(
+                        session
+                    ).capture_simulated_station_load(station_id, moment)
+                    await overload.process_station(station_id)
+            except Exception:
+                logger.exception(
+                    "Station overload processing failed station_id=%s",
+                    station_id,
+                )
+        await ProactiveNotificationService(session).process()
+        return True
+
+
 async def _scheduled_session_worker(graph, llm) -> None:
     while True:
         try:
-            async with AsyncSessionLocal() as session:
-                service = ChargingSessionService(session)
-                moment = utc_now()
-                schedule_service = ChargingScheduleService(session)
-                await schedule_service.expire_proposals(moment)
-                await schedule_service.expire_orphaned_requests(moment)
-                await ApprovalRequestService(session).expire_pending(moment)
-                await service.expire_missed_confirmed_schedules(moment)
-                # Due execution is allowed only after an explicit physical
-                # check-in; the repository excludes un-plugged waiting rows.
-                await service.activate_due_scheduled_sessions(moment)
-                sessions = await service.sessions.list_by_statuses(
-                    [ChargingSessionStatus.CHARGING]
-                )
-                for charging_session in sessions:
-                    if (
-                        charging_session.last_meter_at is not None
-                        and charging_session.last_meter_at < moment
-                    ):
-                        elapsed = moment - charging_session.last_meter_at
-                        if elapsed.total_seconds() > 300:
-                            await service.sessions.update(
-                                charging_session, {"last_meter_at": moment}
-                            )
-                            continue
-                        try:
-                            async with session.begin_nested():
-                                await service.tick(
-                                    charging_session.id,
-                                    SessionTickRequest(measured_at=moment),
-                                )
-                        except Exception:
-                            logger.exception(
-                                "Scheduled charging tick failed session_id=%s",
-                                charging_session.id,
-                            )
-                overload = StationOverloadService(session, graph, llm)
-                station_ids = {item.station_id for item in sessions}
-                for station_id in station_ids:
-                    try:
-                        async with session.begin_nested():
-                            await TelemetryService(
-                                session
-                            ).capture_simulated_station_load(station_id, moment)
-                            await overload.process_station(station_id)
-                    except Exception:
-                        logger.exception(
-                            "Station overload processing failed station_id=%s",
-                            station_id,
-                        )
-                await ProactiveNotificationService(session).process()
-                await session.commit()
+            await _run_scheduled_session_cycle(graph, llm)
         except asyncio.CancelledError:
             raise
         except Exception:

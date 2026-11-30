@@ -310,7 +310,7 @@ flowchart LR
     EC2 --> RDS[(External PostgreSQL/RDS)]
 ```
 
-Source repository hiện tự động kiểm thử và mirror sau CI thành công. Các bước build/deploy tiếp theo thuộc deployment repository. Cấu hình runtime EC2 trong `deploy/` chạy một backend worker để tránh nhân đôi lifecycle worker.
+CI đầy đủ của repo portfolio được kích hoạt thủ công. Workflow mirror của dự án nguồn được giữ trong `docs/upstream-workflows/` để tham chiếu. Cấu hình EC2 trong `deploy/` vẫn dùng một backend worker. Khi có nhiều process hoặc replica dùng chung PostgreSQL, mỗi chu kỳ lifecycle lấy `pg_try_advisory_xact_lock` trong transaction chứa toàn bộ cập nhật của chu kỳ. Process không lấy được khóa chờ lượt polling tiếp theo. Commit, rollback hoặc hủy task giải phóng khóa để replica khác tiếp tục xử lý.
 
 ## Source anchors
 

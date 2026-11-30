@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from migrations.versions import f03600000010_add_schedule_hold_and_release as migration
 from scripts.seed_demo_network import DEMO_STATION_CODE, seed_demo_network
@@ -22,11 +22,123 @@ from src.db.models.charging_session import ChargingSession, ChargingSessionStatu
 from src.db.models.station import ChargingStation
 from src.db.models.user import User
 from src.db.models.vehicle import Vehicle
+from src.db.models.verified_decision import VerifiedActionProposal, VerifiedOffer
 from src.services.charging_session import ChargingSessionService
 from src.services.proactive_notifications import ProactiveNotificationService
 from src.services.verified_decision import VerifiedDecisionService
 
 configure_windows_selector_event_loop()
+
+
+@pytest.mark.asyncio
+async def test_postgresql_concurrent_accept_replays_one_committed_reservation() -> None:
+    """A retry waits for the offer row lock and returns the original result."""
+    if os.getenv("P036_TEST_MIGRATED_DATABASE") != "1":
+        pytest.skip("requires the isolated fresh PostgreSQL service from CI")
+
+    key = uuid.uuid4().hex[:12]
+    now = datetime.now(UTC)
+    await _create_postgresql_waiting_reservation(key, now)
+    async with AsyncSessionLocal() as db:
+        schedule = await db.scalar(
+            select(ChargingSchedule).where(ChargingSchedule.idempotency_key == f"m8-{key}")
+        )
+        request = await db.get(ChargingRequest, schedule.request_id)
+        # This fixture is a valid reservation so the unrelated no-show test
+        # cannot expire it when the module runs against one isolated database.
+        schedule.planned_start_time = now + timedelta(minutes=30)
+        schedule.planned_end_time = now + timedelta(minutes=60)
+        schedule.arrival_due_at = now + timedelta(minutes=30)
+        schedule.hold_until = now + timedelta(minutes=45)
+        charger = await db.get(Charger, schedule.charger_id)
+        connector = await db.get(ChargerConnector, schedule.connector_id)
+        offer = VerifiedOffer(
+            user_id=request.user_id,
+            request_id=request.id,
+            station_id=schedule.station_id,
+            station_name="Concurrent replay fixture",
+            charger_id=charger.id,
+            connector_id=connector.id,
+            charger_code=charger.code,
+            connector_number=connector.connector_number,
+            offer_identity=f"replay-{key}",
+            source_version=f"fixture-{key}",
+            status="accepted",
+            routing_source="fixture",
+            route_distance_km=Decimal("1"),
+            travel_minutes=1,
+            arrival_at=now,
+            charging_start_at=now,
+            completion_at=now + timedelta(minutes=20),
+            solver_payload={},
+            evidence_payload={},
+            expires_at=now - timedelta(minutes=1),
+            accepted_at=now,
+        )
+        db.add(offer)
+        await db.flush()
+        proposal = VerifiedActionProposal(
+            user_id=request.user_id,
+            request_id=request.id,
+            offer_id=offer.id,
+            source_version=offer.source_version,
+            status="committed",
+            proposal_payload={"schedule_id": str(schedule.id)},
+            committed_at=now,
+        )
+        db.add(proposal)
+        await db.flush()
+        offer_id, user_id = offer.id, request.user_id
+        expected = (offer.id, proposal.id, schedule.id)
+        await db.commit()
+
+    first_locked = asyncio.Event()
+    release_first = asyncio.Event()
+    second_started = asyncio.Event()
+    second_completed = asyncio.Event()
+
+    async def accept(*, first: bool):
+        async with AsyncSessionLocal() as db, db.begin():
+            actor = await db.get(User, user_id)
+            if not first:
+                second_started.set()
+            result = await VerifiedDecisionService(db).accept(offer_id, actor)
+            identities = tuple(item.id for item in result)
+            if first:
+                first_locked.set()
+                await release_first.wait()
+            else:
+                second_completed.set()
+            return identities
+
+    first = asyncio.create_task(accept(first=True))
+    second = None
+    try:
+        await asyncio.wait_for(first_locked.wait(), timeout=5)
+        second = asyncio.create_task(accept(first=False))
+        await asyncio.wait_for(second_started.wait(), timeout=5)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(second_completed.wait(), timeout=0.2)
+    finally:
+        release_first.set()
+        tasks = [first] + ([second] if second is not None else [])
+        results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+    assert results == [expected, expected]
+
+    async with AsyncSessionLocal() as db:
+        proposal_count = await db.scalar(
+            select(func.count()).select_from(VerifiedActionProposal)
+            .where(VerifiedActionProposal.offer_id == offer_id)
+        )
+        schedule_count = await db.scalar(
+            select(func.count()).select_from(ChargingSchedule)
+            .where(ChargingSchedule.request_id == request.id)
+        )
+        session_count = await db.scalar(
+            select(func.count()).select_from(ChargingSession)
+            .where(ChargingSession.schedule_id == expected[2])
+        )
+    assert (proposal_count, schedule_count, session_count) == (1, 1, 1)
 
 
 def test_m8_migration_extends_m7_head_and_adds_reservation_audit() -> None:

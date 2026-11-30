@@ -15,6 +15,8 @@ python -m unittest discover -s portfolio-demo -v
 
 Kết quả cho thấy các trạm tương thích được xếp theo chi phí, xác nhận thành công khi trạm còn sẵn sàng và bị từ chối khi trạm ngừng phục vụ hoặc lượt giữ hết hạn. [Chạy ứng dụng đầy đủ](#chạy-bằng-docker-compose) cần PostgreSQL, Mapbox và một LLM provider.
 
+Kiểm thử backend có hai mức. `pytest -q` chạy kiểm thử thông thường; các ca PostgreSQL cần database kiểm thử riêng đã được migrate và `P036_TEST_MIGRATED_DATABASE=1`. Dùng `APP_ENV=testing`, trỏ `DATABASE_URL` đến database cô lập, đặt các biến provider bằng giá trị giả cho test và chạy `alembic upgrade head` trước `pytest -q`. Các fixture có thể ghi dữ liệu nên cần một database dành riêng cho lần kiểm tra. Xem thêm hành vi worker trong [kiến trúc](docs/architecture_diagram.md).
+
 ## Video ứng dụng
 
 https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
