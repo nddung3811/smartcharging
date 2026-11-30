@@ -1,8 +1,8 @@
 # Lịch sử phát triển SmartCharging
 
-`main` tích hợp ứng dụng từ nhánh `main` của dự án nhóm P-036 tại `1fe81b5`, vốn đã chứa bản `final` tại `f402b6e`. Đây là điểm vào cho ứng dụng. Thư mục `portfolio-demo/` giữ bản mô phỏng độc lập chạy bằng Python.
+`main` tích hợp ứng dụng từ nhánh `main` của dự án nhóm P-036, vốn đã tích hợp bản `final`. Đây là điểm vào cho ứng dụng. Thư mục `portfolio-demo/` giữ bản mô phỏng độc lập chạy bằng Python.
 
-Các nhánh nguồn giữ nguyên hash, tác giả và ngày commit. Những nhánh phân kỳ vẫn có thể tra cứu và so sánh ở các ref sau.
+Bản public giữ tên nhánh, quan hệ lịch sử, tên tác giả và ngày commit. Hash đã thay đổi do loại cấu hình giống credential và thay địa chỉ email riêng tư; bản gốc được giữ trong archive private. Những nhánh phân kỳ vẫn có thể tra cứu và so sánh ở các ref sau.
 
 | Ref | Nội dung |
 | --- | --- |

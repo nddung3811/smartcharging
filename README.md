@@ -17,10 +17,6 @@ Kết quả cho thấy các trạm tương thích được xếp theo chi phí, 
 
 Kiểm thử backend có hai mức. `pytest -q` chạy kiểm thử thông thường; các ca PostgreSQL cần database kiểm thử riêng đã được migrate và `P036_TEST_MIGRATED_DATABASE=1`. Dùng `APP_ENV=testing`, trỏ `DATABASE_URL` đến database cô lập, đặt các biến provider bằng giá trị giả cho test và chạy `alembic upgrade head` trước `pytest -q`. Các fixture có thể ghi dữ liệu nên cần một database dành riêng cho lần kiểm tra. Xem thêm hành vi worker trong [kiến trúc](docs/architecture_diagram.md).
 
-## Video ứng dụng
-
-https://github.com/user-attachments/assets/f7fa775b-9619-4320-9c5f-5627541af16f
-
 ## Chức năng chính
 
 ### Resident
@@ -313,3 +309,15 @@ Endpoint `accept` không tin lại offer cũ: nó khóa network state, lấy sna
 - [Architecture diagram](docs/architecture_diagram.md)
 - [System analysis](docs/SYSTEM_ANALYSIS.md)
 - [Database ERD](docs/database_erd.md)
+
+## Phạm vi bản public
+
+Bản này giữ mã ứng dụng và các nhánh phát triển đã được rà soát. Lịch sử được
+làm sạch giá trị cấu hình giống credential và thông tin liên hệ; tên tác giả,
+nhánh và mốc thời gian được giữ, còn hash commit thay đổi. Bản gốc nằm trong
+archive private. Xem [kiểm tra công khai](docs/PUBLICATION_REVIEW.md).
+
+CI tự động chỉ chạy `portfolio-demo/` bằng thư viện chuẩn Python trên runner
+Ubuntu chuẩn khi repo public. Workflow ứng dụng đầy đủ là thao tác thủ công,
+không được chạy trong đợt này. Demo không kiểm chứng LLM, Mapbox hay database
+của ứng dụng thật; các thành phần đó cần cấu hình riêng.
