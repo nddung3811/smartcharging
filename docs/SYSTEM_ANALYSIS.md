@@ -475,7 +475,7 @@ Một task được tạo trong FastAPI lifespan và lặp mỗi 5 giây:
 7. process proactive notifications;
 8. commit transaction.
 
-Vì worker nằm trong process API, deployment phải giữ đúng một Uvicorn worker hoặc tách scheduler/có cơ chế coordination. Local Compose hiện chạy một process Uvicorn nhưng không khai báo `--workers`; không được suy diễn rằng mọi production config đã enforce invariant này. Tăng số worker khi chưa tách scheduler sẽ nhân đôi background work.
+Worker nằm trong process API. Mỗi chu kỳ mở transaction và lấy PostgreSQL advisory transaction lock dùng chung; process khác bỏ qua chu kỳ khi khóa đang được giữ. Commit, rollback hoặc cancellation giải phóng khóa. Cơ chế này ngăn hai chu kỳ chạy đồng thời trên cùng database. Cấu hình EC2 hiện giữ một Uvicorn worker; việc tăng replica vẫn cần đánh giá tải solver, connection pool và độ trễ worker.
 
 ## 13. Bảo mật và tính nhất quán
 
