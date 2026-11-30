@@ -1,46 +1,49 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Exact non-secret test fixture or identifier-only call; reviewed for public export"
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Exact non-secret fixture value or Python keyword expression in reviewed file"
 condition = "AND"
-regexTarget = "line"
+regexTarget = "secret"
 paths = [
-    '''^frontend/e2e/m15\-demo\-evidence\.spec\.js$''',
+    '''(?:^|/)frontend/e2e/m15\-demo\-evidence\.spec\.js$''',
 ]
 regexes = [
-    '''^\ \ await\ page\.addInitScript\(\(\)\ =>\ sessionStorage\.setItem\("smart_city_ev_access_token",\ "m15\-operator\-fixture"\)\);$''',
+    '''^m15\-operator\-fixture$''',
 ]
 
-[[allowlists]]
-description = "Exact non-secret test fixture or identifier-only call; reviewed for public export"
+[[rules.allowlists]]
+description = "Exact non-secret fixture value or Python keyword expression in reviewed file"
 condition = "AND"
-regexTarget = "line"
+regexTarget = "secret"
 paths = [
-    '''^src/optimization/adapter\.py$''',
+    '''(?:^|/)src/optimization/adapter\.py$''',
 ]
 regexes = [
-    '''^\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ request_id,\ idempotency_key,\ with_slots=True$''',
+    '''^with_slots=True$''',
 ]
 
-[[allowlists]]
-description = "Exact non-secret test fixture or identifier-only call; reviewed for public export"
+[[rules.allowlists]]
+description = "Exact non-secret fixture value or Python keyword expression in reviewed file"
 condition = "AND"
-regexTarget = "line"
+regexTarget = "secret"
 paths = [
-    '''^src/services/smart_charging\.py$''',
+    '''(?:^|/)src/services/smart_charging\.py$''',
 ]
 regexes = [
-    '''^\ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ request\.id,\ confirmation_key,\ with_slots=True$''',
+    '''^with_slots=True$''',
 ]
 
-[[allowlists]]
-description = "Exact non-secret test fixture or identifier-only call; reviewed for public export"
+[[rules.allowlists]]
+description = "Exact non-secret fixture value or Python keyword expression in reviewed file"
 condition = "AND"
-regexTarget = "line"
+regexTarget = "secret"
 paths = [
-    '''^tests/test_product/test_operator_auth\.py$''',
+    '''(?:^|/)tests/test_product/test_operator_auth\.py$''',
 ]
 regexes = [
-    '''^\ \ \ \ monkeypatch\.setenv\("P036_SESSION_SIGNING_KEY",\ "test\-operator\-signing\-secret\-at\-least\-32\-bytes"\)$''',
+    '''^test\-operator\-signing\-secret\-at\-least\-32\-bytes$''',
 ]

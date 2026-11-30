@@ -24,7 +24,7 @@ Gitleaks v8.30.1 was run with default detectors and inline suppression disabled.
 After replacing the configuration examples, the remaining default-detector
 alerts were reviewed: two nonsecret authentication fixtures and two identifier-
 only function-call lines, appearing in nine historical versions. The checked-in
-`.gitleaks.toml` allows only those exact lines in their exact files. It does not
+`.gitleaks.toml` allows only those exact nonsecret values or keyword expressions in their exact files. It does not
 exclude environment templates or credentials by path. The reviewed history and
 publication tree have no unresolved findings under that configuration.
 
